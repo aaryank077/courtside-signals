@@ -13,8 +13,9 @@ question ─► engine/parser.py ─► (category, params) ─► engine/handler
 - **Query engine**: a rule-based parser (word lists in `engine/vocab.py`)
   maps a question to one of twelve categories and a params dict. One handler
   per category turns that into SQL and returns `{answer, table, data}`.
-- **LLM fallback** (`engine/llm_sql.py`): when the parser returns `unknown` or
-  a handler fails, Claude writes one SELECT from the schema notes and examples.
+- **LLM fallback** (`engine/llm_sql.py`): when the parser returns `unknown`, a
+  handler fails, or the chosen category skipped words of the question
+  (`parser.unread_words`), Claude writes one SELECT from the schema notes and examples.
   It runs on a read-only connection with an authorizer, a timeout and a row
   cap; a failed query is retried once with the error.
   The model is Claude by default; `ollama/<name>` runs a local model through
@@ -22,7 +23,7 @@ question ─► engine/parser.py ─► (category, params) ─► engine/handler
 
 ```
 question ─► parser ─► handler ─► answer
-              │ unknown / handler error
+              │ unknown / handler error / skipped words
               ▼
            Claude ─► SQL ─► read-only SQLite (authorizer, 2 s, 200 rows) ─► rows
                      ▲                    │ error

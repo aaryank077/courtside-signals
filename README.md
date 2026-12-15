@@ -96,8 +96,10 @@ Questions it can't parse are logged to `failed_queries` in `engine/handlers.py`.
 `engine/llm_sql.py` is a second way to answer: Claude (`claude-opus-5-5`, low
 effort) gets the schema, a page of notes on how the data is encoded, and six
 worked examples, and returns `{"sql": ..., "cannot_answer": ...}` as structured
-JSON. `ask_hybrid()` tries the rules first and calls the model only when they
-can't parse the question or their handler fails.
+JSON. `ask_hybrid()` tries the rules first and calls the model when they can't
+parse the question, their handler fails, or the category they picked skipped a
+word of the question ("with **zero** turnovers", "in **wins**", "in the 2016
+**playoffs**"), which usually means they answered a nearby question.
 
 The model's SQL is treated as untrusted:
 
@@ -132,6 +134,7 @@ venv/bin/python -m evals.run                            # rules + Claude Opus 5.
 venv/bin/python -m evals.run --model claude-sonnet-5-5
 venv/bin/python -m evals.run --model ollama/qwen2.5-coder:3b   # free, runs locally
 venv/bin/python -m evals.run --report                   # tables from evals/results/
+venv/bin/python -m evals.run --model ollama/qwen2.5-coder:3b --reuse   # re-run rules, reuse saved LLM answers
 ```
 
 **Free local model.** Any model named `ollama/<name>` runs on a local
@@ -168,29 +171,29 @@ is. Per-question results, including every generated query, are in
 | `recent_games` | 7 | 100% | 0% | 100% |
 | `all_time` | 7 | 100% | 29% | 100% |
 | `all_nba` | 8 | 100% | 50% | 100% |
-| `beyond_rules` | 20 | 5% | 75% | 25% |
-| `unanswerable` | 9 | 89% | 100% | 89% |
+| `beyond_rules` | 20 | 5% | 75% | 60% |
+| `unanswerable` | 9 | 89% | 100% | 100% |
 | **12 rule categories** | 87 | 95% | 52% | 95% |
-| **All** | 116 | 79% | 59% | 83% |
+| **All** | 116 | 79% | 59% | 90% |
 
 **Latency and cost per question**
 
 | | p50 latency | p95 latency | cost / question | LLM calls |
 |---|---:|---:|---:|---:|
-| Rules | 31.4 ms | 197.4 ms | $0.0000 | 0 |
+| Rules | 19.8 ms | 127.7 ms | $0.0000 | 0 |
 | LLM | 5.0 s | 16.8 s | $0.0000 | 116 |
-| Rules → LLM fallback | 40.6 ms | 3.6 s | $0.0000 | 14 |
+| Rules → LLM fallback | 29.4 ms | 5.9 s | $0.0000 | 27 |
 
 **Why answers were wrong**
 
 | Failure | Rules | LLM | Rules → LLM fallback |
 |---|---:|---:|---:|
-| `wrong_value` | 13 | 37 | 15 |
-| `wrong_category` | 4 | 0 | 4 |
+| `wrong_value` | 13 | 37 | 10 |
+| `wrong_category` | 4 | 0 | 2 |
 | `no_parse` | 6 | 0 | 0 |
 | `empty_result` | 0 | 5 | 0 |
 | `sql_error` | 0 | 5 | 0 |
-| `answered_unanswerable` | 1 | 0 | 1 |
+| `answered_unanswerable` | 1 | 0 | 0 |
 
 **What this shows**
 
@@ -198,15 +201,22 @@ is. Per-question results, including every generated query, are in
   them (1 of 20).** The 3B model is the reverse: 52% inside, but 75% on the
   questions no category covers, and it declined all 9 unanswerable ones,
   including "delete all of Curry's games".
-- **The fallback is right when it runs (12 of 14), but it rarely runs.** It
-  only fires when the rules can't parse a question or their handler errors.
-  The rules answered 18 questions confidently wrong, usually by matching a
-  category's keywords and answering a nearby question ("30+ points with zero
-  turnovers" gets a count of all 30-point games). The LLM got 12 of those
-  right but never saw them. Choosing the right approach per question would
-  score 108/116 (93%) instead of 83%, so the next gain is in **when** to fall
-  back, for example when the parse ignores words in the question, not in a
-  bigger model.
+- **Most wrong rules answers come from words the parser skipped.** The rules
+  answer confidently after matching a category's keywords, even when the
+  question says more: "30+ points with zero turnovers" got a count of all
+  30-point games, "field goal percentage in wins" got a career average,
+  "points in the 2016 playoffs" got a regular-season number. The fallback now
+  also runs when the chosen category didn't read every word of the question
+  (`parser.unread_words`), which took rules-then-LLM from 83% to 90% (96 to
+  104 of 116) with no loss inside the 12 categories, at 27 LLM calls instead
+  of 14. If the LLM then errors or returns nothing, the rules answer is kept.
+- **The word lists were tuned on these questions**, so 90% flatters it. On 20
+  new in-scope questions written afterwards, the check fired on 2: "LeBron vs
+  Jordan" (rightly; the rules dropped Jordan) and "who shoots the best free
+  throw percentage" (needlessly, on "shoots"). Picking the right path per
+  question would score 108/116 (93%); the 4 left are questions whose wrong
+  rules answer reads every word ("in which season did Luka average the most
+  assists", "total points ... in the 2019-20 season").
 - **The small model's misses are ones a larger model should mostly avoid:**
   summing a stat over the 12-player `games` table instead of the league table,
   dividing two players' averages instead of listing them, and querying a

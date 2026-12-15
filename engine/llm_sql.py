@@ -371,13 +371,46 @@ def answer(question, client=None, model=MODEL, db_path=DB_PATH):
     return result
 
 
-def ask_hybrid(question, client=None, model=MODEL, db_path=DB_PATH):
-    """Rules first; the LLM only when the parser can't parse it or the handler fails.
+def fallback_reason(rules):
+    """Why the LLM should take this question, or None to keep the rules answer.
 
-    Returns {"source": "rules", **rules_result} or {"source": "llm", **llm_result}.
+    "no_parse" and "handler_error" mean the rules have no answer. "unread" means
+    they answered but skipped words that may change the question (see
+    parser.unread_words), so their answer is probably to a nearby question.
+    """
+    if rules.get("category") == "unknown":
+        return "no_parse"
+    if rules.get("error"):
+        return "handler_error"
+    if rules.get("unread"):
+        return "unread"
+    return None
+
+
+def llm_usable(result):
+    """An LLM answer worth showing: rows with a value, or a deliberate refusal."""
+    if result.get("status") == "cannot_answer":
+        return True
+    return result.get("status") == "ok" and any(
+        v is not None for r in result.get("rows", []) for v in r)
+
+
+def ask_hybrid(question, client=None, model=MODEL, db_path=DB_PATH):
+    """Rules first; the LLM when the rules can't answer or skipped words.
+
+    When the rules did answer (reason "unread") and the LLM errors or returns
+    nothing, the rules answer is kept: a nearby answer beats none. A refusal
+    from the LLM is kept, since skipped words like "playoffs" or "salary" are
+    often what makes a question unanswerable.
+
+    Returns {"source": "rules" | "llm", "fallback": reason or None, ...result}.
     """
     from engine.parser import ask
     rules = ask(question)
-    if rules["category"] != "unknown" and not rules.get("error"):
-        return {"source": "rules", **rules}
-    return {"source": "llm", **answer(question, client=client, model=model, db_path=db_path)}
+    reason = fallback_reason(rules)
+    if reason is None:
+        return {"source": "rules", "fallback": None, **rules}
+    llm = answer(question, client=client, model=model, db_path=db_path)
+    if reason == "unread" and not llm_usable(llm):
+        return {"source": "rules", "fallback": reason, "llm": llm, **rules}
+    return {"source": "llm", "fallback": reason, **llm}

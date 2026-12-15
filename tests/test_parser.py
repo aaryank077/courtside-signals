@@ -19,7 +19,7 @@ os.environ["COURTSIDE_OFFLINE"] = "1"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine.parser import ask, parse  # noqa: E402
+from engine.parser import ask, parse, unread_words  # noqa: E402
 
 PARSE_CASES = [
     # the five original questions
@@ -188,9 +188,29 @@ def test_answer_cases():
         assert re.search(expected, answer), f"{question!r}: {answer!r} doesn't match {expected!r}"
 
 
+# words the rules skip, which send a question to the LLM fallback
+UNREAD_CASES = [
+    ("How many games has Curry scored 30+ with zero turnovers?", ["zero"]),
+    ("What is Wembanyama's field goal percentage in wins?", ["wins"]),
+    ("Who has more triple-doubles, Jokic or LeBron?", ["triple", "doubles"]),
+    ("How many points did Curry score in the 2016 playoffs?", ["playoffs"]),
+]
+
+
+def test_unread_words():
+    # every PARSE_CASES question is fully read by the category it parses to
+    noisy = [(q, unread_words(q, c)) for q, c, _ in PARSE_CASES if unread_words(q, c)]
+    assert not noisy, f"rules skipped words in: {noisy}"
+    for question, expected in UNREAD_CASES:
+        got = unread_words(question, parse(question)[0])
+        assert got == expected, f"{question!r}: expected {expected}, got {got}"
+    # unparsed questions have nothing to skip; they fall back anyway
+    assert unread_words("what is the meaning of life", "unknown") == []
+
+
 if __name__ == "__main__":
     failed = 0
-    for test in (test_parse_cases, test_answer_cases):
+    for test in (test_parse_cases, test_unread_words, test_answer_cases):
         try:
             test()
             print(f"PASS {test.__name__}")

@@ -389,11 +389,83 @@ def parse(question):
     return "unknown", {}
 
 
+# ---------------------------------------------------------------- unread words
+
+# Words that never change what a question asks: grammar, plus words every
+# category treats the same way ("made", "scored"). STOPWORDS are included too.
+FUNCTION_WORDS = {
+    "he", "she", "him", "it", "its", "they", "them", "i", "me", "my", "you", "your",
+    "be", "been", "being", "were", "can", "could", "would", "should", "where", "there",
+    "if", "so", "as", "from", "into", "about", "s", "whats", "made", "make", "makes",
+    "making", "score", "scored", "scores", "scoring", "shooting", "show", "tell",
+    "give", "list", "now", "currently", "far", "averaged",
+}
+
+# Words a category's rules read, so they aren't ignored when that category answers.
+CATEGORY_WORDS = {
+    "all_nba": {"nba", "team", "teams", "made", "selection", "selections", "selected",
+                "first", "second", "third", "1st", "2nd", "3rd", "oldest", "youngest", "old",
+                "older", "younger", "age", "ages", "aging", "ageing", "superstar",
+                "superstars", "star", "stars", "length", "lengths", "span", "lasted", "last",
+                "longer", "shorter", "careers", "nowadays", "today", "earlier", "then",
+                "back", "used", "getting"},
+    "all_time": {"anyone", "beat", "beats", "break", "breaks", "broken", "pass", "passes",
+                 "catch", "surpass", "record", "records", "rank", "ranks", "ranked",
+                 "ranking", "where"},
+    "record": {"record", "win", "loss", "wins", "losses", "percentage", "pct", "when",
+               "triple", "double", "doubles"},
+    "streak": {"streak", "streaks", "longest", "straight", "consecutive", "row",
+               "triple", "double", "doubles"},
+    "recent_games": {"last", "lately", "recently", "recent", "played", "playing", "few",
+                     "past"},
+    "best_games": {"high", "highs", "single", "one", "night", "nights", "date", "when"},
+    "game_count": {"times", "often", "ever", "number", "count", "triple", "double",
+                   "doubles"},
+    "best_season": {"greatest"},
+    "league_leaders": {"leading"},
+    "compare_players": {"compare", "comparison"},
+    "player_averages": {"statline", "line", "doing", "triple", "double"},
+}
+
+
+def unread_words(question, category):
+    """Words in the question that the chosen category didn't read.
+
+    The rules answer confidently even when they skip a word that changes the
+    question: "30+ points with zero turnovers" becomes a count of 30-point games,
+    "field goal percentage in wins" becomes a career average. A non-empty list
+    means the rules probably answered a nearby question instead, and
+    llm_sql.ask_hybrid hands the question to the LLM.
+    """
+    if category == "unknown":
+        return []
+    text = normalize(question)
+    if SEASON_RE.search(question.lower()):
+        text = normalize(SEASON_RE.sub(" ", question.lower()))
+    # "this season", "last year": read by _extract as the season filter
+    text = re.sub(r"\b(this|current|last) (season|year)\b", " ", text)
+    _, _, covered = _find_players(text)
+    known = STOPWORDS | FUNCTION_WORDS | CATEGORY_WORDS.get(category, set())
+    out = []
+    for m in re.finditer(r"[a-z0-9]+", text):
+        word = m.group()
+        if set(range(m.start(), m.end())) & covered or word in known:
+            continue
+        if any(c.isdigit() for c in word) or word.upper() in TEAMS:
+            continue  # numbers, "90s", "LAL": read by the extraction step
+        out.append(word)
+    return list(dict.fromkeys(out))
+
+
 def ask(question):
-    """Parse a question and answer it. Unparsed questions go to failed_queries."""
+    """Parse a question and answer it. Unparsed questions go to failed_queries.
+
+    The result's "unread" lists words the parser skipped (see unread_words).
+    """
     category, params = parse(question)
     if category == "unknown":
         result = follow_query("unknown", question)
     else:
         result = follow_query(category, params)
-    return {**result, "question": question, "params": params}
+    return {**result, "question": question, "params": params,
+            "unread": unread_words(question, category)}

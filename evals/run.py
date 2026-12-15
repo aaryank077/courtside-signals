@@ -6,6 +6,7 @@
     venv/bin/python -m evals.run --rules-only                  # no API calls
     venv/bin/python -m evals.run --limit 10                    # first 10 questions
     venv/bin/python -m evals.run --report                      # tables from saved results
+    venv/bin/python -m evals.run --model ollama/qwen2.5-coder:3b --reuse   # new rules, saved LLM answers
 
 Everything runs against evals/snapshot.db, a frozen copy of courtside.db, so
 the expected answers in evals/questions.jsonl don't drift as new games are
@@ -75,6 +76,7 @@ def run_rules(cases):
         ok, failure = grade_rules(case, result)
         out[case["id"]] = {"correct": ok, "failure": failure, "latency_s": latency,
                            "answered": rules_answered(result),
+                           "unread": result.get("unread", []),
                            "category": result.get("category"),
                            "answer": result.get("answer")}
     shutil.rmtree(tmp, ignore_errors=True)
@@ -106,10 +108,17 @@ def run_llm(cases, model, workers):
 
 
 def hybrid(case, rules, llm):
-    """Rules first; fall back to the LLM only when the rules didn't answer."""
-    if rules["answered"]:
-        return {"correct": rules["correct"], "failure": rules["failure"], "source": "rules",
-                "latency_s": rules["latency_s"], "cost_usd": 0.0}
+    """The same choice as engine.llm_sql.ask_hybrid, from saved per-path results:
+    the LLM when the rules didn't answer, or answered but skipped words (unless
+    the LLM then errors or returns nothing)."""
+    from engine.llm_sql import llm_usable
+    use_llm = not rules["answered"] or (rules.get("unread") and llm_usable(llm))
+    if not use_llm:
+        source = "rules" if not rules.get("unread") else "rules_after_llm"
+        cost = 0.0 if source == "rules" else llm["cost_usd"]
+        latency = rules["latency_s"] + (0.0 if source == "rules" else llm["latency_s"])
+        return {"correct": rules["correct"], "failure": rules["failure"], "source": source,
+                "latency_s": latency, "cost_usd": cost}
     return {"correct": llm["correct"], "failure": llm["failure"], "source": "llm",
             "latency_s": rules["latency_s"] + llm["latency_s"], "cost_usd": llm["cost_usd"]}
 
@@ -170,7 +179,7 @@ def report(records, model):
         cost = [r[key].get("cost_usd", 0.0) for r in records]
         calls = (0 if key == "rules" else
                  len(records) if key == "llm" else
-                 sum(r["hybrid"]["source"] == "llm" for r in records))
+                 sum(r["hybrid"]["source"] != "rules" for r in records))
         lines.append(f"| {label} | {_ms(statistics.median(lat))} | {_ms(_quantile(lat, 0.95))} | "
                      f"${statistics.mean(cost):.4f} | {calls} |")
 
@@ -217,6 +226,8 @@ def main():
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--rules-only", action="store_true")
     ap.add_argument("--report", action="store_true", help="print tables from saved results")
+    ap.add_argument("--reuse", action="store_true",
+                    help="re-run the rules but reuse the saved LLM results for --model")
     args = ap.parse_args()
 
     if args.report:
@@ -243,8 +254,19 @@ def main():
                 print(f"  {case['id']:20} {r['failure']:22} {case['question']}", file=sys.stderr)
         return
 
-    print(f"LLM ({args.model}, {args.workers} workers)...", file=sys.stderr)
-    llm = run_llm(cases, args.model, args.workers)
+    if args.reuse:
+        saved = RESULTS / f"{args.model.replace('/', '--').replace(':', '_')}.jsonl"
+        if not saved.exists():
+            sys.exit(f"No saved results at {saved.relative_to(ROOT)}; run without --reuse.")
+        with open(saved, encoding="utf-8") as f:
+            llm = {r["id"]: r["llm"] for r in map(json.loads, f)}
+        missing = [c["id"] for c in cases if c["id"] not in llm]
+        if missing:
+            sys.exit(f"Saved results lack {len(missing)} questions, e.g. {missing[0]}.")
+        print(f"LLM: reusing {saved.relative_to(ROOT)}", file=sys.stderr)
+    else:
+        print(f"LLM ({args.model}, {args.workers} workers)...", file=sys.stderr)
+        llm = run_llm(cases, args.model, args.workers)
     records = [{"id": c["id"], "category": c["category"], "question": c["question"],
                 "rules_scope": c["rules_scope"], "rules": rules[c["id"]], "llm": llm[c["id"]],
                 "hybrid": hybrid(c, rules[c["id"]], llm[c["id"]])} for c in cases]
