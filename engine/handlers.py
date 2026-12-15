@@ -262,12 +262,17 @@ def game_count(params):
 
     player, where, args = _game_filters(params)
     base_where, base_args = where, list(args)
+    cond_text = _cond_text(conditions)
+    conditions, dd = _split_double(conditions)
     for stat, threshold in conditions.items():
         _check_stat(stat, COUNTING_STATS + GAME_ONLY_STATS)
         where += f" AND {stat} >= ?"
         args.append(threshold)
+    if dd:
+        where += f" AND {DOUBLE_DOUBLE_SQL}"
 
-    shown = list(dict.fromkeys(["pts", "reb", "ast", *conditions]))
+    shown = list(dict.fromkeys(["pts", "reb", "ast", *conditions,
+                                *(["stl", "blk"] if dd else [])]))
     with _connect() as conn:
         df = pd.read_sql(
             f"SELECT game_date, season_id, matchup, wl, {', '.join(shown)} "
@@ -280,7 +285,6 @@ def game_count(params):
     df["game_date"] = df["game_date"].dt.strftime("%Y-%m-%d")
     df.insert(1, "season", df.pop("season_id").map(_season_label))
 
-    cond_text = " and ".join(f"{v}+ {k}" for k, v in conditions.items())
     answer = (f"{player['full_name']} has {len(df)} games with {cond_text}"
               f"{_describe_filters(params)} (out of {total} games in the database).")
     return {"answer": answer, "table": df, "data": {"count": len(df), "games": total}}
@@ -295,6 +299,8 @@ def player_averages(params):
     stats = params.get("stats") or ["pts", "reb", "ast"]
     for stat in stats:
         _check_stat(stat, COUNTING_STATS + GAME_ONLY_STATS + list(PCT_STATS))
+    if params.get("split"):
+        return _split_averages(params, stats)
 
     player, where, args = _game_filters(params)
     cols = COUNTING_STATS + GAME_ONLY_STATS
@@ -329,6 +335,54 @@ def player_averages(params):
             "table": df[["game_date", "season", "matchup", "wl", *shown]],
             "data": {"games": len(df),
                      "averages": {s: round(float(v), 3) for s, v in averages.items()}}}
+
+
+def _split_averages(params, stats):
+    """Averages side by side for two seasons or home vs away.
+
+    params["split"] is {"season": ["2026-27", "2025-26"]} or
+    {"home_away": ["home", "away"]}.
+    """
+    (key, values), = params["split"].items()
+    if key not in ("season", "home_away") or len(values) < 2:
+        raise QueryError("A split needs two seasons, or home and away.")
+    rows, parts, player = [], [], None
+    for value in values:
+        sub = {k: v for k, v in params.items() if k != "split"}
+        sub[key] = value
+        try:
+            player, df = _player_games(sub)
+        except QueryError:
+            df = None
+        label = (value if key == "season" else "home" if value == "home" else "road")
+        if df is None or df.empty:
+            parts.append(f"{label}: no games")
+            continue
+        avg = _averages(df, stats)
+        parts.append(f"{label} " + ", ".join(f"{_fmt(s, v)} {STAT_LABELS.get(s, s.upper())}"
+                                             for s, v in avg.items()) + f" ({len(df)} games)")
+        rows.append({key if key == "season" else "where": label, "games": len(df),
+                     **{s: round(float(v), 3) for s, v in avg.items()}})
+    if not rows:
+        raise QueryError("No games for either side of that comparison in the database.")
+    name = player["full_name"] if player else params["player"]
+    other = {k: v for k, v in params.items() if k not in ("split", key)}
+    answer = f"{name}{_describe_filters(other)}: " + "; ".join(parts) + "."
+    return {"answer": answer, "table": pd.DataFrame(rows),
+            "data": {"split": key, "rows": rows}}
+
+
+def age(params):
+    """How old a player is (or was at the end of his career), from player_bio."""
+    player = _resolve_player(params.get("player"))
+    with _connect() as conn:
+        born = birthdate(conn, player["id"])
+    if not born:
+        raise QueryError(f"No birthdate for {player['full_name']} in the database.")
+    years = int(_years_since(born))
+    answer = f"{player['full_name']} is {years} (born {born})."
+    return {"answer": answer, "table": None,
+            "data": {"age": years, "birthdate": born}}
 
 
 def best_games(params):
@@ -402,27 +456,43 @@ def _averages(df, stats):
     return out
 
 
+DOUBLE_STATS = ["pts", "reb", "ast", "stl", "blk"]
+DOUBLE_DOUBLE_SQL = "(" + " + ".join(f"({s} >= 10)" for s in DOUBLE_STATS) + ") >= 2"
+
+
+def _split_double(conditions):
+    """Pop the double_double flag: ({stat: minimum}, wants_double_double)."""
+    conditions = dict(conditions)
+    return conditions, bool(conditions.pop("double_double", False))
+
+
 def _conditions(params, required=True):
     """{stat: minimum} from params['conditions'] or stat + threshold."""
     conditions = dict(params.get("conditions") or {})
     if params.get("stat") is not None and params.get("threshold") is not None:
         conditions[params["stat"]] = params["threshold"]
     for stat in conditions:
-        _check_stat(stat, COUNTING_STATS + GAME_ONLY_STATS)
+        if stat != "double_double":
+            _check_stat(stat, COUNTING_STATS + GAME_ONLY_STATS)
     if required and not conditions:
         raise QueryError("This needs a stat and threshold, like 30+ points.")
     return conditions
 
 
 def _matches(df, conditions):
+    conditions, dd = _split_double(conditions)
     mask = pd.Series(True, index=df.index)
     for stat, minimum in conditions.items():
         mask &= df[stat] >= minimum
+    if dd:
+        mask &= sum((df[s] >= 10).astype(int) for s in DOUBLE_STATS) >= 2
     return mask
 
 
 def _cond_text(conditions):
-    return " and ".join(f"{v}+ {k}" for k, v in conditions.items())
+    conditions, dd = _split_double(conditions)
+    parts = [f"{v}+ {k}" for k, v in conditions.items()]
+    return " and ".join((["a double-double"] if dd else []) + parts)
 
 
 def compare_players(params):
@@ -509,7 +579,7 @@ def streak(params):
             break
         current += 1
 
-    shown = list(dict.fromkeys(["pts", "reb", "ast", *conditions]))
+    shown = list(dict.fromkeys(["pts", "reb", "ast", *_split_double(conditions)[0]]))
     answer = (f"{player['full_name']}'s longest streak of games with "
               f"{_cond_text(conditions)}{_describe_filters(params)} is {len(longest)}, "
               f"from {longest['game_date'].iloc[0]} to {longest['game_date'].iloc[-1]}. "
@@ -537,9 +607,16 @@ def recent_games(params):
                         for s, v in averages.items())
     wins = int(last["wl"].eq("W").sum())
 
-    answer = (f"{player['full_name']}'s last {len(last)} games{_describe_filters(params)} "
-              f"({last['game_date'].iloc[0]} to {last['game_date'].iloc[-1]}): {summary}, "
-              f"{wins}-{len(last) - wins} record.")
+    if len(last) == 1:
+        g = last.iloc[0]
+        line = ", ".join(f"{_fmt(s, v)} {s.upper() if s not in PCT_STATS else STAT_LABELS[s]}"
+                         .replace(".0 ", " ") for s, v in averages.items())
+        answer = (f"{player['full_name']}'s last game{_describe_filters(params)} "
+                  f"({g['game_date']}, {g['matchup']}, {g['wl']}): {line}.")
+    else:
+        answer = (f"{player['full_name']}'s last {len(last)} games{_describe_filters(params)} "
+                  f"({last['game_date'].iloc[0]} to {last['game_date'].iloc[-1]}): {summary}, "
+                  f"{wins}-{len(last) - wins} record.")
     shown = [s for s in stats if s not in PCT_STATS] or ["pts"]
     return {"answer": answer,
             "table": last[["game_date", "season", "matchup", "wl", *shown]]
@@ -946,6 +1023,7 @@ def all_time(params):
 
 
 HANDLERS = {
+    "age": age,
     "all_time": all_time,
     "all_nba": all_nba,
     "best_season": best_season,

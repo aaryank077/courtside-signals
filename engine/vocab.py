@@ -47,11 +47,14 @@ TEAMS = {
 # Phrase -> stat column. Longer phrases are matched first, so "3 point
 # attempts" wins over "3 point" and "free throw percentage" over "free throws".
 STATS = {
-    "pts": ["points", "point", "pts", "pt", "ppg", "scoring", "scored", "score"],
-    "reb": ["rebounds", "rebound", "rebounding", "boards", "reb", "rebs", "rpg"],
-    "ast": ["assists", "assist", "dimes", "ast", "apg"],
+    "pts": ["points", "point", "pts", "pt", "ppg", "scoring", "scored", "score",
+            "scorer", "scorers"],
+    "reb": ["rebounds", "rebound", "rebounding", "boards", "reb", "rebs", "rpg",
+            "rebounder", "rebounders"],
+    "ast": ["assists", "assist", "dimes", "ast", "apg", "passer", "passers"],
     "stl": ["steals", "steal", "stl", "spg"],
-    "blk": ["blocks", "block", "blocked shots", "blk", "bpg"],
+    "blk": ["blocks", "block", "blocked shots", "blk", "bpg", "shot blocker",
+            "shot blockers"],
     "tov": ["turnovers", "turnover", "tov", "giveaways"],
     "min": ["minutes", "minute", "mins", "mpg"],
     "oreb": ["offensive rebounds", "offensive boards"],

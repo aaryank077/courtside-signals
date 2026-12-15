@@ -142,6 +142,20 @@ PARSE_CASES = [
     ("top 5 all time 3 pointers", "all_time", {"stat": "fg3m", "limit": 5}),
     ("How many 3 pointers does Curry have this season?",
      "player_averages", {"player": "Stephen Curry", "stats": ["fg3m"], "season": "2026-27"}),
+    # last game, splits, double-doubles, age, league-wide single games
+    ("Jokic stats in his last game", "recent_games", {"player": "Nikola Jokić", "n": 1}),
+    ("Anthony Edwards scoring average at home vs away", "player_averages",
+     {"player": "Anthony Edwards", "stats": ["pts"], "split": {"home_away": ["home", "away"]}}),
+    ("Giannis free throw percentage this season vs last season", "player_averages",
+     {"player": "Giannis Antetokounmpo", "stats": ["ft_pct"],
+      "split": {"season": ["2026-27", "2025-26"]}}),
+    ("Wemby blocks per game compared to last year", "player_averages",
+     {"player": "Victor Wembanyama", "stats": ["blk"], "split": {"season": ["2026-27", "2025-26"]}}),
+    ("How many double-doubles does Jokic have?",
+     "game_count", {"player": "Nikola Jokić", "conditions": {"double_double": True}}),
+    ("How old is LeBron?", "age", {"player": "LeBron James"}),
+    ("Who's the leading scorer on the Celtics?", "league_leaders", {"stat": "pts", "team": "BOS"}),
+    ("Most assists in a game this season", "unknown", {}),  # season totals can't answer it
     # things it should not try to answer
     ("what is the meaning of life", "unknown", {}),
     ("who is better, the heat or the magic", "unknown", {}),
@@ -173,6 +187,8 @@ ANSWER_CASES = [
     ("Who has the most career points?", r"is the all-time leader in points with [\d,]+"),
     ("Where does LeBron rank all-time in assists?", r"LeBron James ranks #\d+ all-time in assists"),
     ("what is the meaning of life", r"not capable"),
+    ("Curry FG% in 2015-16 vs 2016-17", r"^Stephen Curry: 2015-16 50\.4% FG% \(79 games\); 2016-17 "),
+    ("How many double-doubles did Jokic have in 2021-22?", r"^Nikola Jokić has \d+ games with a double-double in 2021-22"),
 ]
 
 
@@ -200,6 +216,7 @@ UNREAD_CASES = [
     ("What is Wembanyama's field goal percentage in wins?", ["wins"]),
     ("Who has more triple-doubles, Jokic or LeBron?", ["triple", "doubles"]),
     ("How many points did Curry score in the 2016 playoffs?", ["playoffs"]),
+    ("LeBron points per game in his 23rd season", ["23rd"]),
 ]
 
 

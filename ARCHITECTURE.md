@@ -11,7 +11,7 @@ question ─► engine/parser.py ─► (category, params) ─► engine/handler
   career totals are fetched the first time a player is asked about; league
   stats refresh daily.
 - **Query engine**: a rule-based parser (word lists in `engine/vocab.py`)
-  maps a question to one of twelve categories and a params dict. One handler
+  maps a question to one of thirteen categories and a params dict. One handler
   per category turns that into SQL and returns `{answer, table, data}`.
 - **LLM fallback** (`engine/llm_sql.py`): when the parser returns `unknown`, a
   handler fails, or the chosen category skipped words of the question

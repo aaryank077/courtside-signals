@@ -156,15 +156,20 @@ def _extract(question):
     text = normalize(question)
 
     season = None
-    m = SEASON_RE.search(question.lower())
-    if m:
-        season = f"{m.group(1)}-{m.group(2)}"
+    start = int(CURRENT_SEASON[:4]) - 1
+    last_season = f"{start}-{str(start + 1)[-2:]}"
+    named = [f"{a}-{b}" for a, b in SEASON_RE.findall(question.lower())]
+    if named:
         text = normalize(SEASON_RE.sub(" ", question.lower()))
-    elif re.search(r"\b(this|current) (season|year)\b", text):
-        season = CURRENT_SEASON
-    elif re.search(r"\blast (season|year)\b", text):
-        start = int(CURRENT_SEASON[:4]) - 1
-        season = f"{start}-{str(start + 1)[-2:]}"
+    this_ = re.search(r"\b(this|current) (season|year)\b", text)
+    last_ = re.search(r"\blast (season|year)\b", text)
+    compared = re.search(r"\b(vs|versus|compared|compare|than)\b", text)
+    # every season mentioned, in order: "this season vs last season" -> two
+    seasons = list(dict.fromkeys(named + ([CURRENT_SEASON] if this_ else [])
+                                 + ([last_season] if last_ else [])))
+    if len(seasons) == 1 and last_ and compared and not named:
+        seasons = [CURRENT_SEASON, last_season]  # "compared to last year"
+    season = seasons[0] if seasons else None
 
     players_found, found, covered = _find_players(text)
 
@@ -183,7 +188,11 @@ def _extract(question):
                                if f["kind"] == "stat" and not f.get("paired")))
 
     home_away = None
-    if re.search(r"\bat home\b|\bhome games\b", text):
+    home = re.search(r"\bat home\b|\bhome games\b|\bhome\b", text)
+    away = re.search(r"\bon the road\b|\baway games\b|\broad games\b|\b(away|road)\b", text)
+    if home and away:
+        home_away = "split"  # "at home vs on the road"
+    elif re.search(r"\bat home\b|\bhome games\b", text):
         home_away = "home"
     elif re.search(r"\bon the road\b|\baway games\b|\broad games\b", text):
         home_away = "away"
@@ -191,8 +200,8 @@ def _extract(question):
     return {"text": text, "players": players_found,
             "player": players_found[0] if players_found else None,
             "team": teams[0] if teams else None,
-            "season": season, "stats": stats, "pairs": pairs, "limit": limit,
-            "home_away": home_away}
+            "season": season, "seasons": seasons, "stats": stats, "pairs": pairs,
+            "limit": limit, "home_away": home_away}
 
 
 def _thresholds(pairs, pct_stat=None):
@@ -267,7 +276,7 @@ def parse(question):
             params["opponent"] = x["team"]
         if x["season"]:
             params["season"] = x["season"]
-        if x["home_away"]:
+        if x["home_away"] in ("home", "away"):
             params["home_away"] = x["home_away"]
         return params
 
@@ -294,13 +303,21 @@ def parse(question):
         return "all_time", params
 
     triple_double = has(r"\btriple doubles?\b")
+    double_double = has(r"(?<!triple )\bdouble doubles?\b")
 
     def game_conditions():
         conditions, _ = _thresholds(x["pairs"])
         if triple_double:
             # approximation: nearly every triple-double is points/rebounds/assists
             conditions.update({"pts": 10, "reb": 10, "ast": 10})
+        elif double_double:
+            conditions["double_double"] = True  # 10+ in two of pts/reb/ast/stl/blk
         return conditions
+
+    # age: "how old is LeBron", "when was Wemby born"
+    if player and len(x["players"]) == 1 and has(r"\bhow old\b|\bborn\b|\bbirthday\b|\bage\b") \
+            and not stats:
+        return "age", {"player": player}
 
     # compare: two or more players named
     if len(x["players"]) >= 2:
@@ -323,8 +340,9 @@ def parse(question):
 
     # recent form: "Curry's last 10 games", "how has Luka played lately"
     m = re.search(r"\blast (\d+)\b", text)
-    if player and (m or has(r"\b(lately|recently|recent|last few games|past few games)\b")):
-        params = {"player": player, "n": int(m.group(1)) if m else 5}
+    one = has(r"\b(last|latest|most recent|previous) (game|night|outing)\b")
+    if player and (m or one or has(r"\b(lately|recently|recent|last few games|past few games)\b")):
+        params = {"player": player, "n": int(m.group(1)) if m else 1 if one else 5}
         if stats:
             params["stats"] = stats
         return "recent_games", add_filters(params)
@@ -344,7 +362,7 @@ def parse(question):
         return "career_stat", {"player": player, "stats": stats or ["pts", "reb", "ast"]}
 
     # counting games: "how many 30 point games", "how many triple doubles"
-    if player and (x["pairs"] or triple_double) and has(r"\bhow many\b|\bnumber of\b|\bcount\b|\bhow often\b|\bever\b|\btimes\b"):
+    if player and (x["pairs"] or triple_double or double_double) and has(r"\bhow many\b|\bnumber of\b|\bcount\b|\bhow often\b|\bever\b|\btimes\b"):
         conditions = game_conditions()
         if conditions:
             return "game_count", add_filters({"player": player, "conditions": conditions})
@@ -360,8 +378,10 @@ def parse(question):
             params["ascending"] = True
         return "best_season", params
 
-    # league leaders: no player named, a stat, and asks who leads / is top
-    if not player and stats and has(r"\b(who|leads?|leaders?|leading|top|most|highest|lowest|fewest|best)\b"):
+    # league leaders: no player named, a stat, and asks who leads / is top.
+    # "most assists in a game" is a single-game question, which season totals
+    # can't answer, so it's left unparsed rather than answered as a per-game average.
+    if not player and stats and not single_game and has(r"\b(who|leads?|leaders?|leading|top|most|highest|lowest|fewest|best)\b"):
         stat = stats[0]
         conditions, extra = _thresholds(x["pairs"], stat)
         params = {"stat": stat, **extra}
@@ -383,8 +403,13 @@ def parse(question):
 
     # a player's numbers, optionally vs a team / in a season / home or away
     if player and (stats or has(r"\b(averag\w*|numbers|stats|statline|line|doing)\b")):
-        return "player_averages", add_filters({"player": player,
-                                               "stats": stats or ["pts", "reb", "ast"]})
+        params = add_filters({"player": player, "stats": stats or ["pts", "reb", "ast"]})
+        if len(x["seasons"]) >= 2:
+            params.pop("season", None)
+            params["split"] = {"season": x["seasons"]}
+        elif x["home_away"] == "split":
+            params["split"] = {"home_away": ["home", "away"]}
+        return "player_averages", params
 
     return "unknown", {}
 
@@ -417,14 +442,16 @@ CATEGORY_WORDS = {
     "streak": {"streak", "streaks", "longest", "straight", "consecutive", "row",
                "triple", "double", "doubles"},
     "recent_games": {"last", "lately", "recently", "recent", "played", "playing", "few",
-                     "past"},
+                     "past", "latest", "previous", "night", "outing"},
+    "age": {"old", "born", "birthday", "age"},
     "best_games": {"high", "highs", "single", "one", "night", "nights", "date", "when"},
     "game_count": {"times", "often", "ever", "number", "count", "triple", "double",
                    "doubles"},
     "best_season": {"greatest"},
     "league_leaders": {"leading"},
     "compare_players": {"compare", "comparison"},
-    "player_averages": {"statline", "line", "doing", "triple", "double"},
+    "player_averages": {"statline", "line", "doing", "triple", "double", "compared",
+                        "compare", "versus", "last"},
 }
 
 
@@ -451,7 +478,7 @@ def unread_words(question, category):
         word = m.group()
         if set(range(m.start(), m.end())) & covered or word in known:
             continue
-        if any(c.isdigit() for c in word) or word.upper() in TEAMS:
+        if re.fullmatch(r"\d+(\.\d+)?|\d0s|(19|20)\d0s", word) or word.upper() in TEAMS:
             continue  # numbers, "90s", "LAL": read by the extraction step
         out.append(word)
     return list(dict.fromkeys(out))

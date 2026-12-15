@@ -55,8 +55,8 @@ After that it's instant, and their current season refreshes once a day.
 
 | Category | Example |
 |---|---|
-| `player_averages` | What are Jokić's rebound numbers against the Celtics? |
-| `game_count` | How many triple-doubles does Jokic have this season? |
+| `player_averages` | What are Jokić's rebound numbers against the Celtics? · Giannis free throw percentage this season vs last season · Edwards scoring at home vs away |
+| `game_count` | How many triple-doubles does Jokic have this season? · How many double-doubles does Jokic have? |
 | `best_season` | Steph Curry's best 3-point shooting season with at least 400 attempts |
 | `best_games` | Most points in a game Steph Curry |
 | `career_stat` | Shai Gilgeous-Alexander career points |
@@ -64,8 +64,9 @@ After that it's instant, and their current season refreshes once a day.
 | `compare_players` | Curry vs Luka points per game |
 | `record` | What's Luka's record when he scores 40+? |
 | `streak` | Jokic's longest streak of triple-doubles |
-| `recent_games` | How has Wembanyama played lately? |
+| `recent_games` | How has Wembanyama played lately? · Jokic stats in his last game |
 | `all_time` | Will anyone beat Curry's 3-point record? · Who has the most career points? · Where does LeBron rank all-time in assists? |
+| `age` | How old is LeBron? |
 | `all_nba` | Are superstars older now than earlier? · Oldest All-NBA players · How many All-NBA teams does LeBron have? · Average career length of All-NBA players over time |
 
 "Superstars" means All-NBA selections (from `all-nba.csv`, via Basketball
@@ -74,6 +75,8 @@ come with a chart.
 
 Filters work across most of these: an opponent ("vs the Lakers", "LAL"), a
 season ("2023-24", "this season", "last season"), and "at home" / "on the road".
+Averages can also be split: two seasons ("this season vs last season",
+"compared to last year") or home vs away.
 
 ## How it works
 
@@ -239,7 +242,7 @@ is. Per-question results, including every generated query, are in
 | `ask.py` | terminal interface |
 | `engine/parser.py` | question → category + params |
 | `engine/vocab.py` | team names, stat synonyms, player nicknames, `CURRENT_SEASON` |
-| `engine/handlers.py` | the twelve categories |
+| `engine/handlers.py` | the thirteen categories |
 | `engine/fetch.py` | on-demand nba_api fetching and daily refresh |
 | `engine/allnba.py`, `all-nba.csv` | All-NBA selections and player birthdates/career spans |
 | `seed.py`, `schema.py` | optional pre-loading; database path and `games` table |
