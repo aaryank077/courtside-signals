@@ -9,9 +9,11 @@ question ─► engine/parser.py ─► (category, params) ─► engine/handler
 - **Data layer**: `courtside.db` (SQLite), filled on demand from nba_api, plus
   All-NBA selections from Basketball Reference (`all-nba.csv`). Game logs and
   career totals are fetched the first time a player is asked about; league
-  stats refresh daily.
+  stats refresh daily. Shot charts (with league FG% by zone) and season
+  tracking splits are fetched per player-season by `engine/shots.py` when a
+  shot-value question needs them.
 - **Query engine**: a rule-based parser (word lists in `engine/vocab.py`)
-  maps a question to one of thirteen categories and a params dict. One handler
+  maps a question to one of fourteen categories and a params dict. One handler
   per category turns that into SQL and returns `{answer, table, data}`.
 - **LLM fallback** (`engine/llm_sql.py`): when the parser returns `unknown`, a
   handler fails, or the chosen category skipped words of the question

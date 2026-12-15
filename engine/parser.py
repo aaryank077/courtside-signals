@@ -263,6 +263,31 @@ def _all_nba_params(x, has):
     return params
 
 
+def _shot_value_params(text):
+    """Shot-type, zone and end-of-game filters if the question is about shot value,
+    else None. Needs a shot-type or zone word, or an explicit per-shot phrase."""
+    from engine.shots import ACTIONS, ZONES
+    params = {}
+    for word in sorted(ACTIONS, key=len, reverse=True):
+        if re.search(rf"\b{word}\b", text):
+            params["action"], params["action_word"] = ACTIONS[word], word
+            break
+    for word in sorted(ZONES, key=len, reverse=True):
+        if re.search(rf"\b{word}\b", text):
+            params["zone"] = word
+            break
+    if re.search(r"\b(at the buzzer|buzzer beaters?|game winners?|game winning|last second|"
+                 r"final seconds?)\b", text):
+        params["late"] = True
+    explicit = re.search(r"\b(per shot|points per shot|shot chart|shot value|expected points|"
+                         r"shot quality|hot zones?|where does \w+( \w+)? score)\b", text)
+    if not params and not explicit:
+        return None
+    if set(params) == {"late"} and not explicit:
+        return None  # "game winners" alone isn't a shot-value question
+    return params
+
+
 # ---------------------------------------------------------------- intent
 
 def parse(question):
@@ -301,6 +326,14 @@ def parse(question):
         if x["limit"]:
             params["limit"] = x["limit"]
         return "all_time", params
+
+    # shot value: "Randle turnaround jumpers", "Curry points per shot from the corner"
+    sv = _shot_value_params(text)
+    if player and len(x["players"]) == 1 and sv is not None:
+        params = {"player": player, **sv}
+        if x["season"]:
+            params["season"] = x["season"]
+        return "shot_value", params
 
     triple_double = has(r"\btriple doubles?\b")
     double_double = has(r"(?<!triple )\bdouble doubles?\b")
@@ -444,6 +477,15 @@ CATEGORY_WORDS = {
     "recent_games": {"last", "lately", "recently", "recent", "played", "playing", "few",
                      "past", "latest", "previous", "night", "outing"},
     "age": {"old", "born", "birthday", "age"},
+    "shot_value": {"per", "shot", "shots", "chart", "value", "expected", "quality", "hot",
+                   "zone", "zones", "where", "buzzer", "beater", "beaters", "game", "winner",
+                   "winners", "winning", "last", "second", "seconds", "final", "jumper",
+                   "jumpers", "jump", "turnaround", "fadeaway", "fade", "away", "pull", "up",
+                   "pullup", "step", "back", "stepback", "floater", "floaters", "hook",
+                   "dunk", "dunks", "layup", "layups", "alley", "oop", "tip", "putback",
+                   "putbacks", "driving", "cutting", "bank", "mid", "range", "midrange",
+                   "paint", "restricted", "area", "rim", "corner", "three", "threes",
+                   "above", "break", "spot", "spots", "efficient", "typically", "usually"},
     "best_games": {"high", "highs", "single", "one", "night", "nights", "date", "when"},
     "game_count": {"times", "often", "ever", "number", "count", "triple", "double",
                    "doubles"},

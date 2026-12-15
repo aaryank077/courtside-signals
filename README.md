@@ -67,6 +67,7 @@ After that it's instant, and their current season refreshes once a day.
 | `recent_games` | How has Wembanyama played lately? · Jokic stats in his last game |
 | `all_time` | Will anyone beat Curry's 3-point record? · Who has the most career points? · Where does LeBron rank all-time in assists? |
 | `age` | How old is LeBron? |
+| `shot_value` | How many points per shot does Randle score on turnaround jumpers? · Curry points per shot from the corner three · Where does Randle score best? · Randle points per shot at the buzzer |
 | `all_nba` | Are superstars older now than earlier? · Oldest All-NBA players · How many All-NBA teams does LeBron have? · Average career length of All-NBA players over time |
 
 "Superstars" means All-NBA selections (from `all-nba.csv`, via Basketball
@@ -75,6 +76,15 @@ come with a chart.
 
 Filters work across most of these: an opponent ("vs the Lakers", "LAL"), a
 season ("2023-24", "this season", "last season"), and "at home" / "on the road".
+**Shot value** compares a player's points per shot with what a league-average
+shooter scores from the same zones that season (shot charts from 1996-97 on,
+a day or two behind). It's location only: defender distance, coverage and
+shot difficulty aren't public per shot, so the season's tracking splits
+(FG% with a defender within 2 feet, with 4-0 seconds on the shot clock) are
+added as context for turnarounds, fadeaways, step-backs, pull-ups and
+end-of-game shots instead of being folded into one number. A dunk's
+baseline is every shot at the rim, so dunks look far above "expected".
+
 Averages can also be split: two seasons ("this season vs last season",
 "compared to last year") or home vs away.
 
@@ -248,7 +258,8 @@ is. Per-question results, including every generated query, are in
 | `ask.py` | terminal interface |
 | `engine/parser.py` | question → category + params |
 | `engine/vocab.py` | team names, stat synonyms, player nicknames, `CURRENT_SEASON` |
-| `engine/handlers.py` | the thirteen categories |
+| `engine/handlers.py` | the fourteen categories |
+| `engine/shots.py` | shot charts, league zone averages and tracking splits; points per shot vs a league baseline |
 | `engine/fetch.py` | on-demand nba_api fetching and daily refresh |
 | `engine/allnba.py`, `all-nba.csv` | All-NBA selections and player birthdates/career spans |
 | `seed.py`, `schema.py` | optional pre-loading; database path and `games` table |

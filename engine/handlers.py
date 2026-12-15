@@ -385,6 +385,94 @@ def age(params):
             "data": {"age": years, "birthdate": born}}
 
 
+def _shot_label(params):
+    """'turnaround shot', 'mid-range shot', 'end-of-game shot', or 'shot'."""
+    words = []
+    if params.get("late"):
+        words.append("end-of-game")
+    if params.get("zone"):
+        words.append(params["zone"].replace("mid range", "mid-range")
+                     .replace("midrange", "mid-range").rstrip("s"))
+    if params.get("action_word"):
+        words.append(params["action_word"].rstrip("s"))
+    label = " ".join(words) or ""
+    return (label + " shot").strip() if not label.endswith(("dunk", "layup", "jumper",
+                                                            "floater", "putback", "three",
+                                                            " 3")) else label
+
+
+def _per_shot_phrase(diff):
+    if abs(diff) < 0.03:
+        return "about the same"
+    return f"{abs(diff):.2f} {'more' if diff > 0 else 'fewer'} points per shot"
+
+
+def shot_value(params):
+    """Points per shot for a player's shots, against a league-average shooter
+    taking the same shots (league FG% by zone). Optional filters: action
+    (piece of ACTION_TYPE, e.g. "Turnaround"), zone (engine.shots.ZONES key),
+    late (final 24 seconds of the 4th/OT), season (from 1996-97).
+    """
+    from engine import shots as S
+    player = _resolve_player(params.get("player"))
+    season = params.get("season") or CURRENT_SEASON
+    if season < S.FIRST_SHOT_SEASON:
+        raise QueryError(f"Shot charts start in {S.FIRST_SHOT_SEASON}.")
+    with _connect() as conn:
+        S.ensure_shots(conn, player["id"], season)
+        S.ensure_shot_splits(conn, player["id"], season)
+        try:
+            shots, _ = S.load(conn, player["id"], season)
+        except S.NoShots:
+            raise QueryError(f"No {player['full_name']} shot chart for {season} in the database.")
+        split_df = S.splits(conn, player["id"], season)
+
+    action, zone, late = params.get("action"), params.get("zone"), params.get("late", False)
+    subset = S.filter_shots(shots, action=action, zone=zone, late=late)
+    name, label = player["full_name"], _shot_label(params)
+    if subset.empty:
+        raise QueryError(f"No {label}s for {name} in {season} in the database.")
+    sm, overall = S.summary(subset), S.summary(shots)
+    filtered = bool(action or zone or late)
+
+    answer = (f"{name} scores {sm['pps']:.2f} points per {label} in {season} "
+              f"({sm['fgm']} of {sm['fga']}). A league-average shooter would score "
+              f"{sm['xpps']:.2f} from the same spots: "
+              f"{_per_shot_phrase(round(sm['pps'], 2) - round(sm['xpps'], 2))}.")
+    if filtered:
+        answer += f" On all his shots he scores {overall['pps']:.2f}."
+    else:
+        zones = S.by_zone(shots, min_fga=15)
+        if not zones.empty:
+            best = zones.sort_values("vs_league", ascending=False).iloc[0]
+            answer += (f" Best spot: {best['zone_basic']} ({best['zone_area']}), "
+                       f"{best['pps']:.2f} per shot on {best['fga']} shots.")
+    if sm["fga"] < 20:
+        answer += f" Small sample: {sm['fga']} shots."
+
+    # tough-shot context from the season tracking splits
+    if not split_df.empty and (late or (action and action in ("Turnaround", "Fadeaway",
+                                                               "Step Back", "Pullup"))):
+        def pct(split, rng):
+            row = split_df[(split_df["split"] == split) & split_df["range"].str.startswith(rng)]
+            return None if row.empty else row.iloc[0]
+        tight, very_late = pct("defender", "0-2"), pct("shot_clock", "4-0")
+        bits = []
+        if very_late is not None:
+            bits.append(f"{very_late['fg_pct']:.1%} with 4-0 seconds left on the shot clock "
+                        f"({int(very_late['fga'])} shots)")
+        if tight is not None:
+            bits.append(f"{tight['fg_pct']:.1%} with a defender within 2 feet "
+                        f"({int(tight['fga'])} shots)")
+        if bits:
+            answer += f" This season he shoots {' and '.join(bits)}."
+
+    table = S.by_zone(subset)
+    return {"answer": answer, "table": table,
+            "data": {"season": season, **{k: round(v, 3) if isinstance(v, float) else v
+                                         for k, v in sm.items()}}}
+
+
 def best_games(params):
     """A player's top single games by one stat ("career high", "most points in a game").
 
@@ -1024,6 +1112,7 @@ def all_time(params):
 
 HANDLERS = {
     "age": age,
+    "shot_value": shot_value,
     "all_time": all_time,
     "all_nba": all_nba,
     "best_season": best_season,
