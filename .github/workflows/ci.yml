@@ -23,3 +23,5 @@ jobs:
         run: python tests/test_shots.py
       - name: Big-game history tests (offline, synthetic history)
         run: python tests/test_history.py
+      - name: Headline-to-question tests (offline, fake model client)
+        run: python tests/test_headlines.py

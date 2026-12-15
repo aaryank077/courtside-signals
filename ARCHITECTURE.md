@@ -50,16 +50,39 @@ ESPN/Reddit ─► engine/discourse.py ─► questions ─► [query engine] �
 
 - **Sources**: Reddit r/nba via PRAW (set `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET`),
   falling back to the ESPN news API (no auth, always works).
+- **Headlines → questions** (`engine/headlines.py`), in three stages so every
+  question shown is answerable and the question types stay an editorial choice:
+  1. *Frame*: each headline (plus its first sentence) is read into a typed frame:
+     story kind (big game, season high, game-winner, debut, injury, return, team
+     streak, preview, feature, fantasy, off-court, highlights), the players, the
+     main player's stat line, the shot type for game-winners, any team streak.
+     Claude does this when a key is set, through structured outputs
+     (`FRAME_SCHEMA`, three few-shot examples, low effort); otherwise regex rules
+     do it. Frames are cached by URL in `headline_frames`, so each headline costs
+     at most one model call, and a rules frame is replaced once a model is
+     available.
+  2. *Templates* (`QUESTIONS_BY_KIND`): big games ask how rare the line is, now and
+     in other eras, and how many such games the player has; game-winners ask what
+     that shot type is usually worth for the player against a league-average
+     shooter from the same spots. Kinds with no stat angle produce nothing.
+  3. *Gate*: a question is kept only if the parser reads it as the category its
+     template intends, with no skipped words.
+
+  Why a frame and not "write questions from this headline": extraction is where a
+  model beats regex (number words, nicknames, a coach vs a player, a shot
+  described loosely), while free-written questions would often be ones the engine
+  can't answer and would drift in kind. The model fills slots; code decides what
+  to ask. Score a framer against 50 labeled headlines with
+  `venv/bin/python -m evals.headlines [--model claude-opus-5-5]` (rules: 94% kind,
+  94% main player, though the rules were written on these same headlines).
 - **Theme detection** (`_THEMES` in `discourse.py`): pattern-based mapping of abstract
   discourse to answerable questions, e.g. "medical advances / longevity" →
   "Average career length of All-NBA players over time".
-- **Entity templates**: named players/teams/stats → comparison, averages, streak,
-  career, record, recent-games questions.
-- **Clustering**: two-pass — collect all candidates across posts, then group by question
-  text. Questions mentioned across multiple posts surface first (`mentions` field).
-  Question generation stays rule-based; no model needed.
-- **Frontend**: "Trending on r/nba" pill row in `web/index.html`, loaded async via
-  `/api/signals` (cached 15 min in `server.py`).
+- **Ranking**: questions are grouped by text across posts; rarity and shot-value
+  questions come first, then those raised by more posts.
+- **Frontend**: a pill row in `web/index.html` ("Trending on r/nba" or "From
+  today's headlines" depending on the source), loaded async via `/api/signals`
+  (cached 15 min in `server.py`).
 
 ## Failure logging
 

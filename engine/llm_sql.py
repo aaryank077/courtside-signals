@@ -252,10 +252,12 @@ def _usage_dict(usage):
     return {k: int(getattr(usage, k, 0) or 0) for k in keys}
 
 
-def _parse(text):
+def _parse(text, schema=None):
     try:
         return json.loads(text)
     except json.JSONDecodeError:
+        if schema is not None and schema is not OUTPUT_SCHEMA:
+            return {"_bad_json": text[:200]}
         return {"sql": "", "cannot_answer": "", "_bad_json": text[:200]}
 
 
@@ -266,25 +268,25 @@ def _ollama_post(path, body, timeout=600):
         return json.loads(resp.read())
 
 
-def _call_local(name, system, messages):
+def _call_local(name, system, messages, schema=OUTPUT_SCHEMA):
     """One request to a local Ollama model, constrained to the same JSON schema."""
     data = _ollama_post("/api/chat", {
         "model": name,
         "messages": [{"role": "system", "content": system}, *messages],
-        "format": OUTPUT_SCHEMA,
+        "format": schema,
         "stream": False,
         "options": {"temperature": 0, "num_ctx": 4096},
     })
     usage = {"input_tokens": int(data.get("prompt_eval_count") or 0),
              "output_tokens": int(data.get("eval_count") or 0),
              "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
-    return _parse(data.get("message", {}).get("content", "")), usage
+    return _parse(data.get("message", {}).get("content", ""), schema), usage
 
 
-def _call(client, model, system, messages):
-    """One request. Returns (parsed JSON dict, usage dict)."""
+def _call(client, model, system, messages, schema=OUTPUT_SCHEMA):
+    """One request constrained to `schema`. Returns (parsed JSON dict, usage dict)."""
     if model.startswith(LOCAL_PREFIX):
-        return _call_local(model[len(LOCAL_PREFIX):], system, messages)
+        return _call_local(model[len(LOCAL_PREFIX):], system, messages, schema)
     kwargs = dict(
         model=model,
         max_tokens=8000,
@@ -292,16 +294,18 @@ def _call(client, model, system, messages):
         messages=messages,
         cache_control={"type": "ephemeral"},
         output_config={"effort": "low",
-                       "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}},
+                       "format": {"type": "json_schema", "schema": schema}},
     )
     if model in FALLBACK_MODELS:
         kwargs.update(betas=[FALLBACK_BETA], fallbacks="default")
     response = client.beta.messages.create(**kwargs)
     usage = _usage_dict(response.usage)
     if response.stop_reason == "refusal":
+        if schema is not OUTPUT_SCHEMA:
+            return {"_refused": True}, usage
         return {"sql": "", "cannot_answer": "the model declined to answer"}, usage
     text = next((b.text for b in response.content if b.type == "text"), "")
-    return _parse(text), usage
+    return _parse(text, schema), usage
 
 
 def _default_client():

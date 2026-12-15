@@ -1,8 +1,11 @@
 """Reddit/ESPN discourse scraper.
 
 Reads fan discourse — Reddit r/nba (when credentials are set) or ESPN NBA
-news (always available, no auth) — and turns entity clusters into stat
-questions the query engine can answer.
+news (always available, no auth) — and turns each post into stat questions
+the query engine can answer. Headlines go through engine/headlines.py (a
+typed frame per story, questions by story kind, and a parse check); Reddit
+discussion themes ("medical advances / longevity") still map through
+_THEMES.
 
 Reddit setup (optional, richer signal):
     Set REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET environment variables,
@@ -19,6 +22,7 @@ fetch_signals(sort="hot", limit=25) -> list[dict]
 Each item:
     question      str   a question parse() understands
     category      str   the parse() category it maps to
+    kind          str   the story kind (big_game, game_winner, ...) or "theme"
     source_title  str   headline / thread title this came from
     source_url    str   link back to the source
     score         int   upvotes (Reddit) or 0 (ESPN)
@@ -30,7 +34,7 @@ import re
 import time
 import urllib.request
 
-from engine.parser import _find_players, normalize, parse
+from engine.parser import parse
 
 _ESPN_URL = (
     "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/news?limit={limit}"
@@ -95,22 +99,7 @@ def _fetch_posts(sort, limit):
         return _espn_posts(limit), "espn"
 
 
-# ── Entity extraction ───────────────────────────────────────────────────────
-
-def _entities(text):
-    norm = normalize(text)
-    players, found, _ = _find_players(norm)
-    teams = [f["value"] for f in found if f["kind"] == "team"]
-    stats = list(dict.fromkeys(f["value"] for f in found if f["kind"] == "stat"))
-    return players, teams, stats
-
-
-# ── Discourse themes ────────────────────────────────────────────────────────
-#
-# Each theme is a list of regex patterns plus the questions to generate.
-# "require_all": True means every pattern must match (AND); False means any (OR).
-# Themes handle abstract discourse that lacks specific player/stat mentions,
-# e.g. "medical advances → longevity" → career-length All-NBA question.
+# ── Discussion themes ───────────────────────────────────────────────────────
 
 _THEMES = [
     {
@@ -202,57 +191,8 @@ def _theme_questions(text):
     return out
 
 
-# ── Entity-based question templates ─────────────────────────────────────────
-
 def _has(pattern, text):
     return bool(re.search(pattern, text, re.I))
-
-
-def _stat_word(stats, fallback="points"):
-    return _STAT_LABEL.get(stats[0], fallback) if stats else fallback
-
-
-def _entity_questions(players, teams, stats, text):
-    """Return (question, category) pairs derived from named entities."""
-    out = []
-
-    # Two-player comparison
-    if len(players) >= 2:
-        stat = _stat_word(stats)
-        out.append((f"Compare {players[0]} vs {players[1]} {stat}", "compare_players"))
-
-    # Single player
-    elif len(players) == 1:
-        p = players[0]
-        if _has(r"\b(streak|consecutive|straight|in a row)\b", text):
-            out.append((f"{p} longest streak of 30-point games", "streak"))
-        elif _has(r"\b(career|all.?time|historic|greatest ever)\b", text):
-            stat = _stat_word(stats)
-            out.append((f"{p} career {stat}", "career_stat"))
-        elif _has(r"\b(record|win loss|winning record|how often.*win)\b", text):
-            out.append((f"{p}'s record when scoring 30+", "record"))
-        elif _has(r"\b(lately|recent|last few|slump|hot streak|cold)\b", text):
-            out.append((f"How has {p} played lately?", "recent_games"))
-        elif _has(r"\b(best|greatest|peak|prime).*\b(season|year)\b", text) or \
-             _has(r"\b(season|year).*\b(best|greatest|peak|prime)\b", text):
-            stat = _stat_word(stats)
-            out.append((f"{p}'s best {stat} season", "best_season"))
-        else:
-            stat = _stat_word(stats, "points, rebounds, and assists")
-            out.append((f"What are {p}'s {stat} averages this season?", "player_averages"))
-
-    # League leaders — no player, has a stat
-    if not players and stats:
-        if _has(r"\b(who|lead|leading|most|best|top|highest)\b", text):
-            stat = _stat_word(stats)
-            out.append((f"Who leads the league in {stat}?", "league_leaders"))
-
-    return out
-
-
-def _make_questions(players, teams, stats, text):
-    """Combine theme detection + entity templates."""
-    return _theme_questions(text) + _entity_questions(players, teams, stats, text)
 
 
 # ── Main ────────────────────────────────────────────────────────────────────
@@ -275,25 +215,30 @@ def fetch_signals(sort="hot", limit=25):
         mentions      int   how many posts generated this question
         source        str   "reddit" or "espn"
     """
+    import sqlite3
+
+    from engine import handlers, headlines
+
     posts, source = _fetch_posts(sort, limit)
 
     # Pass 1: gather all candidates (duplicates allowed across posts)
     candidates = []
-    for post in posts:
-        combined = " ".join(t for t in (post["title"], post["body"]) if t)
-        players, teams, stats = _entities(combined)
-        if not players and not teams and not stats:
-            continue
-        for question, _ in _make_questions(players, teams, stats, combined):
-            cat, _ = parse(question)
-            if cat != "unknown":
-                candidates.append((question, cat, post))
+    with sqlite3.connect(handlers.DB_PATH) as conn:
+        for post in posts:
+            frame = headlines.frame_for(post, conn)
+            for question, cat in headlines.questions(frame):
+                candidates.append((question, cat, frame["kind"], post))
+            combined = " ".join(t for t in (post["title"], post["body"]) if t)
+            for question, _ in _theme_questions(combined):
+                cat, _ = parse(question)
+                if cat != "unknown":
+                    candidates.append((question, cat, "theme", post))
 
     # Pass 2: cluster by question, keep the highest-scoring source post
     clusters: dict = {}
-    for question, cat, post in candidates:
+    for question, cat, kind, post in candidates:
         if question not in clusters:
-            clusters[question] = {"count": 0, "category": cat, "best": post}
+            clusters[question] = {"count": 0, "category": cat, "kind": kind, "best": post}
         clusters[question]["count"] += 1
         if post["score"] > clusters[question]["best"]["score"]:
             clusters[question]["best"] = post
@@ -304,6 +249,7 @@ def fetch_signals(sort="hot", limit=25):
         signals.append({
             "question": question,
             "category": cl["category"],
+            "kind": cl["kind"],
             "source_title": best["title"],
             "source_url": best["url"],
             "score": best["score"],
@@ -311,4 +257,8 @@ def fetch_signals(sort="hot", limit=25):
             "source": source,
         })
 
-    return sorted(signals, key=lambda s: (-s["mentions"], -s["score"]))
+    # questions with a story angle (how rare a line is, what a shot is worth)
+    # before plain look-ups, then by how many posts raised them
+    angle = {"big_game": 0, "shot_value": 0}
+    return sorted(signals, key=lambda s: (angle.get(s["category"], 1), -s["mentions"],
+                                          -s["score"]))

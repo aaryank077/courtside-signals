@@ -431,7 +431,9 @@ async function loadSignals() {
     const signals = await res.json();
     if (!Array.isArray(signals) || !signals.length) return;
     const list = $("signals-list");
-    list.replaceChildren(...signals.slice(0, 5).map((s) =>
+    $("signals").querySelector(".signals-label").textContent =
+      signals[0].source === "reddit" ? "Trending on r/nba" : "From today's headlines";
+    list.replaceChildren(...signals.slice(0, 6).map((s) =>
       el("li", {}, el("button", {
         type: "button",
         title: s.source_title,

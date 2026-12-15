@@ -272,6 +272,7 @@ is. Per-question results, including every generated query, are in
 | `engine/handlers.py` | the fifteen categories |
 | `engine/history.py` | league-wide notable games and per-season league averages since 1946-47 |
 | `engine/shots.py` | shot charts, league zone averages and tracking splits; points per shot vs a league baseline |
+| `engine/headlines.py`, `engine/discourse.py` | headlines → typed frame (Claude or rules) → question templates → parse gate; trending questions |
 | `engine/fetch.py` | on-demand nba_api fetching and daily refresh |
 | `engine/allnba.py`, `all-nba.csv` | All-NBA selections and player birthdates/career spans |
 | `seed.py`, `schema.py` | optional pre-loading; database path and `games` table |
@@ -280,6 +281,8 @@ is. Per-question results, including every generated query, are in
 | `evals/run.py`, `evals/scoring.py`, `evals/results/` | eval runner, value-based grading, saved per-question results |
 | `tests/test_parser.py` | parser and end-to-end answer tests |
 | `tests/test_llm_sql.py` | read-only guards, mocked-model retries/fallback, grading, gold-SQL checks |
+| `evals/headlines.jsonl`, `evals/headlines.py` | 50 labeled headlines and the framer eval |
+| `tests/test_shots.py`, `tests/test_history.py`, `tests/test_headlines.py` | shot value, big-game history, headline pipeline (all offline) |
 | `ARCHITECTURE.md` | current design and the planned discourse engine |
 
 ## Tests
@@ -290,6 +293,12 @@ venv/bin/python tests/test_parser.py
 
 ```bash
 venv/bin/python tests/test_llm_sql.py
+```
+
+```bash
+venv/bin/python tests/test_shots.py
+venv/bin/python tests/test_history.py
+venv/bin/python tests/test_headlines.py
 ```
 
 Tests never call nba_api (`COURTSIDE_OFFLINE=1`) or the Anthropic API (the
