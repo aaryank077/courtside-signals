@@ -404,6 +404,8 @@ def ask_hybrid(question, client=None, model=MODEL, db_path=DB_PATH):
     often what makes a question unanswerable.
 
     Returns {"source": "rules" | "llm", "fallback": reason or None, ...result}.
+    An LLM result also carries the rules result under "rules", so a caller can
+    show the parser's hints when the LLM couldn't answer either.
     """
     from engine.parser import ask
     rules = ask(question)
@@ -413,4 +415,9 @@ def ask_hybrid(question, client=None, model=MODEL, db_path=DB_PATH):
     llm = answer(question, client=client, model=model, db_path=db_path)
     if reason == "unread" and not llm_usable(llm):
         return {"source": "rules", "fallback": reason, "llm": llm, **rules}
-    return {"source": "llm", "fallback": reason, **llm}
+    return {"source": "llm", "fallback": reason, "rules": rules, **llm}
+
+
+def llm_available(model=MODEL):
+    """True when the fallback can run: a local Ollama model, or an API key."""
+    return model.startswith(LOCAL_PREFIX) or bool(os.environ.get("ANTHROPIC_API_KEY"))

@@ -31,6 +31,11 @@ venv/bin/python seed.py --all-nba  # needed for All-NBA / superstar questions (~
 venv/bin/python server.py
 ```
 
+If `ANTHROPIC_API_KEY` is set (or `COURTSIDE_MODEL=ollama/<name>` points at a
+local model), questions the rules can't answer, or answer while skipping
+words, go to the LLM fallback; the page marks those answers and shows the
+query it ran. Without a key, or with `--no-llm`, it's rules only.
+
 **Terminal:**
 
 ```bash

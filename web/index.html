@@ -94,6 +94,10 @@
     padding: 2px 8px; border-radius: 6px;
   }
 
+  .sql { margin-top: 14px; font-size: 13px; color: var(--muted); }
+  .sql summary { cursor: pointer; }
+  .sql pre { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+             overflow-x: auto; white-space: pre-wrap; font-size: 12px; }
   .table-wrap { margin-top: 20px; overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
   th, td { padding: 9px 12px; text-align: left; white-space: nowrap; }
@@ -337,9 +341,14 @@ function render(data) {
   }
   const card = el("div", { class: "card" },
     el("p", { class: "question" }, data.question),
-    el("p", { class: "answer" + (data.rows.length || !unknown ? "" : " error") }, headline));
+    el("p", { class: "answer" + ((data.rows.length || !unknown) && !data.declined ? "" : " error") }, headline));
   if (detail) card.append(el("p", { class: "detail" }, detail));
-  if (!unknown) card.append(el("span", { class: "tag" }, data.category.replace(/_/g, " ")));
+  if (data.source === "llm") {
+    card.append(el("span", { class: "tag" }, data.declined ? "no data for this" : "written query"));
+    if (data.sql) card.append(el("details", { class: "sql" },
+      el("summary", {}, `The rules couldn't answer this, so ${data.model} wrote a query`),
+      el("pre", {}, data.sql)));
+  } else if (!unknown) card.append(el("span", { class: "tag" }, data.category.replace(/_/g, " ")));
   if (unknown) card.append(el("div", { class: "hint" }, "Try asking about:",
     el("ul", {}, ...[
       "a player's averages, optionally vs a team or in a season",
@@ -381,9 +390,10 @@ async function askQuestion(q) {
   go.disabled = true;
   const status = el("p", { class: "status" }, el("span", { class: "spinner" }), "Looking it up…");
   result.replaceChildren(status);
-  // a player we've never seen gets their whole career fetched, which takes a bit
+  // a player we've never seen gets their whole career fetched, and a question the
+  // rules can't answer goes to the model; either can take a while
   const slow = setTimeout(() => status.lastChild.replaceWith(
-    "Fetching this player's career for the first time, this can take up to 30 seconds…"), 2500);
+    "Still working: a player's first lookup or a written query can take up to 30 seconds…"), 2500);
 
   const url = new URL(location);
   url.searchParams.set("q", q);

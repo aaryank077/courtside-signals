@@ -2,10 +2,16 @@
 
     venv/bin/python server.py            # then open http://localhost:8000
     venv/bin/python server.py --port 9000
+    venv/bin/python server.py --no-llm   # rules only, never call a model
+
+When ANTHROPIC_API_KEY is set (or COURTSIDE_MODEL names an ollama/ model),
+questions the rules can't answer, or answered while skipping words, go to the
+LLM text-to-SQL fallback (engine.llm_sql.ask_hybrid). Otherwise rules only.
 
 Routes:
     GET /                  the search page (web/index.html)
-    GET /api/ask?q=...     JSON: {question, category, params, answer, columns, rows}
+    GET /api/ask?q=...     JSON: {question, category, source, answer, columns, rows,
+                                  chart, sql, model, fallback}
 """
 
 import json
@@ -17,7 +23,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from engine.llm_sql import MODEL, ask_hybrid, llm_available, llm_usable
 from engine.parser import ask
+
+USE_LLM = "--no-llm" not in sys.argv and llm_available()
 
 _signals_cache: dict = {"ts": 0.0, "data": []}
 _SIGNALS_TTL = 900  # 15 minutes
@@ -43,22 +52,67 @@ def _plain(value):
     return value
 
 
-def answer_json(question):
-    result = ask(question)
-    table = result.get("table")
-    columns, rows = [], []
-    if table is not None and not table.empty:
-        columns = [str(c) for c in table.columns]
-        rows = [[_plain(v) for v in row] for row in table.itertuples(index=False)]
+def _table_json(table):
+    if table is None or table.empty:
+        return [], []
+    return ([str(c) for c in table.columns],
+            [[_plain(v) for v in row] for row in table.itertuples(index=False)])
+
+
+def _fmt(value):
+    if isinstance(value, float):
+        return f"{value:,.3f}".rstrip("0").rstrip(".") if abs(value) < 1 else f"{value:,.1f}"
+    if isinstance(value, int):
+        return f"{value:,}"
+    return str(value)
+
+
+def llm_headline(columns, rows):
+    """A one-line answer from the rows an LLM query returned."""
+    if len(rows) == 1 and len(columns) == 1:
+        return _fmt(rows[0][0])
+    first = ", ".join(f"{c}: {_fmt(v)}" for c, v in zip(columns, rows[0]))
+    if len(rows) == 1:
+        return first
+    return f"Top result: {first}"
+
+
+def rules_json(question, result):
+    columns, rows = _table_json(result.get("table"))
     return {
         "question": question,
         "category": result["category"],
+        "source": "rules",
         "params": result.get("params", {}),
         "answer": result["answer"],
         "columns": columns,
         "rows": rows,
         "chart": (result.get("data") or {}).get("chart"),
+        "fallback": result.get("fallback"),
     }
+
+
+def answer_json(question):
+    if not USE_LLM:
+        return rules_json(question, ask(question))
+    result = ask_hybrid(question)
+    if result["source"] == "rules":
+        return rules_json(question, result)
+    if not llm_usable(result):
+        # the LLM couldn't answer either: show the rules' reply and hints
+        out = rules_json(question, result["rules"])
+        out.update(source="rules", fallback=result["fallback"])
+        return out
+    base = {"question": question, "category": "llm", "source": "llm", "params": {},
+            "chart": None, "sql": result["sql"], "model": result["model"],
+            "fallback": result["fallback"]}
+    if result["status"] == "cannot_answer":
+        return {**base, "answer": f"That isn't in this data: {result['reason']}",
+                "columns": [], "rows": [], "declined": True}
+    rows = [[_plain(v) for v in r] for r in result["rows"]]
+    return {**base, "answer": llm_headline(result["columns"], rows),
+            "columns": result["columns"], "rows": rows,
+            "truncated": result.get("truncated", False)}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -117,6 +171,8 @@ def main():
         port = int(sys.argv[sys.argv.index("--port") + 1])
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"courtside-signals running at http://localhost:{port}  (Ctrl-C to stop)")
+    print(f"LLM fallback: {MODEL}" if USE_LLM else
+          "LLM fallback: off (set ANTHROPIC_API_KEY, or COURTSIDE_MODEL=ollama/<name>)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

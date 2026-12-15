@@ -216,6 +216,40 @@ def test_hybrid_uses_rules_first():
         handlers.DB_PATH, handlers._FAILED_PATH = old
 
 
+def test_server_uses_fallback():
+    import tempfile
+    import server
+    old = handlers.DB_PATH, handlers._FAILED_PATH, server.USE_LLM, server.ask_hybrid
+    handlers.DB_PATH = SNAPSHOT
+    handlers._FAILED_PATH = Path(tempfile.mkdtemp()) / "failed_queries.jsonl"
+    replies = []
+    server.ask_hybrid = lambda q: ask_hybrid(q, client=FakeClient(*replies), db_path=SNAPSHOT)
+    try:
+        server.USE_LLM = False  # rules only: never calls the model
+        assert server.answer_json("What is the meaning of life")["source"] == "rules"
+
+        server.USE_LLM = True
+        replies[:] = [sql("SELECT COUNT(*) AS games FROM games "
+                          "WHERE player_name = 'Paul Reed'")]
+        r = server.answer_json("How many games has Paul Reed played in total?")
+        assert r["source"] == "llm" and r["category"] == "llm" and r["sql"]
+        assert r["answer"] == r["answer"].strip() and r["rows"] and r["columns"] == ["games"]
+
+        replies[:] = [{"sql": "", "cannot_answer": "no salary data"}]
+        r = server.answer_json("What's LeBron's salary?")
+        assert r["declined"] and "no salary data" in r["answer"]
+
+        replies[:] = [RuntimeError("down")]  # LLM fails on an unparsed question
+        r = server.answer_json("what is the meaning of life")
+        assert r["source"] == "rules" and r["category"] == "unknown"
+
+        replies[:] = []  # rules answer fully: the model is never asked
+        r = server.answer_json("Career-high Steph Curry")
+        assert r["source"] == "rules" and r["category"] == "best_games"
+    finally:
+        handlers.DB_PATH, handlers._FAILED_PATH, server.USE_LLM, server.ask_hybrid = old
+
+
 # ---------------------------------------------------------------- scoring
 
 def test_value_match():

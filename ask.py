@@ -21,7 +21,7 @@ def show_llm(question, rows=10):
     from engine.llm_sql import ask_hybrid
     result = ask_hybrid(question)
     if result["source"] == "rules":
-        return show(question, rows=rows)
+        return print_rules(result, rows=rows)
     print(f"  [llm: {result['status']}, {result['attempts']} call(s), "
           f"{result['latency_s']:.1f}s, ${result['cost_usd']:.4f}]")
     if result["sql"]:
@@ -39,6 +39,12 @@ def show(question, debug=False, rows=10, llm=False):
     result = ask(question)
     if debug:
         print(f"  [{result['category']}] {result['params']}")
+        if result.get("unread"):
+            print(f"  [skipped words: {', '.join(result['unread'])}]")
+    print_rules(result, rows=rows)
+
+
+def print_rules(result, rows=10):
     print(result["answer"])
     table = result["table"]
     if table is not None and not table.empty:
