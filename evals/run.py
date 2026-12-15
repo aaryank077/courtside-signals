@@ -4,6 +4,7 @@
     venv/bin/python -m evals.run --model claude-sonnet-5-5
     venv/bin/python -m evals.run --model ollama/qwen2.5-coder:3b   # free, local (Ollama)
     venv/bin/python -m evals.run --rules-only                  # no API calls
+    venv/bin/python -m evals.run --rules-only --questions evals/holdout.jsonl
     venv/bin/python -m evals.run --limit 10                    # first 10 questions
     venv/bin/python -m evals.run --report                      # tables from saved results
     venv/bin/python -m evals.run --model ollama/qwen2.5-coder:3b --reuse   # new rules, saved LLM answers
@@ -38,6 +39,7 @@ from evals.scoring import grade_llm, grade_rules, rules_answered  # noqa: E402
 
 EVALS = ROOT / "evals"
 QUESTIONS = EVALS / "questions.jsonl"
+HOLDOUT = EVALS / "holdout.jsonl"  # written after the word lists were tuned; don't tune on it
 SNAPSHOT = EVALS / "snapshot.db"
 RESULTS = EVALS / "results"
 
@@ -125,6 +127,24 @@ def hybrid(case, rules, llm):
 
 # ---------------------------------------------------------------- reporting
 
+def trigger_table(records):
+    """How well the skipped-words check picks out wrong rules answers.
+
+    Needs only the rules run: of the questions the rules answered, which were
+    flagged for the LLM, split by whether the rules answer was right.
+    """
+    answered = [r for r in records if r["rules"]["answered"]]
+    wrong = [r for r in answered if not r["rules"]["correct"]]
+    right = [r for r in answered if r["rules"]["correct"]]
+    flag = lambda r: bool(r["rules"].get("unread"))
+    lines = ["**Skipped-words check** (questions the rules answered)", "",
+             "| Rules answer | n | Sent to the LLM | Kept |", "|---|---:|---:|---:|"]
+    for label, rs in (("wrong", wrong), ("right", right)):
+        sent = sum(map(flag, rs))
+        lines.append(f"| {label} | {len(rs)} | {sent} | {len(rs) - sent} |")
+    return "\n".join(lines)
+
+
 def _pct(xs):
     return f"{100 * sum(xs) / len(xs):.0f}%" if xs else "–"
 
@@ -210,9 +230,18 @@ def model_table(runs):
     return "\n".join(lines)
 
 
+def results_path(model, questions=QUESTIONS):
+    """evals/results/<model>.jsonl, or <model>__<set>.jsonl for another question file."""
+    suffix = "" if Path(questions).resolve() == QUESTIONS.resolve() else f"__{Path(questions).stem}"
+    return RESULTS / f"{model.replace('/', '--').replace(':', '_')}{suffix}.jsonl"
+
+
 def load_results():
+    """Saved runs on the main question set (held-out runs are kept apart)."""
     runs = {}
     for path in sorted(RESULTS.glob("*.jsonl")):
+        if "__" in path.stem:
+            continue
         with open(path, encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
         runs[records[0]["llm"].get("model", path.stem)] = records
@@ -223,6 +252,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--model", default="claude-opus-5-5")
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--questions", type=Path, default=QUESTIONS,
+                    help="question file (default evals/questions.jsonl; evals/holdout.jsonl "
+                         "is the held-out set)")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--rules-only", action="store_true")
     ap.add_argument("--report", action="store_true", help="print tables from saved results")
@@ -240,22 +272,24 @@ def main():
             print(model_table(runs))
         return
 
-    cases = load_cases()[:args.limit]
+    cases = load_cases(args.questions)[:args.limit]
     print(f"{len(cases)} questions; rules...", file=sys.stderr)
     rules = run_rules(cases)
     if args.rules_only:
         records = [{"id": c["id"], "category": c["category"], "rules_scope": c["rules_scope"],
                     "rules": rules[c["id"]], "llm": None, "hybrid": None} for c in cases]
         print(report(records, "rules only"))
+        print("\n" + trigger_table(records))
         print("\nRules failures:", file=sys.stderr)
         for case in cases:
             r = rules[case["id"]]
             if not r["correct"]:
-                print(f"  {case['id']:20} {r['failure']:22} {case['question']}", file=sys.stderr)
+                print(f"  {case['id']:28} {r['failure']:22} {case['question']}  "
+                      f"{r['unread'] or ''}", file=sys.stderr)
         return
 
     if args.reuse:
-        saved = RESULTS / f"{args.model.replace('/', '--').replace(':', '_')}.jsonl"
+        saved = results_path(args.model, args.questions)
         if not saved.exists():
             sys.exit(f"No saved results at {saved.relative_to(ROOT)}; run without --reuse.")
         with open(saved, encoding="utf-8") as f:
@@ -272,11 +306,12 @@ def main():
                 "hybrid": hybrid(c, rules[c["id"]], llm[c["id"]])} for c in cases]
 
     RESULTS.mkdir(exist_ok=True)
-    out = RESULTS / f"{args.model.replace('/', '--').replace(':', '_')}.jsonl"
+    out = results_path(args.model, args.questions)
     with open(out, "w", encoding="utf-8") as f:
         for r in records:
             f.write(json.dumps(r, ensure_ascii=False, default=str) + "\n")
     print(report(records, args.model))
+    print("\n" + trigger_table(records))
     print(f"\nSaved {out.relative_to(ROOT)}", file=sys.stderr)
 
 
