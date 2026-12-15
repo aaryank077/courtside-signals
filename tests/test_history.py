@@ -5,6 +5,7 @@
 Offline: no nba_api calls; the history comes from a hand-built table.
 """
 
+import json
 import os
 import shutil
 import sqlite3
@@ -95,6 +96,16 @@ def test_big_game_answer():
         assert "Before this season: 3 times since 1962-63" in a, a
         assert "the last was Nineties on 2000-01-01" in a and "Since 2000: 0." in a, a
         assert "49 points and 24 rebounds in the 1960s (1 such game then)" in a, a  # 50/25 yes, 47/21 no
+        chart = r["data"]["chart"]
+        assert chart["type"] == "rarity" and chart["current"] == CURRENT_SEASON, chart
+        rows = {x["season"]: x for x in chart["seasons"]}
+        assert sum(x["games"] for x in chart["seasons"]) == 5, chart["seasons"]
+        now = rows[CURRENT_SEASON]
+        assert now["games"] == 2 and now["leader"] == "Now Star", now
+        # rates are per full season at today's league size (30 teams x 82 games)
+        assert now["rate"] == round(2 * 30 * 82 / now["team_games"], 1), now
+        assert any(e["decade"] == "1960s" for e in chart["eras"]), chart["eras"]
+        json.dumps(chart)
         r = handlers.follow_query("big_game", {"line": {"pts": 46}, "most": True})
         assert r["answer"].startswith("Now Star has the most games with 46+ points"), r["answer"]
         r = handlers.follow_query("big_game", {"line": {"pts": 46}, "most": True,

@@ -86,6 +86,11 @@ to in other decades (each stat times that decade's league average per team
 game over today's). Box scores before about 1965 are missing many rebounds
 and assists, steals and blocks start in 1973-74 and threes in 1979-80, so
 early counts are low.
+In the web app the answer comes with a season-by-season chart: games meeting
+the line per season, scaled to today's league size (30 teams × 82 games) so
+nine-team seasons compare fairly, with this season's pace highlighted and
+seasons with incomplete box scores drawn lighter. Below it, one tile per
+decade gives the line scaled to that decade's league averages.
 
 **Shot value** compares a player's points per shot with what a league-average
 shooter scores from the same zones that season (shot charts from 1996-97 on,

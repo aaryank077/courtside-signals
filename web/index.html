@@ -134,6 +134,20 @@
   .court-key { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
   .court-key .ramp { width: 120px; height: 10px; border-radius: 5px;
     background: linear-gradient(90deg, var(--div-lo), var(--div-mid), var(--div-hi)); }
+  .rarity .bar { fill: var(--muted); opacity: .55; }
+  .rarity .bar.partial-data { opacity: .25; }
+  .rarity .bar.now { fill: var(--accent); opacity: 1; }
+  .rarity .bar:hover { opacity: 1; }
+  .rarity .untracked { fill: var(--row-alt); }
+  .rarity .cut { stroke: var(--surface); stroke-width: 2; }
+  .rarity .over { font-size: 10px; fill: var(--text); }
+  .rarity .now-label { font-size: 12px; fill: var(--text); font-weight: 600; }
+  .rarity-title { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  .eras { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 14px; }
+  .era { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+  .era b { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .era span { display: block; font-size: 14px; color: var(--text); margin-top: 2px; }
+  .era small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 
@@ -400,6 +414,78 @@ function renderCourt(chart) {
   return el("div", { class: "chart court" }, el("p", { class: "court-title" }, chart.title), root, readout, key);
 }
 
+// How often a stat line happens, season by season since 1946-47, scaled to
+// today's league size; plus what the line is worth in each decade.
+function renderRarity(chart) {
+  const W = 720, H = 250, L = 40, R = 8, T = 22, B = 26;
+  const rows = chart.seasons, n = rows.length;
+  // cap the axis near the modern range so Wilt's seasons don't flatten the rest;
+  // taller bars are cut and labeled with their value
+  const modern = rows.filter((r) => r.season >= "1980-81").map((r) => r.rate);
+  let hi = Math.max(4, ...modern) * 1.25;
+  const raw = hi / 4, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((v) => v >= raw);
+  hi = Math.ceil(hi / step) * step;
+  const slot = (W - L - R) / n, bw = Math.max(1, slot - 2);
+  const yAt = (v) => T + (hi - Math.min(v, hi)) * (H - T - B) / hi;
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+                            "aria-label": `Games with ${chart.line} per season` });
+  for (let v = 0; v <= hi + 1e-9; v += step) {
+    root.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: yAt(v), y2: yAt(v) }));
+    root.append(svg("text", { class: "axis", x: L - 6, y: yAt(v) + 4, "text-anchor": "end" }, +v.toFixed(1)));
+  }
+  const readout = el("div", { class: "court-readout" }, "Hover a season for its numbers");
+  // seasons before the stat was kept at all (blocks and steals: 1973-74)
+  const untracked = rows.findIndex((r) => r.tracked);
+  if (untracked > 0) {
+    root.append(svg("rect", { class: "untracked", x: L, y: T, width: slot * untracked, height: H - T - B }));
+    root.append(svg("text", { class: "axis", x: L + slot * untracked / 2, y: T + (H - T - B) / 2,
+                              "text-anchor": "middle" }, `not recorded before ${rows[untracked].season}`));
+  }
+  rows.forEach((r, i) => {
+    const x = L + slot * i + (slot - bw) / 2;
+    const now = r.season === chart.current;
+    if (/^\d{3}0-/.test(r.season))
+      root.append(svg("text", { class: "axis", x: x + bw / 2, y: H - 8, "text-anchor": "middle" }, r.season.slice(0, 4)));
+    const top = yAt(r.rate), h = yAt(0) - top;
+    const g = svg("g", {});
+    // invisible full-height hit target: thin bars are hard to hover
+    g.append(svg("rect", { x: L + slot * i, y: T, width: slot, height: H - T - B, fill: "transparent" }));
+    if (r.games) g.append(svg("rect", { class: "bar" + (now ? " now" : r.recorded ? "" : " partial-data"),
+                                        x, y: top, width: bw, height: Math.max(h, 1.5), rx: Math.min(2, bw / 2) }));
+    if (r.rate > hi) {  // cut mark + true value
+      g.append(svg("line", { class: "cut", x1: x - 1, x2: x + bw + 1, y1: T + 6, y2: T + 3 }));
+      if (i === 0 || rows[i - 1].rate <= hi || i % 3 === 0)
+        g.append(svg("text", { class: "over", x: x + bw / 2, y: T - 6, "text-anchor": "middle" }, Math.round(r.rate)));
+    }
+    const who = r.leader ? ` (${r.leader_games === r.games ? "all" : r.leader_games} by ${r.leader})` : "";
+    const pace = now && chart.partial ? " so far; on pace for" : ",";
+    const text = `${r.season}: ${r.games} game${r.games === 1 ? "" : "s"}${who}${pace} ${r.rate} per season at today's league size` +
+      (r.recorded ? "" : " (box scores incomplete: a floor)");
+    g.append(svg("title", {}, text));
+    g.addEventListener("mouseenter", () => { readout.textContent = text; });
+    root.append(g);
+    if (now) root.append(svg("text", { class: "now-label", x: W - R, y: r.games ? Math.max(T - 6, top - 6) : T - 6,
+                                       "text-anchor": "end" },
+      r.games ? `${r.season}${chart.partial ? " pace" : ""}: ${r.rate}` : `${r.season}: none yet`));
+  });
+  const legend = el("div", { class: "legend" },
+    el("span", {}, el("i", { style: "background: var(--accent)" }), chart.partial ? "This season, on pace" : "This season"),
+    el("span", {}, el("i", { style: "background: var(--muted); opacity: .55" }), "Earlier seasons"));
+  if (rows.some((r) => r.games && !r.recorded))
+    legend.append(el("span", {}, el("i", { style: "background: var(--muted); opacity: .25" }), "Incomplete box scores (a floor)"));
+  const out = el("div", { class: "chart rarity" },
+    el("p", { class: "rarity-title" }, `Games with ${chart.line}, per season at today's league size (30 teams × 82 games)`),
+    root, readout, legend);
+  const eras = chart.eras.filter((e) => !chart.current.startsWith(e.decade.slice(0, 3)));
+  if (eras.length) out.append(el("p", { class: "rarity-title", style: "margin-top: 16px" },
+    "The same line scaled to each decade's league averages"),
+    el("div", { class: "eras" }, ...eras.map((e) => el("div", { class: "era" },
+      el("b", {}, e.decade), el("span", {}, e.equivalent),
+      el("small", {}, e.games == null ? "" : `${e.games} such game${e.games === 1 ? "" : "s"} then`)))));
+  return out;
+}
+
 function render(data) {
   const unknown = data.category === "unknown";
   // long answers: first sentence as the headline, the rest as normal text
@@ -427,7 +513,8 @@ function render(data) {
       "comparing two players, or who leads the league in a stat",
       "All-NBA history: ages over time, oldest and youngest, most selections, career length",
     ].map((t) => el("li", {}, t)))));
-  if (data.chart) card.append(data.chart.type === "court" ? renderCourt(data.chart) : renderChart(data.chart));
+  const renderers = { court: renderCourt, rarity: renderRarity };
+  if (data.chart) card.append((renderers[data.chart.type] || renderChart)(data.chart));
   if (data.rows.length) card.append(renderTable(data));
   result.replaceChildren(card);
 }

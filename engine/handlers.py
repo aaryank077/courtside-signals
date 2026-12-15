@@ -562,8 +562,17 @@ def big_game(params):
         parts.append(f"{params['player']} has {len(mine)} such game{'s' if len(mine) != 1 else ''}"
                      " in his career.")
     answer = " ".join(parts) + note
+    rates = H.season_rates(games, seasons, line)
+    current = next((r for r in rates if r["season"] == CURRENT_SEASON), None)
+    chart = {"type": "rarity", "line": text, "seasons": rates, "current": CURRENT_SEASON,
+             "partial": bool(current and current["team_games"] < 0.95 * H.FULL_SEASON_TEAM_GAMES),
+             "eras": [] if decades.empty else
+                     [{"decade": d["decade"], "equivalent": d["equivalent"],
+                       "games": None if pd.isna(d["games_meeting_equivalent"])
+                                else int(d["games_meeting_equivalent"])}
+                      for _, d in decades.iterrows() if d["equivalent"] != "n/a"]}
     return {"answer": answer, "table": decades,
-            "data": {"this_season": len(now), "all_time": len(hits),
+            "data": {"chart": chart, "this_season": len(now), "all_time": len(hits),
                      "recent": now[["game_date", "player_name", "matchup", *line]]
                                .to_dict("records")}}
 

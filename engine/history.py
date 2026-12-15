@@ -197,3 +197,28 @@ def decade_table(games, seasons, line, now_season):
                      "equivalent": line_text(eq) if len(eq) == len(line) else "n/a",
                      "games_meeting_equivalent": len(eq_hits) if len(eq) == len(line) else None})
     return pd.DataFrame(rows)
+
+
+FULL_SEASON_TEAM_GAMES = 30 * 82   # every team's games in a full season today
+
+
+def season_rates(games, seasons, line):
+    """Per season: games meeting the line, the rate scaled to a full season at
+    today's league size (so 1950s seasons with 9 teams compare fairly), whether
+    the stats were recorded, and who had the most such games."""
+    hits = matches(games, line)
+    recorded = set(covered(seasons, line)["season"])
+    rows = []
+    for _, sea in seasons.iterrows():
+        mine = hits[hits["season"] == sea["season"]]
+        top = mine["player_name"].value_counts()
+        team_games = sea["team_games"] or 0
+        rows.append({"season": sea["season"], "games": len(mine),
+                     "rate": round(len(mine) * FULL_SEASON_TEAM_GAMES / team_games, 1)
+                             if team_games else 0.0,
+                     "recorded": sea["season"] in recorded,
+                     "tracked": all((sea[f"coverage_{st}"] or 0) > 0 for st in line),
+                     "team_games": int(team_games),
+                     "leader": top.index[0] if len(top) else "",
+                     "leader_games": int(top.iloc[0]) if len(top) else 0})
+    return rows
