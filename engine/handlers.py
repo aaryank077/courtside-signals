@@ -33,14 +33,22 @@ _FAILED_PATH = Path(__file__).resolve().parent.parent / "failed_queries.jsonl"
 failed_queries = []
 
 
-def _log_failed(category, query):
-    """Append to in-memory list and persist to failed_queries.jsonl."""
+def _log_failed(category, query, question=None, reason=None):
+    """Append to in-memory list and persist to failed_queries.jsonl.
+
+    `question` is the user's words (so the log shows what people asked, not
+    just the params it became); `reason` is the handler's error message.
+    """
     failed_queries.append((category, query))
     entry = {
         "ts": datetime.datetime.utcnow().isoformat(),
         "category": category,
-        "query": query if isinstance(query, str) else query,
+        "question": question if question is not None else
+                    (query if isinstance(query, str) else None),
+        "query": query,
     }
+    if reason:
+        entry["reason"] = reason
     try:
         with open(_FAILED_PATH, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
@@ -953,17 +961,18 @@ HANDLERS = {
 }
 
 
-def follow_query(category, query):
-    """Run the handler for an intent category on a dict of structured params."""
+def follow_query(category, query, question=None):
+    """Run the handler for an intent category on a dict of structured params.
+    `question` is only used to log failures in the user's own words."""
     handler = HANDLERS.get(category)
     if handler is None:
-        _log_failed(category, query)
+        _log_failed(category, query, question)
         return {"category": category, "table": None, "data": {}, "error": True,
                 "answer": "Sorry, we're not capable of answering that."}
     try:
         result = handler(query or {})
     except QueryError as e:
-        _log_failed(category, query)
+        _log_failed(category, query, question, str(e))
         return {"category": category, "answer": str(e), "table": None, "data": {},
                 "error": True}
     return {"category": category, **result}

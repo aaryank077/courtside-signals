@@ -19,7 +19,13 @@ os.environ["COURTSIDE_OFFLINE"] = "1"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import tempfile  # noqa: E402
+
+from engine import handlers  # noqa: E402
 from engine.parser import ask, parse, unread_words  # noqa: E402
+
+# keep test questions out of the real failed_queries.jsonl
+handlers._FAILED_PATH = Path(tempfile.mkdtemp()) / "failed_queries.jsonl"
 
 PARSE_CASES = [
     # the five original questions
@@ -208,9 +214,23 @@ def test_unread_words():
     assert unread_words("what is the meaning of life", "unknown") == []
 
 
+def test_failures_are_logged_with_the_question():
+    before = len(handlers.failed_queries)
+    ask("Who leads in assists in 2025-26?")  # only 2026-27 league stats are loaded
+    ask("what is the meaning of life")
+    lines = handlers._FAILED_PATH.read_text().splitlines()[-2:]
+    import json
+    first, second = map(json.loads, lines)
+    assert first["question"] == "Who leads in assists in 2025-26?" and first["reason"]
+    assert first["category"] == "league_leaders"
+    assert second["question"] == "what is the meaning of life"
+    assert len(handlers.failed_queries) == before + 2
+
+
 if __name__ == "__main__":
     failed = 0
-    for test in (test_parse_cases, test_unread_words, test_answer_cases):
+    for test in (test_parse_cases, test_unread_words, test_failures_are_logged_with_the_question,
+                 test_answer_cases):
         try:
             test()
             print(f"PASS {test.__name__}")

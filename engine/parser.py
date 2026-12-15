@@ -464,8 +464,8 @@ def ask(question):
     """
     category, params = parse(question)
     if category == "unknown":
-        result = follow_query("unknown", question)
+        result = follow_query("unknown", question, question)
     else:
-        result = follow_query(category, params)
+        result = follow_query(category, params, question)
     return {**result, "question": question, "params": params,
             "unread": unread_words(question, category)}

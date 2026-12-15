@@ -59,12 +59,14 @@ ESPN/Reddit ─► engine/discourse.py ─► questions ─► [query engine] �
 
 ## Failure logging
 
-Questions the parser can't handle are written to `failed_queries.jsonl` (gitignored)
-with a timestamp, category, and the raw query. Review it to decide which words or
+Questions the parser can't handle, and handler errors, are written to
+`failed_queries.jsonl` (gitignored) with a timestamp, the category, the question as
+asked, the params it became, and the handler's error message. Tests and evals write
+to a temporary file instead. Review it to decide which words or
 categories to add next:
 
 ```bash
-cat failed_queries.jsonl | python3 -c "import sys,json; [print(json.loads(l)['query']) for l in sys.stdin]"
+cat failed_queries.jsonl | python3 -c "import sys,json; [print(json.loads(l).get('question')) for l in sys.stdin]"
 ```
 
 ## What's next
