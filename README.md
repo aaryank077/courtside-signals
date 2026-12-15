@@ -67,6 +67,7 @@ After that it's instant, and their current season refreshes once a day.
 | `recent_games` | How has Wembanyama played lately? · Jokic stats in his last game |
 | `all_time` | Will anyone beat Curry's 3-point record? · Who has the most career points? · Where does LeBron rank all-time in assists? |
 | `age` | How old is LeBron? |
+| `big_game` | How rare is a 46-point, 15-rebound game? · How often has anyone had 35 points, 11 assists and 7 rebounds? · Who has the most 40 point games this season? |
 | `shot_value` | How many points per shot does Randle score on turnaround jumpers? · Curry points per shot from the corner three · Where does Randle score best? · Randle points per shot at the buzzer |
 | `all_nba` | Are superstars older now than earlier? · Oldest All-NBA players · How many All-NBA teams does LeBron have? · Average career length of All-NBA players over time |
 
@@ -76,6 +77,16 @@ come with a chart.
 
 Filters work across most of these: an opponent ("vs the Lakers", "LAL"), a
 season ("2023-24", "this season", "last season"), and "at home" / "on the road".
+**Big games** need the league history loaded once
+(`venv/bin/python seed.py --history`, a few minutes): every player-game since
+1946-47 with 25+ points, 15+ rebounds, 10+ assists, 5+ steals, 5+ blocks or
+6+ threes, plus league averages per season. Answers say how often the line
+has happened this season and all-time, who did it most, and what it scales
+to in other decades (each stat times that decade's league average per team
+game over today's). Box scores before about 1965 are missing many rebounds
+and assists, steals and blocks start in 1973-74 and threes in 1979-80, so
+early counts are low.
+
 **Shot value** compares a player's points per shot with what a league-average
 shooter scores from the same zones that season (shot charts from 1996-97 on,
 a day or two behind). It's location only: defender distance, coverage and
@@ -258,7 +269,8 @@ is. Per-question results, including every generated query, are in
 | `ask.py` | terminal interface |
 | `engine/parser.py` | question → category + params |
 | `engine/vocab.py` | team names, stat synonyms, player nicknames, `CURRENT_SEASON` |
-| `engine/handlers.py` | the fourteen categories |
+| `engine/handlers.py` | the fifteen categories |
+| `engine/history.py` | league-wide notable games and per-season league averages since 1946-47 |
 | `engine/shots.py` | shot charts, league zone averages and tracking splits; points per shot vs a league baseline |
 | `engine/fetch.py` | on-demand nba_api fetching and daily refresh |
 | `engine/allnba.py`, `all-nba.csv` | All-NBA selections and player birthdates/career spans |

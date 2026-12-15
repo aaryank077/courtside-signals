@@ -473,6 +473,96 @@ def shot_value(params):
                                          for k, v in sm.items()}}}
 
 
+def big_game(params):
+    """How common a stat line is: this season, all-time, and in other eras.
+
+    params: line ({"pts": 46, "reb": 15}, each meaning stat >= value),
+    optional player (whose games to point out), season (scope for "most"),
+    most (True: which players have the most such games).
+    """
+    from engine import history as H
+    line = {k: v for k, v in (params.get("line") or {}).items() if k in H.STATS}
+    if not line:
+        raise QueryError("A stat line needs points, rebounds, assists, steals, blocks or threes.")
+    with _connect() as conn:
+        H.ensure_season(conn, CURRENT_SEASON)
+        games, seasons = H.load(conn)
+    if games.empty:
+        raise QueryError("League history isn't loaded. Run: venv/bin/python seed.py --history")
+
+    hits = H.matches(games, line).sort_values("game_date")
+    text = f"{H.line_text({k: f'{v}+' for k, v in line.items()})}"
+    n_seasons = len(seasons)
+    recorded = seasons
+    for stat in line:  # first season with the stat in box scores (blocks: 1973-74)
+        recorded = recorded[recorded[f"coverage_{stat}"].fillna(0) > 0]
+    first = (recorded if not recorded.empty else seasons)["season"].iloc[0]
+    partial = n_seasons < 50
+    note = (f" (only {n_seasons} seasons loaded; run seed.py --history for the rest)"
+            if partial else "")
+
+    if params.get("most"):
+        scope = hits[hits["season"] == params["season"]] if params.get("season") else hits
+        where = f"in {params['season']}" if params.get("season") else f"since {first}"
+        if scope.empty:
+            raise QueryError(f"Nobody has a game with {text} {where}.")
+        top = (scope.groupby("player_name").size().sort_values(ascending=False)
+               .rename("games").reset_index())
+        leader = top.iloc[0]
+        answer = (f"{leader['player_name']} has the most games with {text} {where}: "
+                  f"{leader['games']} of {len(scope)}.{note}")
+        return {"answer": answer, "table": top.head(25),
+                "data": {"games": len(scope), "leader": leader["player_name"]}}
+
+    now = hits[hits["season"] == CURRENT_SEASON]
+    before = hits[hits["season"] != CURRENT_SEASON]
+    who = now["player_name"].value_counts()
+    if now.empty:
+        this = f"{text} hasn't happened yet this season"
+    elif len(who) == 1:
+        this = (f"{text} has happened {len(now)} time{'s' if len(now) != 1 else ''} this "
+                f"season, all by {who.index[0]}" if len(now) > 1 else
+                f"{text} has happened once this season, by {who.index[0]}")
+    else:
+        this = (f"{text} has happened {len(now)} times this season "
+                f"({who.iloc[0]} by {who.index[0]})")
+    parts = [this + "."]
+    if not before.empty:
+        top = before["player_name"].value_counts()
+        last = before.iloc[-1]
+        lead = (f", {top.iloc[0]} by {top.index[0]}" if top.iloc[0] >= 3 else "")
+        parts.append(f"Before this season: {len(before)} times since {first}{lead}; "
+                     f"the last was {last['player_name']} on {last['game_date']}.")
+        since_2000 = before[before["season"] >= "2000-01"]
+        parts.append(f"Since 2000: {len(since_2000)}.")
+    else:
+        parts.append(f"Never before this season, back to {first}.")
+
+    decades = H.decade_table(games, seasons, line, CURRENT_SEASON)
+    if not decades.empty and len(decades) > 1:
+        then = decades.iloc[0]
+        low = decades.iloc[:-1].sort_values("per_1000").iloc[0]
+        eras = [then] if then["decade"] == low["decade"] else [then, low]
+        def then_count(n):
+            return f"{n} such game{'' if n == 1 else 's'} then"
+        bits = [f"{e['equivalent']} in the {e['decade']} ({then_count(e['games_meeting_equivalent'])})"
+                for e in eras if e["equivalent"] != "n/a"]
+        if bits:
+            parts.append("Scaled to league averages, it's like " + ", or ".join(bits) + ".")
+    since = seasons[seasons["season"] >= first]
+    if any(since[f"coverage_{s}"].min() < 0.9 for s in line):
+        parts.append("Older seasons are missing some box scores, so early counts are low.")
+    if params.get("player"):
+        mine = hits[hits["player_name"] == params["player"]]
+        parts.append(f"{params['player']} has {len(mine)} such game{'s' if len(mine) != 1 else ''}"
+                     " in his career.")
+    answer = " ".join(parts) + note
+    return {"answer": answer, "table": decades,
+            "data": {"this_season": len(now), "all_time": len(hits),
+                     "recent": now[["game_date", "player_name", "matchup", *line]]
+                               .to_dict("records")}}
+
+
 def best_games(params):
     """A player's top single games by one stat ("career high", "most points in a game").
 
@@ -1112,6 +1202,7 @@ def all_time(params):
 
 HANDLERS = {
     "age": age,
+    "big_game": big_game,
     "shot_value": shot_value,
     "all_time": all_time,
     "all_nba": all_nba,

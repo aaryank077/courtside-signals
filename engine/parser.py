@@ -335,6 +335,26 @@ def parse(question):
             params["season"] = x["season"]
         return "shot_value", params
 
+    # big games: "how rare is a 46-point, 15-rebound game?", "who has the most 40 point games?"
+    line_pairs = {stat: v for kind, stat, v in x["pairs"] if kind == "stat"}
+    line_ok = line_pairs and set(line_pairs) <= {"pts", "reb", "ast", "stl", "blk", "fg3m"}
+    rare = has(r"\bhow (rare|common|often|unusual|remarkable|special)\b|\b(anyone|anybody|"
+               r"in history|all time|ever been done|other eras?|any era)\b")
+    most_players = (not player and has(r"\b(who|which players?)\b.*\bmost\b")
+                    and not has(r"\bin (a|one) game\b"))
+    if line_ok and ((not player and (rare or most_players
+                                     or has(r"\bhow many (times|games|players)\b")))
+                    or (player and len(x["players"]) == 1
+                        and has(r"\bhow (rare|common|unusual|remarkable|special)\b"))):
+        params = {"line": line_pairs}
+        if player:
+            params["player"] = player
+        if most_players:
+            params["most"] = True
+            if x["season"]:
+                params["season"] = x["season"]
+        return "big_game", params
+
     triple_double = has(r"\btriple doubles?\b")
     double_double = has(r"(?<!triple )\bdouble doubles?\b")
 
@@ -477,6 +497,11 @@ CATEGORY_WORDS = {
     "recent_games": {"last", "lately", "recently", "recent", "played", "playing", "few",
                      "past", "latest", "previous", "night", "outing"},
     "age": {"old", "born", "birthday", "age"},
+    "big_game": {"rare", "common", "often", "unusual", "remarkable", "special", "anyone",
+                 "anybody", "history", "era", "eras", "any", "ever", "done", "happened",
+                 "happen", "times", "game", "games", "line", "statline", "is", "be",
+                 "would", "today", "nowadays", "other", "which", "players", "player", "nba",
+                 "night", "performance", "outing"},
     "shot_value": {"per", "shot", "shots", "chart", "value", "expected", "quality", "hot",
                    "zone", "zones", "where", "buzzer", "beater", "beaters", "game", "winner",
                    "winners", "winning", "last", "second", "seconds", "final", "jumper",

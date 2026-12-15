@@ -11,9 +11,11 @@ question ─► engine/parser.py ─► (category, params) ─► engine/handler
   career totals are fetched the first time a player is asked about; league
   stats refresh daily. Shot charts (with league FG% by zone) and season
   tracking splits are fetched per player-season by `engine/shots.py` when a
-  shot-value question needs them.
+  shot-value question needs them. `engine/history.py` keeps every notable
+  player-game since 1946-47 and per-season league averages (loaded once with
+  `seed.py --history`, current season refreshed daily) for big-game questions.
 - **Query engine**: a rule-based parser (word lists in `engine/vocab.py`)
-  maps a question to one of fourteen categories and a params dict. One handler
+  maps a question to one of fifteen categories and a params dict. One handler
   per category turns that into SQL and returns `{answer, table, data}`.
 - **LLM fallback** (`engine/llm_sql.py`): when the parser returns `unknown`, a
   handler fails, or the chosen category skipped words of the question

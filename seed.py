@@ -2,10 +2,12 @@
 
     venv/bin/python seed.py             # pre-load a few players and league stats
     venv/bin/python seed.py --all-nba   # load All-NBA selections and player ages (~4 min once)
+    venv/bin/python seed.py --history   # every season's notable games since 1946-47 (~2-5 min once)
 
 Pre-loading players is optional: any player a question asks about is fetched
 the first time (see engine/fetch.py). The All-NBA load is needed for
-superstar / All-NBA questions. Safe to re-run; it only adds what's missing.
+superstar / All-NBA questions; the history load for "how rare is a 46-point,
+15-rebound game?" questions. Safe to re-run; it only adds what's missing.
 """
 
 import sqlite3
@@ -40,8 +42,19 @@ def seed_all_nba():
     print("Done.")
 
 
+def seed_history():
+    from engine import history
+    conn = sqlite3.connect(DB_PATH)
+    print("Loading league game logs, one season at a time...")
+    fetched = history.backfill(conn)
+    conn.close()
+    print(f"Done: {fetched} seasons fetched.")
+
+
 if __name__ == "__main__":
     if "--all-nba" in sys.argv:
         seed_all_nba()
+    elif "--history" in sys.argv:
+        seed_history()
     else:
         seed()
