@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 from engine import handlers  # noqa: E402
 from engine.llm_sql import (QueryTimeout, UnsafeSQL, answer, ask_hybrid,  # noqa: E402
                             cost_usd, run_readonly, system_prompt, EXAMPLES)
-from evals.run import CATEGORY_ORDER, load_cases  # noqa: E402
+from evals.run import CATEGORY_ORDER, HOLDOUT, load_cases  # noqa: E402
 from evals.scoring import grade_llm, grade_rules, score, value_match  # noqa: E402
 
 SNAPSHOT = ROOT / "evals" / "snapshot.db"
@@ -306,7 +306,10 @@ def test_question_set():
 
 def test_gold_sql_reproduces_expected():
     """Every stored answer is what its gold SQL returns on the snapshot."""
-    for case in load_cases():
+    main, holdout = load_cases(), load_cases(HOLDOUT)
+    assert not {c["id"] for c in main} & {c["id"] for c in holdout}
+    assert not {c["question"] for c in main} & {c["question"] for c in holdout}
+    for case in main + holdout:
         if case["gold_sql"] is None:
             assert case["category"] == "unanswerable"
             continue
