@@ -225,6 +225,12 @@ is. Per-question results, including every generated query, are in
   question would score 108/116 (93%); the 4 left are questions whose wrong
   rules answer reads every word ("in which season did Luka average the most
   assists", "total points ... in the 2019-20 season").
+- **Held-out check.** [`evals/holdout.jsonl`](evals/holdout.jsonl) has 32
+  more questions (22 in the rule categories, 6 beyond them, 4 unanswerable),
+  written after the word lists were tuned; don't tune on it. No LLM run on
+  it yet, but the rules-only run already shows how the check behaves: it
+  sends 5 of the 6 wrong rules answers to the LLM and 1 of the 23 right ones
+  (on "team"). `--rules-only --questions evals/holdout.jsonl` reproduces it.
 - **The small model's misses are ones a larger model should mostly avoid:**
   summing a stat over the 12-player `games` table instead of the league table,
   dividing two players' averages instead of listing them, and querying a
