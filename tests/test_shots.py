@@ -26,6 +26,7 @@ CURRY = 201939
 PARSE_CASES = [
     ("How many points per shot does Randle score on turnaround jumpers?", "shot_value",
      {"player": "Julius Randle", "action": "Turnaround", "action_word": "turnaround"}),
+    ("Where does Julius Randle shoot best?", "shot_value", {"player": "Julius Randle"}),
     ("Curry points per shot from the corner three", "shot_value",
      {"player": "Stephen Curry", "zone": "corner three"}),
     ("Where does Curry score best?", "shot_value", {"player": "Stephen Curry"}),
@@ -89,6 +90,10 @@ def test_shot_value_against_league():
         # all 9 shots: (6 + 2 + 2) / 9
         r = handlers.follow_query("shot_value", {"player": "Stephen Curry"})
         assert "1.11 points per shot" in r["answer"], r["answer"]
+        chart = r["data"]["chart"]
+        assert chart["type"] == "court" and chart["hexes"], chart
+        assert sum(h["fga"] for h in chart["hexes"]) == r["data"]["fga"], chart
+        assert all(isinstance(h["vs"], float) for h in chart["hexes"])
         r = handlers.follow_query("shot_value", {"player": "Stephen Curry", "season": "1990-91"})
         assert r["error"] and "start in 1996-97" in r["answer"]
     finally:

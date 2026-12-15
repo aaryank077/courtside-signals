@@ -468,9 +468,14 @@ def shot_value(params):
             answer += f" This season he shoots {' and '.join(bits)}."
 
     table = S.by_zone(subset)
+    hexes = S.court_hexes(subset)
+    chart = None
+    if sum(h["fga"] for h in hexes) >= 5:
+        chart = {"type": "court", "hexes": hexes, "radius": S.HEX_RADIUS,
+                 "title": f"{name}, {label}s, {season}"}
     return {"answer": answer, "table": table,
-            "data": {"season": season, **{k: round(v, 3) if isinstance(v, float) else v
-                                         for k, v in sm.items()}}}
+            "data": {"season": season, "chart": chart,
+                     **{k: round(v, 3) if isinstance(v, float) else v for k, v in sm.items()}}}
 
 
 def big_game(params):

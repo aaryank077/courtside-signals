@@ -280,7 +280,8 @@ def _shot_value_params(text):
                  r"final seconds?)\b", text):
         params["late"] = True
     explicit = re.search(r"\b(per shot|points per shot|shot chart|shot value|expected points|"
-                         r"shot quality|hot zones?|where does \w+( \w+)? score)\b", text)
+                         r"shot quality|hot zones?|where does \w+( \w+)? (score|shoot)|"
+                         r"(best|favorite|favourite) (spots?|zones?|places? to shoot))\b", text)
     if not params and not explicit:
         return None
     if set(params) == {"late"} and not explicit:
@@ -502,7 +503,8 @@ CATEGORY_WORDS = {
                  "happen", "times", "game", "games", "line", "statline", "is", "be",
                  "would", "today", "nowadays", "other", "which", "players", "player", "nba",
                  "night", "performance", "outing"},
-    "shot_value": {"per", "shot", "shots", "chart", "value", "expected", "quality", "hot",
+    "shot_value": {"per", "shot", "shots", "shoot", "spot", "spots", "favorite", "favourite",
+                   "place", "places", "chart", "value", "expected", "quality", "hot",
                    "zone", "zones", "where", "buzzer", "beater", "beaters", "game", "winner",
                    "winners", "winning", "last", "second", "seconds", "final", "jumper",
                    "jumpers", "jump", "turnaround", "fadeaway", "fade", "away", "pull", "up",

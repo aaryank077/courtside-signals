@@ -195,6 +195,55 @@ def by_zone(shots, min_fga=1):
         ["zone_basic", "zone_area", "fga", "fgm", "fg_pct", "pps", "league_pps", "vs_league"]]
 
 
+HEX_RADIUS = 20       # court units are tenths of a foot: hexes about 3.5 ft across
+HEX_PRIOR = 8         # shots of the zone's rate mixed into each hex's rate
+COURT_MAX_Y = 340     # the chart shows 34 ft from the baseline; drops heaves
+
+
+def court_hexes(shots, radius=HEX_RADIUS, prior=HEX_PRIOR):
+    """Shots binned into hexes on the half court, for a shot-chart graphic.
+
+    Each hex: center (x, y) in court units (hoop at 0,0; y away from the
+    basket), fga, fgm, pps, and vs: points per shot against a league-average
+    shooter from the same zone. Hexes hold a handful of shots, so vs is shrunk
+    toward the player's zone-level figure (prior shots' worth) rather than
+    swinging on one make.
+    """
+    import math
+    s = shots[shots["loc_y"] <= COURT_MAX_Y]
+    if s.empty:
+        return []
+    zone = by_zone(s).set_index(["zone_basic", "zone_area"])["vs_league"]
+    diff = s["pts"] - s["xpts"]
+    zone_vs = [zone.get((b, a), 0.0) for b, a in zip(s["zone_basic"], s["zone_area"])]
+    # pointy-top axial hex coordinates, rounded to the nearest hex
+    x, y = s["loc_x"].astype(float), s["loc_y"].astype(float)
+    q = (math.sqrt(3) / 3 * x - y / 3) / radius
+    r = (2 / 3 * y) / radius
+    keys = []
+    for qf, rf in zip(q, r):
+        cx, cz = qf, rf
+        cy = -cx - cz
+        rx, ry, rz = round(cx), round(cy), round(cz)
+        dx, dy, dz = abs(rx - cx), abs(ry - cy), abs(rz - cz)
+        if dx > dy and dx > dz:
+            rx = -ry - rz
+        elif dy <= dz:
+            rz = -rx - ry
+        keys.append((rx, rz))
+    bins = {}
+    for key, pts, made, d, zv in zip(keys, s["pts"], s["made"], diff, zone_vs):
+        b = bins.setdefault(key, [0, 0, 0.0, 0.0, 0.0])
+        b[0] += 1; b[1] += int(made); b[2] += pts; b[3] += d; b[4] += zv
+    out = []
+    for (hq, hr), (n, made, pts, d, zv) in bins.items():
+        out.append({"x": round(radius * math.sqrt(3) * (hq + hr / 2), 1),
+                    "y": round(radius * 1.5 * hr, 1),
+                    "fga": n, "fgm": made, "pps": round(float(pts) / n, 2),
+                    "vs": round(float(d + prior * zv / n) / (n + prior), 2)})
+    return sorted(out, key=lambda h: -h["fga"])
+
+
 def splits(conn, player_id, season):
     try:
         return pd.read_sql("SELECT split, range, fga, fg_pct, efg_pct FROM shot_splits "

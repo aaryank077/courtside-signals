@@ -16,6 +16,9 @@
     --row-alt: #faf8f5;
     --error: #b42318;
     --shadow: 0 1px 2px rgba(28, 27, 25, .06), 0 4px 16px rgba(28, 27, 25, .06);
+    --div-lo: #257de0;
+    --div-mid: #efefef;
+    --div-hi: #ec4647;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -29,6 +32,9 @@
       --row-alt: #22201e;
       --error: #f97066;
       --shadow: none;
+      --div-lo: #338ced;
+      --div-mid: #383838;
+      --div-hi: #eb6263;
     }
   }
   * { box-sizing: border-box; }
@@ -116,6 +122,18 @@
   .chart .line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
   .chart .bar { fill: var(--accent); }
   .chart .bar:hover, .chart .raw:hover { opacity: 1; }
+  .court { max-width: 520px; margin-left: auto; margin-right: auto; }
+  .court svg { overflow: hidden; }
+  .court .lines { fill: none; stroke: var(--muted); stroke-width: 2; opacity: .45; }
+  .court .rim { fill: none; stroke: var(--text); stroke-width: 2; opacity: .7; pointer-events: none; }
+  .court .lines .dash { stroke-dasharray: 8 8; }
+  .court .hex { stroke: var(--surface); stroke-width: 2; cursor: default; }
+  .court .hex:hover, .court .hex.on { stroke: var(--text); }
+  .court-title { font-size: 13px; color: var(--muted); margin: 0 0 6px; text-align: center; }
+  .court-readout { font-size: 13px; color: var(--text); min-height: 1.4em; text-align: center; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .court-key { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .court-key .ramp { width: 120px; height: 10px; border-radius: 5px;
+    background: linear-gradient(90deg, var(--div-lo), var(--div-mid), var(--div-hi)); }
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 
@@ -330,6 +348,58 @@ function renderChart(chart) {
   return el("div", { class: "chart" }, root, legend);
 }
 
+// Half-court shot chart. Court units are tenths of a foot with the hoop at
+// (0, 0) and y running away from the basket, so SVG y is just the court y.
+function renderCourt(chart) {
+  const r = chart.radius, hexes = chart.hexes;
+  const root = svg("svg", { viewBox: "-252 -52 504 402", role: "img",
+                            "aria-label": `Shot chart: ${chart.title}` });
+  const lines = svg("g", { class: "lines" });
+  const arc = (x1, y1, rad, x2, y2, sweep, big = 0) => `M${x1},${y1} A${rad},${rad} 0 ${big} ${sweep} ${x2},${y2}`;
+  const threeY = Math.sqrt(237.5 ** 2 - 220 ** 2);  // where the arc meets the corner lines
+  [
+    ["path", { d: "M-250,350 L-250,-47.5 L250,-47.5 L250,350" }],     // baseline + sidelines
+    ["rect", { x: -80, y: -47.5, width: 160, height: 190 }],            // the paint
+    ["rect", { x: -60, y: -47.5, width: 120, height: 190 }],
+    ["path", { d: arc(-60, 142.5, 60, 60, 142.5, 0) }],                 // free-throw circle, top
+    ["path", { d: arc(-60, 142.5, 60, 60, 142.5, 1), class: "dash" }],
+    ["path", { d: arc(-40, 0, 40, 40, 0, 0) }],                         // restricted area
+    ["line", { x1: -30, x2: 30, y1: -7.5, y2: -7.5 }],                  // backboard
+    ["circle", { cx: 0, cy: 0, r: 7.5 }],                               // hoop
+    ["path", { d: `M-220,-47.5 L-220,${threeY.toFixed(1)} A237.5,237.5 0 0 0 220,${threeY.toFixed(1)} L220,-47.5` }],  // three-point line
+  ].forEach(([tag, attrs]) => lines.append(svg(tag, attrs)));
+
+  // hex size: frequency (area grows with shots, capped at the busiest spots)
+  const counts = hexes.map((h) => h.fga).sort((a, b) => b - a);
+  const ref = Math.max(6, counts[Math.floor(counts.length * 0.1)] || 1);
+  const LIMIT = 0.4;  // points per shot vs league at which color saturates
+  const corners = (cx, cy, rad) => [0, 1, 2, 3, 4, 5].map((i) => {
+    const a = Math.PI / 180 * (60 * i - 30);
+    return `${(cx + rad * Math.cos(a)).toFixed(1)},${(cy + rad * Math.sin(a)).toFixed(1)}`;
+  }).join(" ");
+  const readout = el("div", { class: "court-readout" }, "Hover a hex for its numbers");
+  const fmt = (v) => (v > 0 ? "+" : v < 0 ? "−" : "±") + Math.abs(v).toFixed(2);
+  const hexLayer = svg("g", {});
+  // small hexes on top so they stay hoverable
+  [...hexes].sort((a, b) => b.fga - a.fga).forEach((h) => {
+    const scale = 0.4 + 0.6 * Math.min(1, Math.sqrt(h.fga / ref));
+    const t = Math.min(1, Math.abs(h.vs) / LIMIT) * 100;
+    const pole = h.vs >= 0 ? "--div-hi" : "--div-lo";
+    const poly = svg("polygon", { class: "hex", points: corners(h.x, h.y, r * scale),
+      style: `fill: color-mix(in oklab, var(${pole}) ${t.toFixed(0)}%, var(--div-mid))` });
+    const text = `${h.fgm} of ${h.fga} · ${h.pps.toFixed(2)} points per shot · ${fmt(h.vs)} vs a league-average shooter`;
+    poly.append(svg("title", {}, text));
+    poly.addEventListener("mouseenter", () => { readout.textContent = text; });
+    hexLayer.append(poly);
+  });
+  // the rim on top of the hexes, so it stays visible under the busiest spot
+  root.append(lines, hexLayer, svg("circle", { class: "rim", cx: 0, cy: 0, r: 7.5 }));
+  const key = el("div", { class: "court-key" },
+    el("span", {}, `${LIMIT.toFixed(1)} fewer`), el("span", { class: "ramp" }), el("span", {}, `${LIMIT.toFixed(1)} more`),
+    el("span", {}, "points per shot than a league-average shooter there · bigger hex = more shots"));
+  return el("div", { class: "chart court" }, el("p", { class: "court-title" }, chart.title), root, readout, key);
+}
+
 function render(data) {
   const unknown = data.category === "unknown";
   // long answers: first sentence as the headline, the rest as normal text
@@ -357,7 +427,7 @@ function render(data) {
       "comparing two players, or who leads the league in a stat",
       "All-NBA history: ages over time, oldest and youngest, most selections, career length",
     ].map((t) => el("li", {}, t)))));
-  if (data.chart) card.append(renderChart(data.chart));
+  if (data.chart) card.append(data.chart.type === "court" ? renderCourt(data.chart) : renderChart(data.chart));
   if (data.rows.length) card.append(renderTable(data));
   result.replaceChildren(card);
 }
