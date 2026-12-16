@@ -157,14 +157,28 @@ def _number(token):
 
 
 def stat_line(text):
-    """The first number given for each stat: '35 points, 11 assists and seven rebounds'."""
+    """The first number given for each stat: '35 points, 11 assists and seven rebounds'.
+    "19 of his 39 points" counts as 39: the game total, not the quarter."""
     line = {s: 0 for s in LINE_STATS}
+    words = "|".join(sorted(NUMBER_WORDS, key=len, reverse=True))
+    num = rf"(\d+|{words})"
     for stat, noun in STAT_PATTERNS.items():
-        words = "|".join(sorted(NUMBER_WORDS, key=len, reverse=True))
-        m = re.search(rf"(?<![\w-])(\d+|{words})\s+(?:{noun})\b", text, re.I)
-        if m and _number(m.group(1)) is not None:
-            line[stat] = _number(m.group(1))
+        m = (re.search(rf"(?<![\w-]){num}\s+of\s+(?:his|her|their)\s+{num}\s+(?:{noun})\b", text, re.I))
+        token = m.group(2) if m else None
+        if token is None:
+            m = re.search(rf"(?<![\w-]){num}\s+(?:{noun})\b", text, re.I)
+            token = m.group(1) if m else None
+        if token is not None and _number(token) is not None:
+            line[stat] = _number(token)
     return line
+
+
+def _first_sentence(body):
+    """The lede: ESPN recaps open with the main player's line ("— X scored 25
+    points and had a career-high 14 rebounds, and ...")."""
+    body = re.sub(r"^[\s—–-]+", "", body or "")
+    m = re.search(r"(?<!\b[A-Z])(?<!\bvs)(?<!\bJr)(?<!\bSr)[.!?](\s|$)", body)
+    return body[:m.start() + 1] if m else body
 
 
 def _players(text):
@@ -174,6 +188,17 @@ def _players(text):
     coached = {n for n in names
                if re.search(rf"\bcoach(es)? {re.escape(normalize(n))}\b", norm)}
     return [n for n in names if n not in coached]
+
+
+def _own_milestone(title, player):
+    """True when the headline's return or debut is the main player's own ("scores
+    29 in return", "28 points in his debut"), not someone else's ("spoil AJ
+    Dybantsa's return"), so the return/debut rules should decide the kind."""
+    low = title.lower()
+    if not re.search(r"\b(return|returns|returning|debut)\b", low):
+        return False
+    other = re.search(r"\b([a-z.\-]+)['’]s (?:\w+ )?(?:return|debut)\b", low)
+    return not (other and other.group(1) not in normalize(player).split())
 
 
 def frame_with_rules(title, body=""):
@@ -186,8 +211,14 @@ def frame_with_rules(title, body=""):
     frame["main_player"] = frame["players"][0] if frame["players"] else ""
     frame["teams"] = [abbr for abbr, words in TEAMS.items()
                       if any(re.search(rf"\b{re.escape(w)}\b", low) for w in words)][:2]
-    line = stat_line(text)
+    # the headline's numbers, topped up from the lede ("15 of Spurs' last 16 points"
+    # in the title, "19 of his 39 points" in the body): the larger of each
+    head, lede = stat_line(title), stat_line(_first_sentence(body))
+    line = {s: max(head[s], lede[s]) for s in LINE_STATS}
     has_line = line["pts"] >= 20 or line["reb"] >= 12 or line["ast"] >= 10 or line["blk"] >= 5
+    frame["career_high"] = [s for s in LINE_STATS if line[s] and re.search(
+        rf"career[- ]high (?:{line[s]} )?(?:{STAT_PATTERNS[s]})|career[- ]high[^.]{{0,20}}{line[s]} (?:{STAT_PATTERNS[s]})",
+        low)]
 
     if re.search(r"\b(buzzer|game-winn|game winn|as time expired|at the horn)", low):
         frame["kind"] = "game_winner"
@@ -197,12 +228,18 @@ def frame_with_rules(title, body=""):
         frame["shot"] = {"action": action, "late": True}
     elif re.search(r"\b(fantasy|bets?|betting)\b", low):
         frame["kind"] = "fantasy"
+    elif has_line and frame["main_player"] and not _own_milestone(title, frame["main_player"]) and re.search(
+            r"\b(season-high|career-high|best game of the season)\b", low):
+        frame["kind"] = "season_high"
+    elif has_line and frame["main_player"] and not _own_milestone(title, frame["main_player"]) and re.search(
+            r"\b(scores?|scored|had|has|records?|posts?)\b", low):
+        frame["kind"] = "big_game"     # "X scores 25 ... spoil Y's return" is X's game
     elif re.search(r"\bdebut\b", low):
         frame["kind"] = "debut"
     elif re.search(r"\b(return|returns|returning|back from)\b", low):
         frame["kind"] = "injury_return"
     elif re.search(r"\b(out at least|to miss|will miss|out for|sprain|strain|injur|"
-                   r"contusion|ruled out|\(\w+\) to miss)", low):
+                   r"contusion|ruled out|\(\w+\) to miss|blood clot|fitness to play|surgery)", low):
         frame["kind"] = "injury_out"
     elif re.search(r"\b(season-high|career-high|best game of the season)\b", low) and has_line:
         frame["kind"] = "season_high"
@@ -217,7 +254,8 @@ def frame_with_rules(title, body=""):
         frame["kind"] = "big_game"
     elif re.search(r"\(\d+-\d+, \w+ in the (eastern|western) conference\)", low):
         frame["kind"] = "preview"
-    elif re.search(r"\b(rankings?|buzz|risers|fallers|how an?|why)\b", low):
+    elif re.search(r"\b(rankings?|buzz|risers|fallers|how an?|why|trade talks?|untouchable|"
+                   r"athlete of the year|mvp|award)\b", low):
         frame["kind"] = "feature"
     elif not frame["players"]:
         frame["kind"] = "off_court" if re.search(r"\b(coach|network|contract|sources)\b", low) \
@@ -257,24 +295,35 @@ def _team_word(abbr):
 
 
 def notable(line):
-    """Worth a "how rare is this?" question: a 40-point game, 20 rebounds,
+    """Worth a "how rare is this?" question: a 35-point game, 20 rebounds,
     15 assists, 7 blocks, 6 steals, 8 threes, or 30 points with 10+ of
     rebounds or assists."""
-    return (line["pts"] >= 40 or line["reb"] >= 20 or line["ast"] >= 15
+    return (line["pts"] >= 35 or line["reb"] >= 20 or line["ast"] >= 15
             or line["blk"] >= 7 or line["stl"] >= 6 or line["fg3m"] >= 8
             or (line["pts"] >= 30 and (line["reb"] >= 10 or line["ast"] >= 10)))
 
 
+STAT_PLURAL = {"pts": "points", "reb": "rebounds", "ast": "assists", "stl": "steals",
+               "blk": "blocks", "fg3m": "threes"}
+
+
 def _big_game_questions(frame):
+    """Questions with the story's angle first: how rare the line is, the career
+    high the story mentions, then how often this player does it."""
     line = {s: frame["stat_line"].get(s, 0) for s in LINE_STATS}
     player, out = frame["main_player"], []
     if notable(line):
         out.append((f"How rare is a {_line_phrase(line)} game?", "big_game"))
+    for stat in frame.get("career_high") or []:
+        if player:
+            out.append((f"{player} career high in {STAT_PLURAL[stat]}", "best_games"))
     if line["pts"] >= 40:
         out.append((f"Who has the most {line['pts']}-point games this season?", "big_game"))
     if player and line["pts"] >= 30:
-        out.append((f"How many {line['pts']}-point games does {player} have?", "game_count"))
-    if player:
+        # a routine night for a star: how often this season, not a career count in the hundreds
+        out.append((f"How many {line['pts']}-point games does {player} have"
+                    + ("?" if notable(line) else " this season?"), "game_count"))
+    if player and not frame.get("career_high"):
         out.append((f"{player} career high in points", "best_games"))
     return out
 
@@ -330,19 +379,31 @@ def frame_for(post, conn=None, use_model=None, client=None):
     use_model = llm_available() if use_model is None else use_model
     key = post.get("url") or post["title"]
     if conn is not None:
-        conn.execute("CREATE TABLE IF NOT EXISTS headline_frames "
-                     "(key TEXT PRIMARY KEY, title TEXT, source TEXT, frame TEXT)")
+        import sqlite3
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS headline_frames "
+                         "(key TEXT PRIMARY KEY, title TEXT, source TEXT, frame TEXT)")
+        except sqlite3.OperationalError:
+            pass
         row = conn.execute("SELECT frame, source FROM headline_frames WHERE key = ?",
                            (key,)).fetchone()
-        if row and (row[1] == "model" or not use_model):
+        # model frames cost a call, so they're kept; rules frames are cheap and
+        # rebuilt, so better name matching (new rookies) reaches old headlines
+        if row and row[1] == "model":
             return json.loads(row[0])
     frame, source = None, "rules"
     if use_model:
         frame = frame_with_model(post["title"], post.get("body", ""), client=client)
         source = "model" if frame else "rules"
     frame = frame or frame_with_rules(post["title"], post.get("body", ""))
-    if conn is not None:
-        conn.execute("INSERT OR REPLACE INTO headline_frames VALUES (?, ?, ?, ?)",
-                     (key, post["title"], source, json.dumps(frame)))
-        conn.commit()
+    blob = json.dumps(frame)
+    if conn is not None and not (row and row[0] == blob and row[1] == source):
+        # a cache, so a busy database (another server writing) never costs the headlines
+        import sqlite3
+        try:
+            conn.execute("INSERT OR REPLACE INTO headline_frames VALUES (?, ?, ?, ?)",
+                         (key, post["title"], source, blob))
+            conn.commit()
+        except sqlite3.OperationalError:
+            conn.rollback()
     return frame

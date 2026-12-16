@@ -59,6 +59,21 @@ def test_rules_frames():
             assert f["stat_line"][stat] == value, (title, stat, f["stat_line"])
     f = frame_with_rules("Victor Wembanyama posts forty-one points and fifteen rebounds vs. Suns")
     assert f["stat_line"]["pts"] == 41 and f["stat_line"]["reb"] == 15, f["stat_line"]
+    # the lede fills in what the headline leaves out; "19 of his 39" is 39
+    f = frame_with_rules("Victor Wembanyama scores 15 of Spurs' last 16 points to close out Cavs",
+                         "Victor Wembanyama scored 19 of his 39 points in the fourth quarter.")
+    assert f["kind"] == "big_game" and f["stat_line"]["pts"] == 39, (f["kind"], f["stat_line"])
+    assert ("How rare is a 39-point game?", "big_game") in questions(f), questions(f)
+    # another player's "return" doesn't make it an injury story; the career high becomes a question
+    f = frame_with_rules("Baylor Scheierman scores 25, Celtics roll past Wizards, spoil AJ Dybantsa's return",
+                         "— Baylor Scheierman scored 25 points and had a career-high 14 rebounds, and the "
+                         "Celtics won their sixth straight game.")
+    assert f["kind"] == "season_high" and f["main_player"] == "Baylor Scheierman", f
+    assert f["career_high"] == ["reb"], f["career_high"]
+    assert ("Baylor Scheierman career high in rebounds", "best_games") in questions(f), questions(f)
+    # a routine night for a star asks about this season, not a career count
+    f = frame_with_rules("Nikola Jokic scores 30 points before getting ejected from Nuggets' win")
+    assert ("How many 30-point games does Nikola Jokić have this season?", "game_count") in questions(f)
 
 
 def test_questions_pass_the_gate():
@@ -112,9 +127,9 @@ def test_frame_cache():
     post = {"title": RULES_CASES[0][0], "url": "https://example.com/a"}
     f = frame_for(post, conn, use_model=False)
     assert f["kind"] == "big_game"
-    # rules frames are reused when there's no model ...
+    # rules frames are rebuilt (cheap, and name matching improves) ...
     conn.execute("UPDATE headline_frames SET frame = ?", (json.dumps(empty_frame("other")),))
-    assert frame_for(post, conn, use_model=False)["kind"] == "other"
+    assert frame_for(post, conn, use_model=False)["kind"] == "big_game"
     # ... and upgraded once a model is available; model frames are then kept
     model_frame = dict(headlines.FRAME_EXAMPLES[0][1])
     client = FakeClient(model_frame)

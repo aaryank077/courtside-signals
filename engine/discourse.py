@@ -195,6 +195,23 @@ def _has(pattern, text):
     return bool(re.search(pattern, text, re.I))
 
 
+def _playing(question):
+    """False for a question about a player with no game this season: a headline
+    about a retired player (a court case, a coaching job) shouldn't become
+    "<player> stats this season", which can only answer "no games"."""
+    from engine import roster
+    current = roster.current_season()
+    if not current:
+        return True          # this season's totals aren't loaded: can't tell
+    _, params = parse(question)
+    names = [params.get("player")] + list(params.get("players") or [])
+    names = [n for n in names if n]
+    if not names:
+        return True
+    playing = {name.lower() for name in current.values()}
+    return all(n.lower() in playing for n in names)
+
+
 # ── Main ────────────────────────────────────────────────────────────────────
 
 def fetch_signals(sort="hot", limit=25):
@@ -223,11 +240,12 @@ def fetch_signals(sort="hot", limit=25):
 
     # Pass 1: gather all candidates (duplicates allowed across posts)
     candidates = []
-    with sqlite3.connect(handlers.DB_PATH) as conn:
+    with sqlite3.connect(handlers.DB_PATH, timeout=10) as conn:
         for post in posts:
             frame = headlines.frame_for(post, conn)
             for question, cat in headlines.questions(frame):
-                candidates.append((question, cat, frame["kind"], post))
+                if _playing(question):
+                    candidates.append((question, cat, frame["kind"], post))
             combined = " ".join(t for t in (post["title"], post["body"]) if t)
             for question, _ in _theme_questions(combined):
                 cat, _ = parse(question)
