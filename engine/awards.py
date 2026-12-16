@@ -83,6 +83,18 @@ def candidates(conn, min_notable=MIN_NOTABLE):
     return sorted(int(i) for i in ids if i)
 
 
+def _commit(conn, tries=10):
+    """Commit, waiting out readers: the web server's long reads can hold the
+    database past sqlite's busy timeout while a load is writing."""
+    for attempt in range(tries):
+        try:
+            return conn.commit()
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or attempt == tries - 1:
+                raise
+            time.sleep(5 * (attempt + 1))
+
+
 def fetch_awards(conn, ids, pause=0.6, progress=print):
     from nba_api.stats.endpoints import playerawards
     _tables(conn)
@@ -97,7 +109,7 @@ def fetch_awards(conn, ids, pause=0.6, progress=print):
                     for r in df.itertuples() if r.DESCRIPTION in AWARDS]
             conn.executemany("INSERT INTO player_awards VALUES (?, ?, ?, ?)", rows)
             conn.execute("INSERT OR IGNORE INTO awards_fetched VALUES (?)", (pid,))
-            conn.commit()
+            _commit(conn)
         if n % 100 == 0:
             progress(f"    {n}/{len(todo)}")
         time.sleep(pause)
