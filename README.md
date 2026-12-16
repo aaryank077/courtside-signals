@@ -94,11 +94,32 @@ decade gives the line scaled to that decade's league averages.
 
 **Findings** rotate at the top of the home page: evergreen questions answered
 from the data, each with a chart and a button to explore it. "Are NBA stars
-getting older?" compares average age now vs before for All-NBA players, MVPs,
+getting older?" (also the full answer to "Are superstars older now than
+earlier?") compares average age now vs before for All-NBA players, MVPs,
 All-Stars, All-Defensive players, top-10 scorers, Finals MVPs and Defensive
 Players of the Year (needs `venv/bin/python seed.py --awards` once, ~50
 minutes); others track how often 40-point, 20-rebound and 8-three games happen
 compared with the 2000s.
+
+**When will a record fall?** "How many years until the assists record is
+broken?" asks when anyone breaks it, not whether today's challengers can
+(that's "Will anyone beat Curry's 3-point record?"). It needs every player's
+season totals (`venv/bin/python seed.py --careers`, ~3 minutes once). The model
+(`engine/record_horizon.py`):
+- puts every career in today's terms, scaling each season by the league's rate
+  of the stat then vs the last three seasons;
+- fits the upper tail of finished careers (debuts 1970 to 20 years ago) to get
+  the chance one new player ends above the record, times the ~100 players who
+  debut each year;
+- projects active players from finished careers with a similar total at the
+  same point;
+- simulates 4,000 futures for the first year someone passes the mark.
+
+The answer gives the median year, an 80% range, the chance by 2035, 2040 and
+2050, and a chart of the chance the record has fallen by each year. Today:
+assists around 2053 (13 to 63 years), points around 2059, threes much sooner
+but loosely (three-point rates are still rising), rebounds probably not this
+century. It assumes the league keeps producing the stat at today's rate.
 
 **Shot value** compares a player's points per shot with what a league-average
 shooter scores from the same zones that season (shot charts from 1996-97 on,
@@ -292,6 +313,7 @@ is. Per-question results, including every generated query, are in
 | `engine/shots.py` | shot charts, league zone averages and tracking splits; points per shot vs a league baseline |
 | `engine/headlines.py`, `engine/discourse.py` | headlines → typed frame (Claude or rules) → question templates → parse gate; trending questions |
 | `engine/awards.py`, `engine/findings.py` | award winners, top-10 scorers and ages; the home-page findings |
+| `engine/careers.py`, `engine/record_horizon.py` | every player's season totals and heights; when anyone breaks a career record |
 | `engine/fetch.py` | on-demand nba_api fetching and daily refresh |
 | `engine/allnba.py`, `all-nba.csv` | All-NBA selections and player birthdates/career spans |
 | `seed.py`, `schema.py` | optional pre-loading; database path and `games` table |

@@ -3,6 +3,7 @@
     venv/bin/python seed.py             # pre-load a few players and league stats
     venv/bin/python seed.py --all-nba   # load All-NBA selections and player ages (~4 min once)
     venv/bin/python seed.py --history   # every season's notable games since 1946-47 (~2-5 min once)
+    venv/bin/python seed.py --careers   # every player's season totals since 1946-47 (~3 min once)
     venv/bin/python seed.py --awards    # award winners, top-10 scorers and their ages (~50 min once; after --history)
 
 Pre-loading players is optional: any player a question asks about is fetched
@@ -24,7 +25,7 @@ PLAYERS = ["Stephen Curry", "Luka Dončić", "Nikola Jokić"]
 
 
 def seed():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=60)
     conn.execute(CREATE_GAMES_TABLE)
     for name in PLAYERS:
         print(f"Seeding {name}...")
@@ -36,7 +37,7 @@ def seed():
 
 
 def seed_all_nba():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=60)
     print("Loading All-NBA selections and player bios...")
     allnba.load(conn)
     conn.close()
@@ -45,7 +46,7 @@ def seed_all_nba():
 
 def seed_history():
     from engine import history
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=60)
     print("Loading league game logs, one season at a time...")
     fetched = history.backfill(conn)
     conn.close()
@@ -54,14 +55,26 @@ def seed_history():
 
 def seed_awards():
     from engine import awards
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=60)
     awards.load(conn)
     conn.close()
     print("Done.")
 
 
+def seed_careers():
+    from engine import careers
+    conn = sqlite3.connect(DB_PATH, timeout=60)
+    print("Loading every player's season totals...")
+    n = careers.backfill(conn)
+    print(f"Heights for {careers.fetch_sizes(conn)} players.")
+    conn.close()
+    print(f"Done: {n} seasons fetched.")
+
+
 if __name__ == "__main__":
-    if "--awards" in sys.argv:
+    if "--careers" in sys.argv:
+        seed_careers()
+    elif "--awards" in sys.argv:
         seed_awards()
     elif "--all-nba" in sys.argv:
         seed_all_nba()

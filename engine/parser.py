@@ -313,7 +313,8 @@ def parse(question):
     # all-time career leaders and records: "will anyone beat Curry's 3PT record?",
     # "who has the most career points?", "where does LeBron rank all-time in assists?"
     chase = has(r"\b(beat|beats|break|breaks|broken|pass|passes|catch|surpass|top)\b.*\brecord\b"
-                r"|\brecord\b.*\b(beat|break|broken|pass|catch|surpass)\b|\b(will|can) anyone\b")
+                r"|\brecord\b.*\b(beat|break|broken|pass|catch|surpass|fall|falls|fallen)\b"
+                r"|\b(will|can) anyone\b")
     stat_record = (has(r"\brecords?\b") and stats
                    and not has(r"\b(win|wins|won|loss|losses|when|w l|record vs|record against)\b"))
     all_time_list = has(r"\ball time\b") or (
@@ -322,6 +323,10 @@ def parse(question):
         params = {"stat": stats[0]}
         if chase:
             params["chase"] = True
+            # "when will someone break it?": anyone, ever, not today's challengers
+            if has(r"\b(how many years|how long|when will|when does|when is|what year|by when|"
+                   r"until|ever|inevitabl\w*|someday|eventually)\b"):
+                params["horizon"] = True
         elif player and not stat_record:
             params["player"] = player
         if x["limit"]:
@@ -488,7 +493,9 @@ CATEGORY_WORDS = {
                 "superstars", "star", "stars", "length", "lengths", "span", "lasted", "last",
                 "longer", "shorter", "careers", "nowadays", "today", "earlier", "then",
                 "back", "used", "getting"},
-    "all_time": {"anyone", "beat", "beats", "break", "breaks", "broken", "pass", "passes",
+    "all_time": {"anyone", "someone", "somebody", "years", "year", "long", "until", "ever",
+                 "inevitable", "inevitably", "someday", "eventually", "get", "gets", "fall", "falls", "fallen",
+                 "beat", "beats", "break", "breaks", "broken", "pass", "passes",
                  "catch", "surpass", "record", "records", "rank", "ranks", "ranked",
                  "ranking", "where"},
     "record": {"record", "win", "loss", "wins", "losses", "percentage", "pct", "when",

@@ -1026,6 +1026,19 @@ def all_nba(params):
                  "y_smooth": smooth.round(2).tolist(),
                  "y_label": "Average age of All-NBA players",
                  "smooth_label": "5-season average"}
+        if params.get("superstars") and not scope.strip():
+            # stars in general: every award group, not only All-NBA
+            from engine.findings import _age_finding
+            with _connect() as conn:
+                found = _age_finding(conn)
+            if found:
+                groups = found["chart"]["groups"]
+                answer += " " + found["headline"].replace("groups", "star groups") + " " + found["detail"]
+                table = pd.DataFrame([{"group": g["label"], "now": g["now"], "before": g["before"],
+                                       "change": g["diff"], "recent_seasons": g["recent_span"],
+                                       "since": g["since"]} for g in groups])
+                return {"answer": answer, "table": table,
+                        "data": {"recent": recent, "before": before, "chart": found["chart"]}}
         return {"answer": answer, "table": by_decade,
                 "data": {"recent": recent, "before": before, "chart": chart}}
 
@@ -1168,6 +1181,9 @@ def all_time(params):
                   f"with {fmt(holder['value'])}.")
         return {"answer": answer, "table": table.head(int(params.get("limit", 10))), "data": {}}
 
+    if params.get("horizon"):
+        return _record_horizon(stat, words, board, fmt)
+
     # "Will anyone beat the record?": project active challengers
     record = float(holder["value"])
     holder_pace = 0.0
@@ -1212,6 +1228,67 @@ def all_time(params):
         answer += f" and would be about {age_at:.0f}." if age_at else "."
     answer += " Only players already in the all-time top 25 are considered."
     return {"answer": answer, "table": chase, "data": {"record": record}}
+
+
+def _record_horizon(stat, words, board, fmt):
+    """When will anyone break the record: a simulation of future careers
+    (engine/record_horizon.py), not a projection of today's challengers."""
+    from engine import careers
+    from engine import history as H
+    from engine import record_horizon as RH
+    holder = board.iloc[0]
+    with _connect() as conn:
+        totals = careers.load(conn)
+        _, seasons = H.load(conn)
+    if totals.empty or seasons.empty:
+        raise QueryError("This needs every player's season totals and league history. Run: "
+                         "venv/bin/python seed.py --history and venv/bin/python seed.py --careers")
+    try:
+        r = RH.horizon(totals, seasons, stat, float(holder["value"]),
+                       holder_id=int(holder["player_id"]) if holder["active"] else None)
+    except ValueError as e:
+        raise QueryError(f"Not enough career data loaded: {e}.")
+    now = int(CURRENT_SEASON[:4])
+    record = f"{holder['player_name']}'s {fmt(holder['value'])} {words}"
+    med, lo, hi = r["median_years"], r["p10_years"], r["p90_years"]
+    hi_text = "never within a century" if math.isinf(hi) else f"{hi:.0f} years"
+    if math.isinf(med):
+        answer = (f"Probably not this century: in most simulated futures nobody passes {record} "
+                  "within 100 years.")
+    else:
+        answer = (f"Around {now + med:.0f}: the median is {med:.0f} years from now "
+                  f"(80% range: {lo:.0f} years to {hi_text}) until someone passes {record}.")
+    if not math.isinf(r["classes_per_career"]):
+        answer += (f" In today's terms, a career that big comes from about one in "
+                   f"{r['classes_per_career']:.0f} rookie classes")
+        answer += (f", and takes about {r['career_seasons']:.0f} seasons to get there."
+                   if r["career_seasons"] else ".")
+    answer += (f" Chance it's broken by 2035: {r['p_by'][2035]:.0%}; by 2040: {r['p_by'][2040]:.0%};"
+               f" by 2050: {r['p_by'][2050]:.0%}.")
+    actives = {k: v for k, v in r["sources"].items() if k != "a player not in the league yet"}
+    if actives:
+        top = max(actives, key=actives.get)
+        share = sum(actives.values())
+        answer += (f" Someone already in the league gets there first in {share:.0%} of futures"
+                   f" (most often {top}, {actives[top]:.0%}).")
+    else:
+        answer += " Nobody now in the league gets there in the simulations; it falls to a future player."
+    if r["holder_active"] and r["target_median"] > float(holder["value"]) + 1:
+        answer += (f" {holder['player_name']} is still adding to it; the target is his projected "
+                   f"final total, about {fmt(r['target_median'])}.")
+    elif r["holder_active"]:
+        answer += (f" {holder['player_name']} is still adding to it, so the real target will end up "
+                   f"higher than today's mark.")
+    answer += (f" Careers are scaled to today's league rate of {words}, assumed to hold"
+               + ("; three-point rates are still rising, so treat this one loosely." if stat == "fg3m" else "."))
+    table = pd.DataFrame([{"by": str(y), "chance": v} for y, v in r["p_by"].items()]
+                         + ([{"by": "never (100 yrs)", "chance": r["p_never"]}] if r["p_never"] else []))
+    chart = {"type": "horizon", "record": record, "now": now,
+             "curve": [c for c in r["curve"] if c["year"] <= now + 80],
+             "median_year": None if math.isinf(med) else now + med}
+    return {"answer": answer, "table": table,
+            "data": {"chart": chart, "median_years": med, "p_by": r["p_by"],
+                     "sources": r["sources"], "tail": r["tail"]}}
 
 
 HANDLERS = {

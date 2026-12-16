@@ -155,6 +155,7 @@
   .series .axis { font-size: 11px; fill: var(--muted); }
   .series .pace { fill: var(--accent-2); stroke: var(--surface); stroke-width: 2; }
   .series .pace-label { font-size: 11px; fill: var(--text); font-weight: 600; }
+  .horizon .median { stroke: var(--accent-2); stroke-dasharray: 4 4; }
   .series-unit { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
 
   /* today's headlines: horizontally scrolling cards */
@@ -401,7 +402,7 @@ const LABELS = {
   active: "Active", behind: "Behind", per_season: "Per season (last 3)",
   seasons_needed: "Seasons to pass", age_at_record: "Age then",
 };
-const PCT = new Set(["fg_pct", "fg3_pct", "ft_pct", "pct"]);
+const PCT = new Set(["fg_pct", "fg3_pct", "ft_pct", "pct", "chance"]);
 const ROWS_SHOWN = 15;
 
 const $ = (id) => document.getElementById(id);
@@ -694,7 +695,7 @@ function render(data) {
   scoreboard.append(body);
 
   const card = el("article", { class: "card" }, scoreboard);
-  const renderers = { court: renderCourt, rarity: renderRarity };
+  const renderers = { court: renderCourt, rarity: renderRarity, multiples: renderMultiples, horizon: renderHorizon };
   if (data.chart) card.append(el("div", { class: "panel" }, (renderers[data.chart.type] || renderChart)(data.chart)));
   if (data.rows.length) card.append(el("div", { class: "panel" }, renderTable(data)));
   result.replaceChildren(card);
@@ -857,6 +858,41 @@ function renderSeries(chart) {
     root.append(dot, svg("text", { class: "pace-label", x: cx - 8, y: cy - 10, "text-anchor": "end" }, `this season's pace: ${Math.round(chart.current.value)}`));
   }
   return el("div", { class: "series" }, el("p", { class: "series-unit" }, `Games per season at today's league size, ${pts[0].season.slice(0, 4)} to now`), root);
+}
+
+// "when will the record fall?": chance it has fallen by each year
+function renderHorizon(chart) {
+  const W = 720, H = 230, L = 40, R = 12, T = 16, B = 26;
+  const pts = chart.curve, n = pts.length;
+  const x = (i) => L + i * (W - L - R) / (n - 1);
+  const y = (v) => T + (1 - v) * (H - T - B);
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Chance ${chart.record} has been broken, by year` });
+  [0, .25, .5, .75, 1].forEach((v) => {
+    root.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+    root.append(svg("text", { class: "axis", x: L - 6, y: y(v) + 4, "text-anchor": "end" }, `${v * 100}%`));
+  });
+  pts.forEach((p, i) => { if (p.year % 10 === 0) root.append(svg("text", { class: "axis", x: x(i), y: H - 8, "text-anchor": "middle" }, p.year)); });
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.p_broken).toFixed(1)}`).join("");
+  root.append(svg("path", { class: "area", d: `${line}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z` }));
+  root.append(svg("path", { class: "line", d: line }));
+  if (chart.median_year) {
+    const i = pts.findIndex((p) => p.year >= chart.median_year);
+    if (i >= 0) {
+      root.append(svg("line", { class: "median", x1: x(i), x2: x(i), y1: y(0), y2: y(.5) }));
+      root.append(svg("circle", { class: "pace", cx: x(i), cy: y(.5), r: 5 }));
+      root.append(svg("text", { class: "pace-label", x: x(i) + 10, y: y(.5) + 18 }, `even odds by ${chart.median_year}`));
+    }
+  }
+  const readout = el("div", { class: "court-readout" }, "Hover the chart for any year");
+  const hit = svg("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
+  hit.addEventListener("mousemove", (e) => {
+    const box = root.getBoundingClientRect();
+    const i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - box.left) * W / box.width - L) / ((W - L - R) / (n - 1)))));
+    readout.textContent = `By ${pts[i].year}: ${(pts[i].p_broken * 100).toFixed(0)}% chance someone has passed ${chart.record}`;
+  });
+  root.append(hit);
+  return el("div", { class: "chart series horizon" },
+    el("p", { class: "series-unit" }, `Chance someone has passed ${chart.record}, by year (simulated futures)`), root, readout);
 }
 
 let findingIndex = 0, findingTimer = null;
