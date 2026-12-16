@@ -1297,8 +1297,117 @@ def _player_record_odds(stat, words, board, fmt, player):
         {"measure": "target", stat: round(o["target_median"])},
     ])
     return {"answer": answer, "table": table,
-            "data": {"chance": p, "p_pass": o["p_pass"], "p_smooth": o["p_smooth"],
+            "data": {"method": _odds_method(o, p, name, words, holder, fmt),
+                     "chance": p, "p_pass": o["p_pass"], "p_smooth": o["p_smooth"],
                      "comparables": o["comp_examples"]}}
+
+
+def _one_in(p):
+    return f"1 in {1 / p:,.0f}" if p > 0 else "none"
+
+
+def _era_step(words, holder, fmt, adjusted):
+    text = (f"Each player-season is multiplied by today's league rate of {words} (per team per game, "
+            f"last 3 full seasons) divided by that season's rate, capped between 0.5x and 2x. A season "
+            f"from a low-{words} era counts for more; one from a high era counts for less.")
+    if adjusted:
+        text += (f" {holder['player_name']}'s {fmt(holder['value'])} is worth about {adjusted:,} "
+                 f"in today's terms.")
+    return {"title": "Put every career in today's terms", "text": text}
+
+
+def _horizon_method(r, stat, words, holder, fmt, now):
+    """The model's steps with this question's own numbers, for the 'How we got this' panel."""
+    m = r["method"]
+    target = r["target_median"]
+    top = ", ".join(f"{t['name']} {t['adjusted']:,}" for t in m["top_finished"])
+    ratio = target / m["tail_floor"]
+    if r["tail"] == "power":
+        shape = (f"Above {m['tail_floor']:,} (the top {m['tail_k']}), the count of careers falls off "
+                 f"like a power law: each doubling of the total leaves about {2 ** -m['alpha']:.0%} as "
+                 f"many careers (exponent {m['alpha']}).")
+        scale = (f"{fmt(target)} is {ratio:.2f}x that floor, so the share drops by "
+                 f"{ratio:.2f}^{m['alpha']} = {ratio ** m['alpha']:,.0f}x.")
+    else:
+        shape = (f"Above {m['tail_floor']:,} (the top {m['tail_k']}), the count of careers falls off "
+                 f"exponentially: every {m['beta']:,} more {words} leaves about 37% as many careers.")
+        scale = (f"{fmt(target)} is {target - m['tail_floor']:,.0f} above that floor, so the share "
+                 f"drops by {math.exp((target - m['tail_floor']) / m['beta']):,.0f}x.")
+    steps = [
+        _era_step(words, holder, fmt, m["holder_adjusted"]),
+        {"title": "Measure how rare huge careers are",
+         "text": (f"The base is {m['finished']:,} finished careers: players who debuted from "
+                  f"{m['debut_from']} to {m['debut_to']}, so every one is over. The biggest, in today's "
+                  f"terms: {top}. {shape} The model fits both a power-law curve and an exponential "
+                  f"one, then keeps whichever better reproduces the ranks of those top careers.")},
+        {"title": "Odds for one new player",
+         "text": (f"{m['tail_k']} of {m['finished']:,} careers ({m['tail_k'] / m['finished']:.2%}) "
+                  f"passed {m['tail_floor']:,}. {scale} One rookie's chance of a career past "
+                  f"{fmt(target)}: {_one_in(m['p_one'])}.")},
+        {"title": "Odds for a whole rookie class",
+         "text": (f"About {m['per_year']:.0f} players debut each year (average of the last 10). "
+                  f"{m['per_year']:.0f} x {_one_in(m['p_one'])} = {r['lambda']:.3f} record-level careers "
+                  f"per class, or one every {r['classes_per_career']:.0f} classes."
+                  if r["lambda"] > 0 else "No class is expected to produce one.")},
+        {"title": "Players already in the league",
+         "text": (f"{r['contenders']} active player{'s' if r['contenders'] != 1 else ''} already "
+                  f"{'have' if r['contenders'] != 1 else 'has'} at least a quarter of the target. Each "
+                  f"is projected {m['sims']:,} times by borrowing the rest of a career from one of the "
+                  f"{m['neighbors']} finished careers most like his at the same season: closest total "
+                  f"so far, output over the last two seasons (counted double), and age."
+                  + (f" The record holder is active, so his own projected finish, about {fmt(target)}, "
+                     f"is the target." if r["holder_active"] else ""))},
+        {"title": f"Simulate {m['sims']:,} futures, {m['years']} years each",
+         "text": ("In each future, every year's class gets a random number of record-level careers "
+                  f"(Poisson, averaging {r['lambda']:.3f}). Each one follows the season-by-season shape "
+                  f"of one of the {m['elite_shapes']} biggest finished careers, so it passes the mark "
+                  "late, the way real record careers do. Active players' projections race them. The "
+                  "first year anyone passes the mark is recorded.")},
+        {"title": "Read off the answer",
+         "text": ((f"Half the futures see the record broken by {now + r['median_years']:.0f} "
+                   f"({r['median_years']:.0f} years), which is the headline year. "
+                   if not math.isinf(r["median_years"]) else
+                   "Fewer than half the futures see the record broken within 100 years. ")
+                  + f"The chances by 2035, 2040 and 2050 are the share of futures broken by then.")},
+        {"title": "What it assumes",
+         "text": (f"The league keeps producing {words} at today's rate, careers keep the same spread "
+                  f"as those since {m['debut_from']}, and about {m['per_year']:.0f} players keep "
+                  "debuting each year. A rule change or a shift in style would move the answer.")},
+    ]
+    return steps
+
+
+def _odds_method(o, p, name, words, holder, fmt):
+    comps = "; ".join(f"{c['name']} ({c['then']:,} then, finished {c['final']:,}, scaled to "
+                      f"{c['scaled_final']:,})" for c in o["comp_detail"][:4])
+    return [
+        _era_step(words, holder, fmt, None),
+        {"title": "Find careers that started like his",
+         "text": (f"Out of {o['finished']:,} finished careers, the model takes the {o['neighbors']} "
+                  f"most like {name}'s after {o['seasons']} season{'s' if o['seasons'] != 1 else ''}: "
+                  f"closest total so far, output over the last two seasons (counted double), and age. "
+                  f"Closest four: {comps}."
+                  + (f" Across all {len(o['comp_detail'])}, scaled finishes run from "
+                     f"{min(c['scaled_final'] for c in o['comp_detail']):,} to "
+                     f"{max(c['scaled_final'] for c in o['comp_detail']):,}; the more distant matches "
+                     f"mostly finished lower." if o["comp_detail"] else ""))},
+        {"title": "Borrow the rest of their careers",
+         "text": (f"Each comparable's remaining seasons are scaled by how far ahead or behind {name} "
+                  f"is, then added to his real total. Drawing {o['sims']:,} of them gives a spread of "
+                  f"finishes: median {fmt(o['final_median'])}, 90th percentile {fmt(o['final_p90'])}.")},
+        {"title": "Count the finishes that pass the record",
+         "text": ((f"{o['p_pass']:.1%} of the {o['sims']:,} projected careers pass "
+                   f"{fmt(o['target_median'])}." if o["p_pass"] > 0 else
+                   f"None of the {o['sims']:,} projected careers pass {fmt(o['target_median'])}.")
+                  + ("" if o["p_pass"] >= 0.01 else
+                     f" Only {o['neighbors']} real careers can be drawn, and none may come close, so the "
+                     f"model also fits a smooth (lognormal) curve to the projected finishes and reads the "
+                     f"chance from its tail: {_one_in(o['p_smooth'])}. The answer uses the larger of "
+                     f"the two."))},
+        {"title": "What it assumes",
+         "text": (f"{name} ages and holds up like the players most similar to him so far. Injuries, a "
+                  "role change or an unusually long career are what would beat these odds.")},
+    ]
 
 
 def _record_horizon(stat, words, board, fmt):
@@ -1309,7 +1418,7 @@ def _record_horizon(stat, words, board, fmt):
     totals, seasons, births = _career_inputs()
     try:
         r = RH.horizon(totals, seasons, stat, float(holder["value"]),
-                       holder_id=int(holder["player_id"]) if holder["active"] else None,
+                       holder_id=int(holder["player_id"]),
                        births=births)
     except ValueError as e:
         raise QueryError(f"Not enough career data loaded: {e}.")
@@ -1352,7 +1461,8 @@ def _record_horizon(stat, words, board, fmt):
              "curve": [c for c in r["curve"] if c["year"] <= now + 80],
              "median_year": None if math.isinf(med) else now + med}
     return {"answer": answer, "table": table,
-            "data": {"chart": chart, "median_years": med, "p_by": r["p_by"],
+            "data": {"chart": chart, "method": _horizon_method(r, stat, words, holder, fmt, now),
+                     "median_years": med, "p_by": r["p_by"],
                      "sources": r["sources"], "tail": r["tail"]}}
 
 

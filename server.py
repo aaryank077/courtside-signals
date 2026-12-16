@@ -146,6 +146,7 @@ def rules_json(question, result):
         "columns": columns,
         "rows": rows,
         "chart": (result.get("data") or {}).get("chart"),
+        "method": (result.get("data") or {}).get("method"),
         "fallback": result.get("fallback"),
         "players": answer_players(result) if result.get("category") != "unknown" else [],
     }
@@ -163,7 +164,7 @@ def answer_json(question):
         out.update(source="rules", fallback=result["fallback"])
         return out
     base = {"question": question, "category": "llm", "source": "llm", "params": {}, "players": [],
-            "chart": None, "sql": result["sql"], "model": result["model"],
+            "chart": None, "method": None, "sql": result["sql"], "model": result["model"],
             "fallback": result["fallback"]}
     if result["status"] == "cannot_answer":
         return {**base, "answer": f"That isn't in this data: {result['reason']}",

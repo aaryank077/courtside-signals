@@ -7,6 +7,8 @@ more. Computed from courtside.db; a finding whose data isn't loaded is skipped.
 
 import pandas as pd
 
+from engine.images import image_for
+
 from engine import awards
 from engine.vocab import CURRENT_SEASON
 
@@ -152,5 +154,6 @@ def findings(conn):
         except Exception:
             f = None
         if f:
+            f["image"] = image_for(f["id"])
             out.append(f)
     return out

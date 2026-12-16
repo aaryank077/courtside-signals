@@ -101,6 +101,15 @@ Players of the Year (needs `venv/bin/python seed.py --awards` once, ~50
 minutes); others track how often 40-point, 20-rebound and 8-three games happen
 compared with the 2000s.
 
+Each finding has a photo from Wikimedia Commons (`web/img/`, credits in
+`engine/images.py`), shown with its caption, author, license and source link.
+Only public-domain or Creative Commons files are used; NBA game photography
+from Getty, NBAE or ESPN isn't licensed for reuse.
+
+Record answers ("How many years until the assists record is broken?", "What
+are the odds Wemby beats LeBron's record?") include a **How we got this**
+panel: the model's steps, filled in with that question's own numbers.
+
 **When will a record fall?** "How many years until the assists record is
 broken?" asks when anyone breaks it, not whether today's challengers can
 (that's "Will anyone beat Curry's 3-point record?"). It needs every player's

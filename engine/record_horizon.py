@@ -223,6 +223,13 @@ def player_odds(totals, league_seasons, stat, record, player_id, holder_id=None,
         "target_median": float(np.median(targets)), "holder_active": holder_active,
         "comps": len(comps), "comp_spread": spread,
         "comp_examples": [f["name"] for f in best],
+        "comp_detail": [{"name": f["name"], "then": round(float(f["cum"][len(p["cum"]) - 1])),
+                         "final": round(float(f["cum"][-1])),
+                         "scaled_final": round(float(f["cum"][-1] * p["cum"][-1] / f["cum"][len(p["cum"]) - 1]
+                                                     + p["raw"] - p["cum"][-1]))}
+                        for f in comps] if p["cum"][-1] > 0 else [],
+        "sims": sims, "neighbors": NEIGHBORS, "finished": len(finished),
+        "log_mu": mu, "log_sd": sd,
     }
 
 
@@ -292,7 +299,21 @@ def horizon(totals, league_seasons, stat, record, holder_id=None, sims=SIMS, see
              for t in range(0, HORIZON + 1)]
     sources = pd.Series([w for w in who if w]).value_counts() / sims
     lam = float(np.median(lam_used))
+    target = float(np.median([max(record, h) for h in holder_finals]))
+    top = sorted(finished, key=lambda p: p["cum"][-1], reverse=True)[:5]
+    record_holder = paths.get(holder_id) if holder_id is not None else None
+    method = {
+        "finished": len(finished), "debut_from": FINISHED_FROM, "debut_to": now_year - FINISHED_LAG,
+        "top_finished": [{"name": p["name"], "adjusted": round(float(p["cum"][-1])),
+                          "actual": round(p["raw"])} for p in top],
+        "holder_adjusted": round(float(record_holder["cum"][-1])) if record_holder else None,
+        "tail_k": tail.k, "tail_floor": round(float(tail.u)), "alpha": round(float(tail.alpha), 2),
+        "beta": round(float(tail.beta)), "p_one": tail.p_above(target),
+        "per_year": round(per_year, 1), "elite_shapes": len(shapes),
+        "sims": sims, "years": HORIZON, "neighbors": NEIGHBORS,
+    }
     return {
+        "method": method,
         "median_years": float(np.median(years)) if np.mean(finite) >= 0.5 else math.inf,
         "p10_years": float(np.percentile(years, 10)),
         "p90_years": float(np.percentile(years, 90)) if np.mean(finite) >= 0.9 else math.inf,
