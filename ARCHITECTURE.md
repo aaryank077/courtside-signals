@@ -80,8 +80,8 @@ ESPN/Reddit ─► engine/discourse.py ─► questions ─► [query engine] �
   "Average career length of All-NBA players over time".
 - **Ranking**: questions are grouped by text across posts; rarity and shot-value
   questions come first, then those raised by more posts.
-- **Frontend**: a pill row in `web/index.html` ("Trending on r/nba" or "From
-  today's headlines" depending on the source), loaded async via `/api/signals`
+- **Frontend**: one card per headline in `web/index.html`, showing the source,
+  the headline and the questions it became, loaded async via `/api/signals`
   (cached 15 min in `server.py`).
 
 ## Failure logging

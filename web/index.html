@@ -4,115 +4,220 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Courtside</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+  /* dark first: an arena at night. Light mode is its own palette, not a flip. */
   :root {
-    --bg: #f7f5f2;
-    --surface: #ffffff;
-    --text: #1c1b19;
-    --muted: #6b675f;
-    --border: #e4e0d8;
-    --accent: #d9622b;
-    --accent-soft: #fbe9df;
-    --row-alt: #faf8f5;
-    --error: #b42318;
-    --shadow: 0 1px 2px rgba(28, 27, 25, .06), 0 4px 16px rgba(28, 27, 25, .06);
-    --div-lo: #257de0;
-    --div-mid: #efefef;
-    --div-hi: #ec4647;
+    color-scheme: dark;
+    --bg: #0a0c0f;
+    --surface: #12151a;
+    --raised: #181c22;
+    --text: #f2f3f5;
+    --muted: #8d96a3;
+    --faint: #5b6370;
+    --border: #232830;
+    --accent: #ff6a2b;
+    --accent-2: #ffb02e;
+    --accent-soft: rgba(255, 106, 43, .14);
+    --row-alt: #151920;
+    --error: #ff7a6b;
+    --glow: rgba(255, 106, 43, .20);
+    --court-line: rgba(255, 255, 255, .05);
+    --shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 20px 40px -20px rgba(0,0,0,.6);
+    --div-lo: #338ced;
+    --div-mid: #383838;
+    --div-hi: #eb6263;
+    --display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+    --body: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
-  @media (prefers-color-scheme: dark) {
+  @media (prefers-color-scheme: light) {
     :root {
-      --bg: #141312;
-      --surface: #1d1c1a;
-      --text: #f2efe9;
-      --muted: #a29d93;
-      --border: #33312d;
-      --accent: #f0814a;
-      --accent-soft: #3a2519;
-      --row-alt: #22201e;
-      --error: #f97066;
-      --shadow: none;
-      --div-lo: #338ced;
-      --div-mid: #383838;
-      --div-hi: #eb6263;
+      color-scheme: light;
+      --bg: #f4f1ec;
+      --surface: #ffffff;
+      --raised: #faf8f5;
+      --text: #15171a;
+      --muted: #5f6772;
+      --faint: #9aa1ab;
+      --border: #e3ded6;
+      --accent: #e8551a;
+      --accent-2: #c77700;
+      --accent-soft: #fde9df;
+      --row-alt: #faf8f5;
+      --error: #b42318;
+      --glow: rgba(232, 85, 26, .12);
+      --court-line: rgba(21, 23, 26, .06);
+      --shadow: 0 1px 2px rgba(21,23,26,.05), 0 12px 32px -12px rgba(21,23,26,.12);
+      --div-lo: #257de0;
+      --div-mid: #efefef;
+      --div-hi: #ec4647;
     }
   }
   * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
   body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    margin: 0; min-height: 100vh;
+    background: var(--bg); color: var(--text);
+    font: 15px/1.55 var(--body);
+    -webkit-font-smoothing: antialiased;
   }
-  main { max-width: 860px; margin: 0 auto; padding: 48px 16px 80px; }
+  /* faint half-court lines and a glow behind the hero */
+  .backdrop {
+    position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(60% 45% at 50% -5%, var(--glow), transparent 70%);
+  }
+  .backdrop svg { position: absolute; left: 50%; top: -40px; width: 1100px; transform: translateX(-50%);
+                  stroke: var(--court-line); stroke-width: 2; fill: none; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px 96px; }
 
-  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; }
-  .brand svg { flex: none; }
-  .brand h1 { font-size: 22px; letter-spacing: -.01em; margin: 0; }
-  .brand span { color: var(--muted); font-size: 14px; }
+  /* top bar */
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); cursor: pointer; }
+  .brand b { font: 800 22px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
+  .live { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted);
+          border: 1px solid var(--border); border-radius: 999px; padding: 5px 11px; background: var(--surface); }
+  .live i { width: 7px; height: 7px; border-radius: 50%; background: #2fd47a; box-shadow: 0 0 0 3px rgba(47,212,122,.18); }
 
-  form { display: flex; gap: 8px; }
-  input[type=search] {
-    flex: 1; min-width: 0;
-    font: inherit; font-size: 18px;
-    padding: 14px 16px;
-    border: 1px solid var(--border); border-radius: 12px;
-    background: var(--surface); color: var(--text);
-    box-shadow: var(--shadow);
-  }
-  input[type=search]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-  button.ask {
-    font: inherit; font-weight: 600;
-    padding: 0 22px; border: 0; border-radius: 12px;
-    background: var(--accent); color: #fff; cursor: pointer;
-  }
+  /* hero + command bar */
+  .hero { text-align: center; padding: 56px 0 8px; transition: padding .3s ease; }
+  .hero h1 { font: 800 clamp(48px, 9vw, 96px)/.9 var(--display); letter-spacing: -.01em; text-transform: uppercase; margin: 0; }
+  .hero h1 em { font-style: normal; color: var(--accent);
+                background: linear-gradient(180deg, var(--accent-2), var(--accent)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  .hero p { color: var(--muted); font-size: 16px; margin: 14px auto 0; max-width: 520px; }
+  body.answered .hero { padding: 8px 0 0; }
+  body.answered .hero h1, body.answered .hero p { display: none; }
+
+  form { position: relative; display: flex; align-items: center; gap: 8px; margin: 32px auto 0; max-width: 760px;
+         background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 8px 8px 8px 18px;
+         box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
+  body.answered form { margin-top: 8px; }
+  form:focus-within { border-color: var(--accent); box-shadow: var(--shadow), 0 0 0 4px var(--accent-soft); }
+  form > svg { flex: none; color: var(--faint); }
+  input[type=search] { flex: 1; min-width: 0; font: inherit; font-size: 18px; padding: 12px 4px;
+                       border: 0; background: transparent; color: var(--text); outline: none; }
+  input[type=search]::placeholder { color: var(--faint); }
+  input[type=search]::-webkit-search-cancel-button { display: none; }
+  kbd { font: 500 12px var(--body); color: var(--faint); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; }
+  button.ask { font: 700 16px var(--display); letter-spacing: .08em; text-transform: uppercase;
+               padding: 13px 22px; border: 0; border-radius: 11px; cursor: pointer; color: #fff;
+               background: linear-gradient(180deg, #ff8a4c, var(--accent)); box-shadow: 0 6px 18px -6px var(--accent); }
+  button.ask:hover { filter: brightness(1.06); }
   button.ask:disabled { opacity: .6; cursor: wait; }
 
-  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
-  .examples button {
-    font: inherit; font-size: 13px;
-    padding: 6px 12px; border-radius: 999px;
-    border: 1px solid var(--border); background: transparent; color: var(--muted);
-    cursor: pointer;
-  }
-  .examples button:hover { color: var(--text); border-color: var(--accent); }
+  /* section headers */
+  .kicker { display: flex; align-items: center; gap: 10px; font: 700 13px var(--display); letter-spacing: .14em;
+            text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+  .kicker::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  .kicker .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-  .result { margin-top: 36px; }
-  .status { color: var(--muted); display: flex; align-items: center; gap: 10px; }
-  .spinner {
-    width: 16px; height: 16px; border-radius: 50%;
-    border: 2px solid var(--border); border-top-color: var(--accent);
-    animation: spin .8s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  /* today's headlines: horizontally scrolling cards */
+  .signals { margin-top: 44px; }
+  body.answered .signals { display: none; }
+  .ticker { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); gap: 12px;
+            overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; scrollbar-width: thin; }
+  .ticker::-webkit-scrollbar { display: none; }
+  .ticker { scrollbar-width: none; }
+  .story { scroll-snap-align: start; text-align: left; font: inherit; color: inherit;
+           display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px;
+           background: var(--surface); border: 1px solid var(--border); transition: transform .15s, border-color .15s; }
+  .story:hover { border-color: color-mix(in oklab, var(--accent) 50%, var(--border)); }
+  .story .src { font: 700 11px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  .story .headline { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .story .qs { display: grid; gap: 2px; margin-top: auto; }
+  .story .q { font: 700 19px/1.15 var(--display); letter-spacing: .01em; text-align: left; color: var(--text);
+              background: none; border: 0; padding: 6px 0; cursor: pointer; }
+  .story .q + .q { border-top: 1px solid var(--border); }
+  .story .q::after { content: " →"; color: var(--accent); }
+  .story .q:hover { color: var(--accent); }
 
-  .card {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-    padding: 24px; box-shadow: var(--shadow);
-  }
-  .question { color: var(--muted); font-size: 14px; margin: 0 0 8px; }
-  .answer { font-size: 24px; line-height: 1.35; font-weight: 600; letter-spacing: -.01em; margin: 0; }
-  .detail { margin: 10px 0 0; color: var(--muted); font-size: 16px; }
-  .answer.error { color: var(--error); font-size: 18px; font-weight: 500; }
-  .tag {
-    display: inline-block; margin-top: 14px;
-    font-size: 12px; color: var(--accent); background: var(--accent-soft);
-    padding: 2px 8px; border-radius: 6px;
-  }
+  /* what you can ask: grouped tiles */
+  .explore { margin-top: 40px; }
+  body.answered .explore { display: none; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .tile { padding: 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+  .tile h3 { font: 700 18px var(--display); letter-spacing: .04em; text-transform: uppercase; margin: 0 0 2px; }
+  .tile p { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+  .tile ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .tile button { font: inherit; font-size: 13px; text-align: left; color: var(--text); background: none; border: 0;
+                 padding: 6px 8px; margin: 0 -8px; border-radius: 8px; cursor: pointer; width: calc(100% + 16px); }
+  .tile button:hover { background: var(--accent-soft); color: var(--accent); }
+
+  /* result */
+  .result { margin-top: 28px; }
+  .status { color: var(--muted); display: flex; align-items: center; gap: 12px; padding: 28px 4px; }
+  .spinner { width: 22px; height: 22px; flex: none; }
+  .spinner circle { fill: var(--accent); }
+  .spinner { animation: bounce .7s cubic-bezier(.3,0,.7,1) infinite alternate; }
+  @keyframes bounce { from { transform: translateY(-6px); } to { transform: translateY(4px); } }
+
+  .card { position: relative; overflow: hidden; background: var(--surface); border: 1px solid var(--border);
+          border-radius: 20px; box-shadow: var(--shadow); }
+  .card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+                  background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+  .scoreboard { display: flex; gap: 24px; align-items: flex-end; padding: 28px 28px 24px; }
+  .scoreboard .body { flex: 1; min-width: 0; }
+  .question { font: 700 13px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+  .answer { font: 700 clamp(28px, 4.2vw, 40px)/1.05 var(--display); letter-spacing: .005em; margin: 0; }
+  .detail { margin: 12px 0 0; color: var(--muted); font-size: 15px; max-width: 64ch; }
+  .answer.error { color: var(--error); font-size: 26px; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px;
+         font: 700 11px var(--display); letter-spacing: .14em; text-transform: uppercase;
+         color: var(--accent); background: var(--accent-soft); padding: 4px 10px; border-radius: 999px; }
+
+  /* headshots: cut-outs standing on a lit floor */
+  .portraits { display: flex; align-items: flex-end; gap: 4px; flex: none; }
+  .portrait { position: relative; width: 150px; text-align: center; }
+  .portrait .frame { position: relative; height: 112px; border-radius: 14px 14px 0 0; overflow: hidden;
+                     background: radial-gradient(80% 90% at 50% 100%, var(--glow), transparent 70%), var(--raised);
+                     border-bottom: 2px solid var(--accent); }
+  .portrait img { position: absolute; left: 50%; bottom: 0; height: 112px; transform: translateX(-50%); }
+  .portrait span { display: block; font: 700 14px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase;
+                   margin-top: 8px; color: var(--text); }
+  .portraits .vs { font: 800 20px var(--display); color: var(--faint); padding: 0 6px 44px; }
+  .portraits.two .portrait { width: 124px; }
+  .portraits.two .portrait .frame, .portraits.two .portrait img { height: 96px; }
+
+  .panel { border-top: 1px solid var(--border); padding: 22px 28px 26px; }
+  .panel > .chart:first-child, .panel > .table-wrap:first-child { margin-top: 0; }
 
   .sql { margin-top: 14px; font-size: 13px; color: var(--muted); }
   .sql summary { cursor: pointer; }
-  .sql pre { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  .sql pre { margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised);
              overflow-x: auto; white-space: pre-wrap; font-size: 12px; }
-  .table-wrap { margin-top: 20px; overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+  .hint { margin-top: 14px; color: var(--muted); font-size: 14px; }
+  .hint ul { margin: 6px 0 0; padding-left: 18px; }
+
+  .table-wrap { margin-top: 20px; overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
-  th, td { padding: 9px 12px; text-align: left; white-space: nowrap; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-bottom: 1px solid var(--border); }
+  th, td { padding: 10px 14px; text-align: left; white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--raised); font: 700 12px var(--display); letter-spacing: .12em;
+       text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); }
+  td { border-bottom: 1px solid var(--border); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: var(--row-alt); }
   td.num, th.num { text-align: right; }
-  tbody tr:nth-child(even) { background: var(--row-alt); }
   th.key, td.key { color: var(--accent); font-weight: 600; }
-  .more { font-size: 13px; color: var(--muted); padding: 10px 12px; }
+  .more { font-size: 13px; color: var(--muted); padding: 10px 14px; }
   .more button { font: inherit; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 0; }
+
+  .history { margin-top: 40px; }
+  .history ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .history button { font: inherit; font-size: 13px; color: var(--muted); background: var(--surface);
+                    border: 1px solid var(--border); border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+  .history button:hover { color: var(--text); border-color: var(--accent); }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 0 14px 72px; }
+    .hero { padding-top: 32px; }
+    form { padding-left: 14px; }
+    form kbd { display: none; }
+    button.ask { padding: 12px 16px; }
+    .scoreboard { flex-direction: column; align-items: stretch; padding: 22px 20px 20px; gap: 18px; }
+    .portraits { justify-content: center; }
+    .panel { padding: 18px 20px 22px; }
+  }
 
   .chart { margin-top: 20px; }
   .chart svg { width: 100%; height: auto; display: block; overflow: visible; }
@@ -148,86 +253,81 @@
   .era b { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
   .era span { display: block; font-size: 14px; color: var(--text); margin-top: 2px; }
   .era small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .faces { display: flex; gap: 14px; align-items: center; margin: 4px 0 10px; }
-  .face { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text); }
-  .face img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; object-position: top;
-              background: var(--row-alt); border: 1px solid var(--border); }
-  .faces .vs { font-size: 12px; color: var(--muted); }
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
-
-  .history { margin-top: 40px; }
-  .history h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 8px; }
-  .history ul { list-style: none; margin: 0; padding: 0; }
-  .history button {
-    font: inherit; font-size: 14px; text-align: left; width: 100%;
-    background: none; border: 0; color: var(--text); cursor: pointer;
-    padding: 6px 0; border-bottom: 1px solid var(--border);
-  }
-  .history button:hover { color: var(--accent); }
-
-  .hint { color: var(--muted); font-size: 14px; margin: 12px 0 0; }
-  .hint ul { margin: 6px 0 0; padding-left: 18px; }
-
-  .signals { margin: 24px 0 0; }
-  .signals-label {
-    display: block; font-size: 11px; text-transform: uppercase;
-    letter-spacing: .06em; color: var(--muted); margin-bottom: 8px;
-  }
-  .signals .examples button { border-color: var(--accent-soft); color: var(--text); }
-  .signals .examples button:hover { border-color: var(--accent); color: var(--accent); }
-
-  @media (max-width: 560px) {
-    main { padding-top: 28px; }
-    .brand span { display: none; }
-    .examples { flex-wrap: nowrap; overflow-x: auto; margin-right: -16px; padding-right: 16px; scrollbar-width: none; }
-    .examples button { white-space: nowrap; }
-    .answer { font-size: 20px; }
-    button.ask { padding: 0 16px; }
-  }
 </style>
 </head>
 <body>
-<main>
-  <div class="brand">
-    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-      <circle cx="16" cy="16" r="14" fill="var(--accent)"/>
-      <path d="M2 16h28M16 2v28M6.5 6.5c5 4 5 15 0 19M25.5 6.5c-5 4-5 15 0 19" stroke="var(--surface)" stroke-width="1.6" fill="none"/>
-    </svg>
-    <h1>Courtside</h1>
-    <span>ask anything about NBA stats</span>
-  </div>
+<div class="backdrop" aria-hidden="true">
+  <svg viewBox="0 0 1100 700">
+    <rect x="50" y="40" width="1000" height="940"/>
+    <rect x="370" y="40" width="360" height="380"/>
+    <circle cx="550" cy="420" r="120"/>
+    <path d="M110 40 V280 A475 475 0 0 0 990 280 V40"/>
+    <circle cx="550" cy="95" r="15"/>
+    <path d="M490 75 H610"/>
+  </svg>
+</div>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Courtside home">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="14.5" fill="var(--accent)"/>
+        <path d="M1.5 16h29M16 1.5v29M6.2 5.8c5.2 4.3 5.2 16.1 0 20.4M25.8 5.8c-5.2 4.3-5.2 16.1 0 20.4" stroke="var(--bg)" stroke-width="1.7" fill="none"/>
+      </svg>
+      <b>Courtside</b>
+    </a>
+    <span class="live"><i></i><span id="season-badge">Live stats</span></span>
+  </header>
 
-  <form id="form">
-    <input id="q" type="search" autocomplete="off" autofocus
-           placeholder="How many 30-point games does Luka have against the Lakers?" aria-label="Question">
-    <button class="ask" id="go" type="submit">Ask</button>
-  </form>
-  <ul class="examples" id="examples"></ul>
+  <section class="hero">
+    <h1>Ask the <em>game.</em></h1>
+    <p>Any NBA stat question in plain English: careers, streaks, records, how rare a night was, where a player scores.</p>
+    <form id="form">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" autocomplete="off" autofocus
+             placeholder="How many 30-point games does Luka have against the Lakers?" aria-label="Question">
+      <kbd>/</kbd>
+      <button class="ask" id="go" type="submit">Ask</button>
+    </form>
+  </section>
 
   <section class="signals" id="signals" hidden>
-    <span class="signals-label">Trending on r/nba</span>
-    <ul class="examples" id="signals-list"></ul>
+    <h2 class="kicker"><span class="dot"></span><span class="signals-label">From today's headlines</span></h2>
+    <div class="ticker" id="signals-list"></div>
   </section>
 
   <section class="result" id="result" aria-live="polite"></section>
+
+  <section class="explore" id="explore">
+    <h2 class="kicker">What you can ask</h2>
+    <div class="tiles" id="examples"></div>
+  </section>
+
   <section class="history" id="history" hidden>
-    <h2>Recent</h2>
+    <h2 class="kicker">Recent</h2>
     <ul id="history-list"></ul>
   </section>
-</main>
+</div>
 
 <script>
 const EXAMPLES = [
-  "Curry vs Luka points per game",
-  "Who leads the league in assists?",
-  "Jokic's longest streak of triple-doubles",
-  "LeBron career high",
-  "What's Luka's record when he scores 40+?",
-  "How has Wembanyama played lately?",
-  "Are superstars older now than earlier?",
-  "Oldest All-NBA players",
-  "Will anyone beat Curry's 3-point record?",
+  { title: "Players", blurb: "Averages, splits, recent form, head to head", items: [
+    "Curry vs Luka points per game",
+    "How has Wembanyama played lately?",
+    "Anthony Edwards scoring average at home vs away" ] },
+  { title: "Big nights", blurb: "How rare a stat line is, now and in other eras", items: [
+    "How rare is a 46-point, 15-rebound game?",
+    "LeBron career high",
+    "What's Luka's record when he scores 40+?" ] },
+  { title: "Shot value", blurb: "Points per shot by spot vs a league-average shooter", items: [
+    "Where does Julius Randle shoot best?",
+    "Curry points per shot from the corner three",
+    "Randle points per shot at the buzzer" ] },
+  { title: "History", blurb: "Records, streaks, All-NBA, the long view", items: [
+    "Jokic's longest streak of triple-doubles",
+    "Will anyone beat Curry's 3-point record?",
+    "Are superstars older now than earlier?" ] },
 ];
 
 const LABELS = {
@@ -443,9 +543,12 @@ function renderRarity(chart) {
   // seasons before the stat was kept at all (blocks and steals: 1973-74)
   const untracked = rows.findIndex((r) => r.tracked);
   if (untracked > 0) {
-    root.append(svg("rect", { class: "untracked", x: L, y: T, width: slot * untracked, height: H - T - B }));
-    root.append(svg("text", { class: "axis", x: L + slot * untracked / 2, y: T + (H - T - B) / 2,
-                              "text-anchor": "middle" }, `not recorded before ${rows[untracked].season}`));
+    const band = svg("rect", { class: "untracked", x: L, y: T, width: slot * untracked, height: H - T - B });
+    band.append(svg("title", {}, `not recorded before ${rows[untracked].season}`));
+    root.append(band);
+    if (slot * untracked > 160)  // room for the label; narrower bands keep the tooltip
+      root.append(svg("text", { class: "axis", x: L + slot * untracked / 2, y: T + (H - T - B) / 2,
+                                "text-anchor": "middle" }, `not recorded before ${rows[untracked].season}`));
   }
   rows.forEach((r, i) => {
     const x = L + slot * i + (slot - bw) / 2;
@@ -491,6 +594,14 @@ function renderRarity(chart) {
   return out;
 }
 
+function headshot(p) {
+  return el("div", { class: "portrait" },
+    el("div", { class: "frame" },
+      el("img", { src: `https://cdn.nba.com/headshots/nba/latest/1040x760/${p.id}.png`, alt: "",
+                  referrerpolicy: "no-referrer", onerror: function () { this.remove(); } })),
+    el("span", {}, p.name));
+}
+
 function render(data) {
   const unknown = data.category === "unknown";
   // long answers: first sentence as the headline, the rest as normal text
@@ -500,41 +611,43 @@ function render(data) {
     headline = data.answer.slice(0, split + 1);
     detail = data.answer.slice(split + 1).trim();
   }
-  const faces = (data.players || []).map((p) => el("div", { class: "face" },
-    el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${p.id}.png`, alt: "",
-                loading: "lazy", referrerpolicy: "no-referrer",
-                onerror: function () { this.remove(); } }),
-    el("span", {}, p.name)));
-  const card = el("div", { class: "card" },
+  const body = el("div", { class: "body" },
     el("p", { class: "question" }, data.question),
-    ...(faces.length ? [el("div", { class: "faces" },
-      ...faces.flatMap((f, i) => i ? [el("span", { class: "vs" }, "vs"), f] : [f]))] : []),
     el("p", { class: "answer" + ((data.rows.length || !unknown) && !data.declined ? "" : " error") }, headline));
-  if (detail) card.append(el("p", { class: "detail" }, detail));
+  if (detail) body.append(el("p", { class: "detail" }, detail));
   if (data.source === "llm") {
-    card.append(el("span", { class: "tag" }, data.declined ? "no data for this" : "written query"));
-    if (data.sql) card.append(el("details", { class: "sql" },
+    body.append(el("span", { class: "tag" }, data.declined ? "no data for this" : "written query"));
+    if (data.sql) body.append(el("details", { class: "sql" },
       el("summary", {}, `The rules couldn't answer this, so ${data.model} wrote a query`),
       el("pre", {}, data.sql)));
-  } else if (!unknown) card.append(el("span", { class: "tag" }, data.category.replace(/_/g, " ")));
-  if (unknown) card.append(el("div", { class: "hint" }, "Try asking about:",
+  } else if (!unknown) body.append(el("span", { class: "tag" }, data.category.replace(/_/g, " ")));
+  if (unknown) body.append(el("div", { class: "hint" }, "Try asking about:",
     el("ul", {}, ...[
       "a player's averages, optionally vs a team or in a season",
       "how many games a player has with 30+ points, triple-doubles, etc.",
       "best seasons, career highs, career totals, streaks, or records",
-      "comparing two players, or who leads the league in a stat",
+      "how rare a stat line is, or where a player scores best",
       "All-NBA history: ages over time, oldest and youngest, most selections, career length",
     ].map((t) => el("li", {}, t)))));
+
+  const scoreboard = el("div", { class: "scoreboard" });
+  const players = data.players || [];
+  if (players.length) scoreboard.append(el("div", { class: "portraits" + (players.length > 1 ? " two" : "") },
+    ...players.flatMap((p, i) => i ? [el("span", { class: "vs" }, "vs"), headshot(p)] : [headshot(p)])));
+  scoreboard.append(body);
+
+  const card = el("article", { class: "card" }, scoreboard);
   const renderers = { court: renderCourt, rarity: renderRarity };
-  if (data.chart) card.append((renderers[data.chart.type] || renderChart)(data.chart));
-  if (data.rows.length) card.append(renderTable(data));
+  if (data.chart) card.append(el("div", { class: "panel" }, (renderers[data.chart.type] || renderChart)(data.chart)));
+  if (data.rows.length) card.append(el("div", { class: "panel" }, renderTable(data)));
   result.replaceChildren(card);
 }
 
 function renderError(question, message) {
-  result.replaceChildren(el("div", { class: "card" },
-    el("p", { class: "question" }, question),
-    el("p", { class: "answer error" }, message)));
+  result.replaceChildren(el("article", { class: "card" }, el("div", { class: "scoreboard" },
+    el("div", { class: "body" },
+      el("p", { class: "question" }, question),
+      el("p", { class: "answer error" }, message)))));
 }
 
 let history = [];
@@ -557,7 +670,10 @@ async function askQuestion(q) {
   if (!q) return;
   input.value = q;
   go.disabled = true;
-  const status = el("p", { class: "status" }, el("span", { class: "spinner" }), "Looking it up…");
+  document.body.classList.add("answered");
+  const ball = svg("svg", { class: "spinner", viewBox: "0 0 24 24" });
+  ball.append(svg("circle", { cx: 12, cy: 12, r: 10 }));
+  const status = el("p", { class: "status" }, ball, el("span", {}, "Looking it up…"));
   result.replaceChildren(status);
   // a player we've never seen gets their whole career fetched, and a question the
   // rules can't answer goes to the model; either can take a while
@@ -586,8 +702,14 @@ function history_replace(url) {
 }
 
 form.addEventListener("submit", (e) => { e.preventDefault(); askQuestion(input.value); });
-$("examples").replaceChildren(...EXAMPLES.map((ex) =>
-  el("li", {}, el("button", { type: "button", onclick: () => askQuestion(ex) }, ex))));
+$("examples").replaceChildren(...EXAMPLES.map((group) => el("div", { class: "tile" },
+  el("h3", {}, group.title), el("p", {}, group.blurb),
+  el("ul", {}, ...group.items.map((ex) =>
+    el("li", {}, el("button", { type: "button", onclick: () => askQuestion(ex) }, ex)))))));
+// "/" jumps to the search box
+document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && document.activeElement !== input) { e.preventDefault(); input.focus(); input.select(); }
+});
 renderHistory();
 
 const initial = new URLSearchParams(location.search).get("q");
@@ -601,13 +723,21 @@ async function loadSignals() {
     if (!Array.isArray(signals) || !signals.length) return;
     const list = $("signals-list");
     $("signals").querySelector(".signals-label").textContent =
-      signals[0].source === "reddit" ? "Trending on r/nba" : "From today's headlines";
-    list.replaceChildren(...signals.slice(0, 6).map((s) =>
-      el("li", {}, el("button", {
-        type: "button",
-        title: s.source_title,
-        onclick: () => askQuestion(s.question),
-      }, s.question))));
+      signals[0].source === "reddit" ? "Trending on r/nba" : "Today's headlines, as questions";
+    const source = signals[0].source === "reddit" ? "r/nba" : "ESPN";
+    // one card per story, with the questions it became
+    const stories = new Map();
+    for (const sig of signals) {
+      const key = sig.source_title || sig.question;
+      if (!stories.has(key)) stories.set(key, { title: sig.source_title || "", source: sig.source, questions: [] });
+      stories.get(key).questions.push(sig.question);
+    }
+    list.replaceChildren(...[...stories.values()].slice(0, 8).map((st) =>
+      el("div", { class: "story" },
+        el("span", { class: "src" }, st.source === "reddit" ? "r/nba" : "ESPN"),
+        el("span", { class: "headline" }, st.title),
+        el("div", { class: "qs" }, ...st.questions.slice(0, 2).map((q) =>
+          el("button", { type: "button", class: "q", onclick: () => askQuestion(q) }, q))))));
     $("signals").hidden = false;
   } catch {}
 }
