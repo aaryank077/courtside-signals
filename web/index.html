@@ -147,6 +147,8 @@
   .mini svg .spark { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   .mini svg .base { stroke: var(--border); stroke-dasharray: 3 3; }
   .mini svg circle { fill: var(--accent); stroke: var(--raised); stroke-width: 2; }
+  .trends { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .trends .mini svg { height: 46px; }
   .mini .ends { display: flex; justify-content: space-between; font-size: 10px; color: var(--faint); }
   .series svg { width: 100%; height: auto; display: block; overflow: visible; }
   .series .area { fill: var(--accent-soft); }
@@ -695,7 +697,7 @@ function render(data) {
   scoreboard.append(body);
 
   const card = el("article", { class: "card" }, scoreboard);
-  const renderers = { court: renderCourt, rarity: renderRarity, multiples: renderMultiples, horizon: renderHorizon };
+  const renderers = { court: renderCourt, rarity: renderRarity, multiples: renderMultiples, horizon: renderHorizon, trends: renderTrends };
   if (data.chart) card.append(el("div", { class: "panel" }, (renderers[data.chart.type] || renderChart)(data.chart)));
   if (data.rows.length) card.append(el("div", { class: "panel" }, renderTable(data)));
   result.replaceChildren(card);
@@ -893,6 +895,23 @@ function renderHorizon(chart) {
   root.append(hit);
   return el("div", { class: "chart series horizon" },
     el("p", { class: "series-unit" }, `Chance someone has passed ${chart.record}, by year (simulated futures)`), root, readout);
+}
+
+// several trends side by side: then vs now, with the season-by-season line
+function renderTrends(chart) {
+  return el("div", { class: "multiples trends" }, ...chart.groups.map((g) => {
+    const fmtv = (v) => `${v}${g.unit === "%" ? "%" : ""}`;
+    const card = el("div", { class: "mini" },
+      el("b", {}, g.label),
+      el("div", { class: "now" }, fmtv(g.now), el("small", {}, `from ${fmtv(g.then)} in the ${chart.then_label}`)));
+    if (g.points.length > 1) {
+      card.append(sparkline(g.points, "value"));
+      card.append(el("div", { class: "ends" }, el("span", {}, g.points[0].season.slice(0, 4)),
+                                                el("span", {}, g.points[g.points.length - 1].season.slice(0, 4))));
+    }
+    card.title = `${g.label}: ${fmtv(g.then)} in the ${chart.then_label}, ${fmtv(g.now)} over the ${chart.now_label} seasons`;
+    return card;
+  }));
 }
 
 let findingIndex = 0, findingTimer = null;

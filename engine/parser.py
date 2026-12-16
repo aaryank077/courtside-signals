@@ -310,6 +310,11 @@ def parse(question):
     if has(r"\ball nba\b|\bsuperstars?\b|\bstars\b"):
         return "all_nba", _all_nba_params(x, has)
 
+    # "why did 20-rebound games disappear?": the rebounding breakdown
+    if (has(r"\b(why|what happened|explain|reason|reasons|cause|causes)\b")
+            and ("reb" in stats or has(r"\brebound(s|ing)?\b|\bboards\b")) and not player):
+        return "rebounding", {}
+
     # all-time career leaders and records: "will anyone beat Curry's 3PT record?",
     # "who has the most career points?", "where does LeBron rank all-time in assists?"
     chase = has(r"\b(beat|beats|break|breaks|broken|pass|passes|catch|surpass|top)\b.*\brecord\b"
@@ -323,6 +328,11 @@ def parse(question):
         params = {"stat": stats[0]}
         if chase:
             params["chase"] = True
+            # named players ride along: the handler drops the record holder and answers
+            # for a challenger ("what are the odds Wemby beats LeBron's record?")
+            named = x.get("players") or ([player] if player else [])
+            if named:
+                params["players"] = list(named)
             # "when will someone break it?": anyone, ever, not today's challengers
             if has(r"\b(how many years|how long|when will|when does|when is|what year|by when|"
                    r"until|ever|inevitabl\w*|someday|eventually)\b"):
@@ -493,7 +503,13 @@ CATEGORY_WORDS = {
                 "superstars", "star", "stars", "length", "lengths", "span", "lasted", "last",
                 "longer", "shorter", "careers", "nowadays", "today", "earlier", "then",
                 "back", "used", "getting"},
-    "all_time": {"anyone", "someone", "somebody", "years", "year", "long", "until", "ever",
+    "rebounding": {"why", "happened", "explain", "reason", "reasons", "cause", "causes",
+                   "disappear", "disappeared", "disappearing", "fade", "faded", "fading",
+                   "decline", "declined", "declining", "fewer", "less", "rare", "rarer", "gone",
+                   "go", "went", "away", "game", "games", "big", "men", "nights", "rebound",
+                   "rebounds", "rebounding", "boards", "anymore", "players", "get", "20", "dont",
+                   "nowadays", "today"},
+    "all_time": {"anyone", "odds", "chance", "chances", "likely", "probability", "someone", "somebody", "years", "year", "long", "until", "ever",
                  "inevitable", "inevitably", "someday", "eventually", "get", "gets", "fall", "falls", "fallen",
                  "beat", "beats", "break", "breaks", "broken", "pass", "passes",
                  "catch", "surpass", "record", "records", "rank", "ranks", "ranked",

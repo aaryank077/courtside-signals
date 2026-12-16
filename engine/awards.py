@@ -116,6 +116,16 @@ def load(conn):
     _fetch_bios(conn, sorted(winners))
 
 
+def complete(conn):
+    """Whether every candidate's awards have been fetched (a partial fetch is
+    skewed: players are fetched in id order, so recent seasons come last)."""
+    try:
+        done = {r[0] for r in conn.execute("SELECT player_id FROM awards_fetched")}
+        return bool(done) and not (set(candidates(conn)) - done)
+    except Exception:
+        return False
+
+
 def ages(conn):
     """One row per (group, season, player): age on February 1 of the season,
     the usual midseason reference date."""
@@ -127,6 +137,8 @@ def ages(conn):
         bios = pd.read_sql("SELECT player_id, birthdate FROM player_bio", conn)
     except Exception:
         return pd.DataFrame(columns=["player_id", "player_name", "grp", "season", "age"])
+    if not complete(conn):
+        awards = awards.iloc[0:0]
     df = pd.concat([awards, scorers], ignore_index=True)
     df = df[df["season"].str.match(r"^\d{4}-\d{2}$", na=False)]
     df = df.merge(bios, on="player_id", how="left")

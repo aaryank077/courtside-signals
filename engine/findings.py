@@ -113,6 +113,27 @@ def _rate_finding(conn, line, fid, kicker, title, ask, noun):
                                   if current and current["games"] else None)}}
 
 
+def _rebound_finding(conn):
+    """The 20-rebound rate, plus why (engine/rebounding.py)."""
+    f = _rate_finding(conn, {"reb": 20}, "twenty_rebound_games", "Rebounding",
+                      "Did the 20-rebound game disappear?",
+                      "Why did 20-rebound games disappear?", "20-rebound games")
+    if not f:
+        return None
+    try:
+        from engine import careers, history, rebounding as RB
+        df = RB.seasons_table(careers.load(conn), history.load(conn)[1],
+                              pd.read_sql("SELECT * FROM player_size", conn))
+        _, _, eff = RB.breakdown(df)
+        f["detail"] = (f"Since the {RB.THEN}: fewer rebounds to grab ({eff['available']:+.0%}) and "
+                       f"fewer minutes for the top rebounders ({eff['top_mpg']:+.0%}), partly offset by "
+                       f"a bigger share while they play ({eff['share_on_floor']:+.0%}). Not size: "
+                       f"they're taller than ever. " + f["detail"])
+    except Exception:
+        f["ask"] = "How rare is a 20-rebound game?"
+    return f
+
+
 def findings(conn):
     out = []
     builders = [
@@ -120,9 +141,7 @@ def findings(conn):
         lambda c: _rate_finding(c, {"pts": 40}, "forty_point_games", "Scoring",
                                 "Are 40-point games back?", "How rare is a 40-point game?",
                                 "40-point games"),
-        lambda c: _rate_finding(c, {"reb": 20}, "twenty_rebound_games", "Rebounding",
-                                "Did the 20-rebound game disappear?",
-                                "How rare is a 20-rebound game?", "20-rebound games"),
+        _rebound_finding,
         lambda c: _rate_finding(c, {"fg3m": 8}, "eight_three_games", "Shooting",
                                 "How normal is an 8-three night now?",
                                 "How rare is a game with 8 threes?", "8-three games"),

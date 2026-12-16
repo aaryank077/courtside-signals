@@ -1181,6 +1181,12 @@ def all_time(params):
                   f"with {fmt(holder['value'])}.")
         return {"answer": answer, "table": table.head(int(params.get("limit", 10))), "data": {}}
 
+    # a named challenger ("what are the odds Wemby beats LeBron's record?")
+    for name in params.get("players") or []:
+        player = _resolve_player(name)
+        if player["id"] != int(holder["player_id"]):
+            return _player_record_odds(stat, words, board, fmt, player)
+
     if params.get("horizon"):
         return _record_horizon(stat, words, board, fmt)
 
@@ -1230,22 +1236,81 @@ def all_time(params):
     return {"answer": answer, "table": chase, "data": {"record": record}}
 
 
-def _record_horizon(stat, words, board, fmt):
-    """When will anyone break the record: a simulation of future careers
-    (engine/record_horizon.py), not a projection of today's challengers."""
+def _career_inputs():
     from engine import careers
     from engine import history as H
-    from engine import record_horizon as RH
-    holder = board.iloc[0]
     with _connect() as conn:
         totals = careers.load(conn)
         _, seasons = H.load(conn)
+        births = careers.births(conn)
     if totals.empty or seasons.empty:
         raise QueryError("This needs every player's season totals and league history. Run: "
                          "venv/bin/python seed.py --history and venv/bin/python seed.py --careers")
+    return totals, seasons, births
+
+
+def _odds_text(p):
+    if p >= 0.01:
+        return f"about {p:.0%}"
+    if p >= 0.001:
+        return f"under 1% (about 1 in {round(1 / p, -1 if p > 0.004 else -2):,.0f})"
+    return "well under 1 in 1,000"
+
+
+def _player_record_odds(stat, words, board, fmt, player):
+    """One named player's chance of passing the record, from careers like his so far."""
+    from engine import record_horizon as RH
+    holder = board.iloc[0]
+    totals, seasons, births = _career_inputs()
+    try:
+        o = RH.player_odds(totals, seasons, stat, float(holder["value"]), player["id"],
+                           holder_id=int(holder["player_id"]), births=births)
+    except ValueError:
+        raise QueryError(f"No season totals loaded for {player['full_name']}.")
+    name, record = player["full_name"], f"{holder['player_name']}'s {fmt(holder['value'])} {words}"
+    if not o["active"]:
+        return {"answer": f"{name} has retired with {fmt(o['total'])} {words}, short of {record}.",
+                "table": pd.DataFrame(), "data": {}}
+    # the simulated rate when comparables reach it, else the smooth tail estimate
+    p = o["p_pass"] if o["p_pass"] >= 0.01 else max(o["p_pass"], o["p_smooth"])
+    seasons_in = o["seasons"]
+    answer = (f"{name}'s chance of passing {record}: {_odds_text(p)}. "
+              f"Through last season ({seasons_in} season{'s' if seasons_in != 1 else ''}) he had "
+              f"{fmt(o['total'])}; "
+              f"careers like his so far end at about {fmt(o['final_median'])} "
+              f"(1 in 10 reach {fmt(o['final_p90'])}).")
+    if o["holder_active"] and o["target_median"] > float(holder["value"]) + 1:
+        answer += (f" {holder['player_name']} is still playing, so the target is his projected "
+                   f"final total, about {fmt(o['target_median'])}.")
+    elif o["holder_active"]:
+        answer += f" {holder['player_name']} is still playing, so the target may still rise."
+    if o["median_year"] and o["p_pass"] >= 0.01:
+        answer += f" When he does get there, it's typically around {o['median_year']:.0f}."
+    if o["comp_examples"]:
+        answer += (f" Closest comparable starts: {', '.join(o['comp_examples'][:4])}"
+                   f" ({o['comps']} careers in all).")
+    answer += f" Careers are scaled to today's league rate of {words}."
+    table = pd.DataFrame([
+        {"measure": "now", stat: round(o["total"])},
+        {"measure": "projected final (median)", stat: round(o["final_median"])},
+        {"measure": "projected final (90th pct)", stat: round(o["final_p90"])},
+        {"measure": "target", stat: round(o["target_median"])},
+    ])
+    return {"answer": answer, "table": table,
+            "data": {"chance": p, "p_pass": o["p_pass"], "p_smooth": o["p_smooth"],
+                     "comparables": o["comp_examples"]}}
+
+
+def _record_horizon(stat, words, board, fmt):
+    """When will anyone break the record: a simulation of future careers
+    (engine/record_horizon.py), not a projection of today's challengers."""
+    from engine import record_horizon as RH
+    holder = board.iloc[0]
+    totals, seasons, births = _career_inputs()
     try:
         r = RH.horizon(totals, seasons, stat, float(holder["value"]),
-                       holder_id=int(holder["player_id"]) if holder["active"] else None)
+                       holder_id=int(holder["player_id"]) if holder["active"] else None,
+                       births=births)
     except ValueError as e:
         raise QueryError(f"Not enough career data loaded: {e}.")
     now = int(CURRENT_SEASON[:4])
@@ -1291,7 +1356,73 @@ def _record_horizon(stat, words, board, fmt):
                      "sources": r["sources"], "tail": r["tail"]}}
 
 
+def rebounding(params):
+    """Why 20-rebound games faded: available rebounds, minutes, share while on
+    the floor, height (engine/rebounding.py)."""
+    from engine import careers
+    from engine import history as H
+    from engine import rebounding as RB
+    with _connect() as conn:
+        totals = careers.load(conn)
+        _, league = H.load(conn)
+        try:
+            sizes = pd.read_sql("SELECT * FROM player_size", conn)
+        except pd.errors.DatabaseError:
+            sizes = pd.DataFrame()
+    if totals.empty or league.empty or sizes.empty:
+        raise QueryError("This needs season totals, heights and league history. Run: "
+                         "venv/bin/python seed.py --history and venv/bin/python seed.py --careers")
+    df = RB.seasons_table(totals, league, sizes)
+    a, b, eff = RB.breakdown(df)
+    then, now = RB.THEN, f"the last {RB.RECENT} seasons"
+    pct = lambda v: f"{'+' if v > 0 else '−'}{abs(v):.0%}"
+    causes = sorted([("fewer rebounds to grab", eff["available"]),
+                     ("fewer minutes", eff["top_mpg"])], key=lambda c: c[1])
+    answer = (f"Mostly {causes[0][0]} and {causes[1][0]}, not smaller players. "
+              f"The league's top {RB.TOP_N} rebounders averaged {a['top_rpg']:.1f} a game in the "
+              f"{then} and {b['top_rpg']:.1f} over {now}. "
+              f"Rebounds available per game fell from {a['available']:.0f} to {b['available']:.0f} "
+              f"(fewer missed shots: {a['misses']:.0f} a game then, {b['misses']:.0f} now, from more "
+              f"shots at {a['fg_pct']:.0%} shooting then vs {b['fg_pct']:.0%} now), "
+              f"{pct(eff['available'])} on its own. "
+              f"Their minutes fell from {a['top_mpg']:.0f} to {b['top_mpg']:.0f}, {pct(eff['top_mpg'])}. "
+              f"Pulling the other way, they grab more of the rebounds while on the floor: "
+              f"{a['share_on_floor']:.1%} of the game's rebounds then, {b['share_on_floor']:.1%} now "
+              f"({pct(eff['share_on_floor'])}). "
+              f"Size isn't it: they average {RB.height_text(b['height_top'])} now vs "
+              f"{RB.height_text(a['height_top'])} then. Teammates do collect more of the team's "
+              f"rebounds (the top rebounder takes {b['team_share']:.0%} of his team's, down from "
+              f"{a['team_share']:.0%}), but that's the minutes: per minute he takes more.")
+    a2, _, eff2 = RB.breakdown(df, "2000s")
+    answer += (f" Since the 2000s the top rebounders' average has moved from {a2['top_rpg']:.1f} to "
+               f"{b['top_rpg']:.1f}: minutes kept falling ({pct(eff2['top_mpg'])}), while more "
+               f"available rebounds ({pct(eff2['available'])}) and a bigger share on the floor "
+               f"({pct(eff2['share_on_floor'])}) made up for it.")
+    keep = df[df["season"] >= "1955-56"]
+    def series(col, scale=1.0, digits=1):
+        return [{"season": r["season"], "value": round(float(r[col]) * scale, digits)}
+                for _, r in keep.iterrows() if pd.notna(r[col])]
+    groups = [
+        {"label": "Top-10 rebounders, per game", "then": round(a["top_rpg"], 1), "now": round(b["top_rpg"], 1),
+         "unit": "", "points": series("top_rpg")},
+        {"label": "Rebounds available per game", "then": round(a["available"]), "now": round(b["available"]),
+         "unit": "", "points": series("available", digits=0)},
+        {"label": "Their minutes per game", "then": round(a["top_mpg"]), "now": round(b["top_mpg"]),
+         "unit": "min", "points": series("top_mpg")},
+        {"label": "Share grabbed while on the floor", "then": round(a["share_on_floor"] * 100, 1),
+         "now": round(b["share_on_floor"] * 100, 1), "unit": "%", "points": series("share_on_floor", 100)},
+        {"label": "Share of his team's rebounds", "then": round(a["team_share"] * 100), "now": round(b["team_share"] * 100),
+         "unit": "%", "points": series("team_share", 100, 0)},
+        {"label": "Their height (inches)", "then": round(a["height_top"], 1), "now": round(b["height_top"], 1),
+         "unit": "in", "points": series("height_top")},
+    ]
+    chart = {"type": "trends", "then_label": then, "now_label": f"last {RB.RECENT}", "groups": groups}
+    table = pd.DataFrame([{"factor": g["label"], "then": g["then"], "now": g["now"]} for g in groups])
+    return {"answer": answer, "table": table, "data": {"chart": chart, "effects": eff}}
+
+
 HANDLERS = {
+    "rebounding": rebounding,
     "age": age,
     "big_game": big_game,
     "shot_value": shot_value,

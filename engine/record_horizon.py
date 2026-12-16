@@ -63,7 +63,7 @@ def era_factors(league_seasons, stat):
     return {s: float(min(hi, max(lo, now / r))) for s, r in rate.items()}
 
 
-def career_paths(totals, stat, factors):
+def career_paths(totals, stat, factors, births=None):
     """Per player: debut year, last season year, and cumulative adjusted totals by season."""
     df = totals[["player_id", "player_name", "season", stat]].dropna(subset=[stat]).copy()
     df["adj"] = df[stat] * df["season"].map(factors).fillna(1.0)
@@ -72,9 +72,17 @@ def career_paths(totals, stat, factors):
     df = df.sort_values(["player_id", "year"])
     out = {}
     for (pid, name), g in df.groupby(["player_id", "player_name"], sort=False):
-        out[pid] = {"name": name, "debut": int(g["year"].iloc[0]), "last": int(g["year"].iloc[-1]),
+        last = int(g["year"].iloc[-1])
+        # the season in progress is partial: careers are matched and projected
+        # from completed seasons, and the projection covers this one
+        if g["season"].iloc[-1] == CURRENT_SEASON:
+            g = g.iloc[:-1]
+            if g.empty:
+                continue
+        out[pid] = {"name": name, "debut": int(g["year"].iloc[0]), "last": last,
                     "cum": np.cumsum(g["adj"].to_numpy()),      # today's terms
-                    "raw": float(g[stat].sum())}                  # actual career total
+                    "raw": float(g[stat].sum()),                 # actual career total
+                    "born": (births or {}).get(pid)}
     return out
 
 
@@ -116,15 +124,112 @@ def _crossing(cum, target):
     return int(hit[0]) + 1 if len(hit) else None   # season of career (1 = rookie year)
 
 
-def horizon(totals, league_seasons, stat, record, holder_id=None, sims=SIMS, seed=SEED):
-    rng = np.random.default_rng(seed)
+NEIGHBORS = 30
+
+
+def _recent(cum, k, n=2):
+    """Average per-season output over the n seasons ending at season k."""
+    lo = max(0, k - n)
+    return (cum[k - 1] - (cum[lo - 1] if lo > 0 else 0.0)) / (k - lo)
+
+
+def _comparables(p, finished):
+    """The finished careers most like this one at the same point: same number of
+    seasons, closest in total so far, recent output and (when both birthdates
+    are known) age. Returns (comparables, typical distance)."""
+    k = len(p["cum"])
+    c, pace = p["cum"][-1], _recent(p["cum"], k)
+    if c <= 0:
+        return [], None
+    age = (p["debut"] + k - 1) - p["born"] if p.get("born") else None
+    scored = []
+    for f in finished:
+        if len(f["cum"]) < k or f["cum"][k - 1] <= 0:
+            continue
+        d = math.log(f["cum"][k - 1] / c) ** 2
+        fp = _recent(f["cum"], k)
+        d += 2 * math.log(max(fp, 1) / max(pace, 1)) ** 2   # recent output counts double
+        if age is not None and f.get("born"):
+            d += (((f["debut"] + k - 1) - f["born"] - age) / 3.0) ** 2
+        elif age is not None:
+            d += 0.15   # unknown age: a mild penalty
+        scored.append((d, f))
+    scored.sort(key=lambda t: t[0])
+    best = scored[:NEIGHBORS]
+    return [f for _, f in best], (math.sqrt(best[-1][0]) if best else None)
+
+
+def _project(p, n, finished, rng):
+    """n projected career paths for an active player, from comparable finished careers.
+    Past seasons count at their actual totals; future seasons are in today's terms."""
+    k, c = len(p["cum"]), p["cum"][-1]
+    comps, _ = _comparables(p, finished)
+    shift = p["raw"] - c
+    if not comps or c <= 0:
+        return [p["cum"] + shift] * n
+    out = []
+    for i in rng.integers(0, len(comps), n):
+        f = comps[i]
+        out.append(np.concatenate([p["cum"], f["cum"][k:] * (c / f["cum"][k - 1])]) + shift)
+    return out
+
+
+def _setup(totals, league_seasons, stat, births=None):
     now_year = season_year(CURRENT_SEASON)
-    factors = era_factors(league_seasons, stat)
-    paths = career_paths(totals, stat, factors)
+    paths = career_paths(totals, stat, era_factors(league_seasons, stat), births)
     finished = [p for p in paths.values()
                 if FINISHED_FROM <= p["debut"] <= now_year - FINISHED_LAG and p["last"] < now_year - 1]
     if len(finished) < 200:
         raise ValueError("not enough finished careers loaded")
+    return now_year, paths, finished
+
+
+def player_odds(totals, league_seasons, stat, record, player_id, holder_id=None,
+                sims=SIMS, seed=SEED, births=None):
+    """One active player's chance of passing the record (the holder's projected
+    final total if he's active), and when, from comparable careers."""
+    rng = np.random.default_rng(seed)
+    now_year, paths, finished = _setup(totals, league_seasons, stat, births)
+    p = paths.get(player_id)
+    if p is None:
+        raise ValueError("no season totals for that player")
+    active = p["last"] >= now_year - 1
+    holder = paths.get(holder_id) if holder_id is not None else None
+    holder_active = holder is not None and holder["last"] >= now_year - 1
+    targets = ([path[-1] for path in _project(holder, sims, finished, rng)]
+               if holder_active else [record] * sims)
+    targets = [max(record, t) for t in targets]
+    projections = _project(p, sims, finished, rng) if active else [p["cum"] + (p["raw"] - p["cum"][-1])] * sims
+    years, finals = [], []
+    for path, target in zip(projections, targets):
+        finals.append(path[-1])
+        season = _crossing(path, target)
+        if season is not None:
+            years.append(max(now_year, p["debut"] + season - 1))
+    # no comparable career may reach a record that only one player ever has, so
+    # also read the chance off a lognormal fitted to the projected final totals
+    logs = np.log(np.maximum(finals, 1.0))
+    mu, sd = float(np.mean(logs)), float(np.std(logs)) or 1e-9
+    z = (math.log(float(np.median(targets))) - mu) / sd
+    p_smooth = 0.5 * math.erfc(z / math.sqrt(2))
+    comps, spread = _comparables(p, finished)
+    best = comps[:5]
+    return {
+        "name": p["name"], "active": active, "seasons": len(p["cum"]), "total": p["raw"],
+        "p_pass": len(years) / sims,
+        "p_smooth": p_smooth,
+        "median_year": float(np.median(years)) if years else None,
+        "final_median": float(np.median(finals)), "final_p90": float(np.percentile(finals, 90)),
+        "target_median": float(np.median(targets)), "holder_active": holder_active,
+        "comps": len(comps), "comp_spread": spread,
+        "comp_examples": [f["name"] for f in best],
+    }
+
+
+def horizon(totals, league_seasons, stat, record, holder_id=None, sims=SIMS, seed=SEED,
+            births=None):
+    rng = np.random.default_rng(seed)
+    now_year, paths, finished = _setup(totals, league_seasons, stat, births)
     tail = Tail([p["cum"][-1] for p in finished])
 
     debuts = pd.Series([p["debut"] for p in paths.values()])
@@ -136,27 +241,7 @@ def horizon(totals, league_seasons, stat, record, holder_id=None, sims=SIMS, see
 
     active = {pid: p for pid, p in paths.items() if p["last"] >= now_year - 1}
 
-    def project(p, n):
-        """n projected final paths for an active player, from comparable finished careers."""
-        k = len(p["cum"])
-        c = p["cum"][-1]
-        comps = []
-        for width in (0.2, 0.35, 0.6):
-            comps = [f for f in finished if len(f["cum"]) >= k
-                     and (1 - width) * c <= f["cum"][k - 1] <= (1 + width) * c and f["cum"][k - 1] > 0]
-            if len(comps) >= 15:
-                break
-        # past seasons count at their actual totals; future seasons are in today's terms
-        shift = p["raw"] - c
-        if not comps or c <= 0:
-            return [p["cum"] + shift] * n
-        picks = rng.integers(0, len(comps), n)
-        out = []
-        for i in picks:
-            f = comps[i]
-            scale = c / f["cum"][k - 1]
-            out.append(np.concatenate([p["cum"], f["cum"][k:] * scale]) + shift)
-        return out
+    project = lambda p, n: _project(p, n, finished, rng)
 
     # only active players with a real chance need projecting
     holder = active.get(holder_id) if holder_id is not None else None

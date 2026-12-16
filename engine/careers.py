@@ -93,3 +93,19 @@ def load(conn):
     for col in ["gp", "min", *STATS]:
         df[col] = pd.to_numeric(df[col], errors="coerce")
     return df
+
+
+def births(conn):
+    """player_id -> birth year as a fraction (1998.4), from player_bio where known."""
+    try:
+        rows = conn.execute("SELECT player_id, birthdate FROM player_bio WHERE birthdate IS NOT NULL")
+    except Exception:
+        return {}
+    out = {}
+    for pid, date in rows:
+        try:
+            year, month = int(date[:4]), int(date[5:7])
+            out[int(pid)] = year + (month - 1) / 12
+        except (TypeError, ValueError):
+            continue
+    return out

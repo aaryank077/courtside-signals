@@ -42,6 +42,10 @@ def _db():
         rows.append((star, f"S{star}", "all_star", _season(year)))
         bios.append((star, f"S{star}", f"{year + 1 - 27}-02-01", None, None, None))
     conn.executemany("INSERT INTO player_awards VALUES (?, ?, ?, ?)", rows)
+    # the award fetch has covered every candidate
+    conn.execute("CREATE TABLE league_games (player_id INTEGER)")
+    conn.executemany("INSERT INTO league_games VALUES (?)", [(r[0],) for r in rows] * 3)
+    conn.executemany("INSERT OR IGNORE INTO awards_fetched VALUES (?)", [(r[0],) for r in rows])
     conn.executemany("INSERT OR IGNORE INTO player_bio VALUES (?, ?, ?, ?, ?, ?)", bios)
     return conn
 
@@ -65,6 +69,28 @@ def test_age_finding():
     assert "MVPs" in f["detail"], f["detail"]
 
 
+def test_partial_fetch_hides_awards():
+    conn = _db()
+    conn.execute("DELETE FROM awards_fetched WHERE player_id >= 5000")
+    assert awards.ages(conn).empty  # nothing shown until every candidate is fetched
+
+
+def test_rebound_breakdown():
+    import pandas as pd
+    from engine import rebounding as RB
+    rows = [{"season": f"{y}-{str(y + 1)[-2:]}", "top_rpg": 16.0, "available": 120.0, "top_mpg": 40.0,
+             "share_on_floor": 0.16} for y in range(1960, 1970)]
+    rows += [{"season": f"{y}-{str(y + 1)[-2:]}", "top_rpg": 12.0, "available": 90.0, "top_mpg": 32.0,
+              "share_on_floor": 0.20} for y in range(2020, 2026)]
+    a, b, eff = RB.breakdown(pd.DataFrame(rows))
+    assert round(eff["available"], 2) == -0.25 and round(eff["top_mpg"], 2) == -0.20, eff
+    assert round(eff["share_on_floor"], 2) == 0.25, eff
+    # the three factors multiply back to the change in per-game rebounds
+    product = (1 + eff["available"]) * (1 + eff["top_mpg"]) * (1 + eff["share_on_floor"])
+    assert abs(product - 0.75) < 1e-9, product
+    assert RB.height_text(83.5) == "6-11.5"
+
+
 def test_missing_data_skips():
     conn = sqlite3.connect(":memory:")
     assert findings.findings(conn) == []
@@ -72,7 +98,8 @@ def test_missing_data_skips():
 
 if __name__ == "__main__":
     failed = 0
-    for test in (test_ages, test_age_finding, test_missing_data_skips):
+    for test in (test_ages, test_age_finding, test_partial_fetch_hides_awards,
+                 test_rebound_breakdown, test_missing_data_skips):
         try:
             test()
             print(f"PASS {test.__name__}")

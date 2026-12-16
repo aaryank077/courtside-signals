@@ -133,8 +133,8 @@ PARSE_CASES = [
     ("Do superstars' careers last longer now?",
      "all_nba", {"superstars": True, "view": "career_length"}),
     # all_time
-    ("will anyone beat curry's 3PT FG record?", "all_time", {"stat": "fg3m", "chase": True}),
-    ("Can anyone break LeBron's scoring record?", "all_time", {"stat": "pts", "chase": True}),
+    ("will anyone beat curry's 3PT FG record?", "all_time", {"stat": "fg3m", "chase": True, "players": ["Stephen Curry"]}),
+    ("Can anyone break LeBron's scoring record?", "all_time", {"stat": "pts", "chase": True, "players": ["LeBron James"]}),
     ("Who has the most career points?", "all_time", {"stat": "pts"}),
     ("all-time leaders in blocks", "all_time", {"stat": "blk"}),
     ("Where does LeBron rank all-time in assists?",

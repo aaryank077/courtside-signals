@@ -80,7 +80,9 @@ def test_parse():
         ("When will someone break the assists record?", {"stat": "ast", "chase": True, "horizon": True}),
         ("Will the rebounding record ever be broken?", {"stat": "reb", "chase": True, "horizon": True}),
         ("What year will the assist record fall?", {"stat": "ast", "chase": True, "horizon": True}),
-        ("Will anyone beat Curry's 3-point record?", {"stat": "fg3m", "chase": True}),
+        ("Will anyone beat Curry's 3-point record?", {"stat": "fg3m", "chase": True, "players": ["Stephen Curry"]}),
+        ("What are the odds Wemby beats LeBron's points record?",
+         {"stat": "pts", "chase": True, "players": ["Victor Wembanyama", "LeBron James"]}),
     ]
     for question, params in cases:
         got = parse(question)
