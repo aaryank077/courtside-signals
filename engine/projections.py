@@ -385,4 +385,12 @@ def build(conn, progress=None):
             it = None
         if it:
             out.append(it)
-    return {"groups": GROUPS, "items": out, "as_of": date.today().isoformat()}
+    try:
+        from engine import upcoming
+        upcoming.refresh(conn)
+        soon = upcoming.build(conn)
+    except Exception as e:
+        if progress:
+            progress(f"upcoming: {e}")
+        soon = {"as_of": None, "items": []}
+    return {"groups": GROUPS, "items": out, "upcoming": _clean(soon), "as_of": date.today().isoformat()}

@@ -61,9 +61,40 @@ def test_parse():
         assert not unread_words(q, "projection"), (q, unread_words(q, "projection"))
 
 
+def test_upcoming():
+    import sqlite3
+    from datetime import date, timedelta
+    import pandas as pd
+    from engine import upcoming as U
+    from engine.vocab import CURRENT_SEASON
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE refresh_log (key TEXT PRIMARY KEY, refreshed_on TEXT)")
+    conn.execute("INSERT INTO refresh_log VALUES ('alltime', ?)", (date.today().isoformat(),))
+    pd.DataFrame([
+        {"stat": "pts", "rank": 3, "player_id": 1, "player_name": "Retired Star", "value": 33643.0, "active": False},
+        {"stat": "pts", "rank": 4, "player_id": 2, "player_name": "Active Scorer", "value": 33161.0, "active": True},
+        {"stat": "pts", "rank": 2, "player_id": 3, "player_name": "Far Ahead", "value": 40000.0, "active": False},
+    ]).to_sql("all_time_leaders", conn, index=False)
+    start = date(int(CURRENT_SEASON[:4]), 10, 21)
+    games = [{"season": CURRENT_SEASON, "team": "AAA", "game_date": (start + timedelta(days=2 * i)).isoformat()}
+             for i in range(25)]
+    pd.DataFrame(games).to_sql("team_games", conn, index=False)
+    pd.DataFrame([{"season": CURRENT_SEASON, "player_id": 2, "player_name": "Active Scorer", "team": "AAA",
+                   "gp": 22, "pts": 22 * 25.0, "ast": 0, "reb": 0, "stl": 0, "blk": 0, "fg3m": 0}]
+                 ).to_sql("season_totals_all", conn, index=False)
+    r = U.build(conn)
+    passes = [it for it in r["items"] if it["kind"] == "pass"]
+    assert [it["passes"] for it in passes] == ["Retired Star"], passes
+    it = passes[0]
+    assert it["new_rank"] == 3 and it["gap"] == 482 and it["games"] == 20, it
+    # 550 points over 49 days -> about 11.2 a day -> 482 takes about 43 days
+    assert 40 <= it["days"] <= 46, it["days"]
+    assert it["text"]["head"] == "Active Scorer passes Retired Star for 3rd in career points"
+
+
 if __name__ == "__main__":
     failed = 0
-    for test in (test_normal_tail, test_team_simulation, test_rare_event_fit, test_parse):
+    for test in (test_normal_tail, test_team_simulation, test_rare_event_fit, test_parse, test_upcoming):
         try:
             test()
             print(f"PASS {test.__name__}")

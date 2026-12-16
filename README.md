@@ -109,6 +109,10 @@ from Getty, NBAE or ESPN isn't licensed for reuse.
 The **Projections** tab (`#projections`) collects long-run questions, each a
 model checked against history and explained step by step:
 
+- **Coming up this season**: all-time milestones active players should reach
+  before the regular season ends ("Kevin Durant passes Kobe Bryant for 4th in
+  career points, around Feb 1"), from the daily all-time board and each
+  player's pace so far, games missed included (`engine/upcoming.py`).
 - **Careers**: when someone passes the points, assists, rebounds, steals, blocks
   and threes records (`engine/record_horizon.py`).
 - **Seasons**: a team beating 73-9, going 82-0, going 0-82, or finishing worse

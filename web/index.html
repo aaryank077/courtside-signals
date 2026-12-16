@@ -373,6 +373,18 @@
   .proj .how { margin-top: auto; align-self: flex-start; font: 600 13px var(--label); color: var(--accent); background: none;
                border: 0; padding: 4px 0; cursor: pointer; }
   .proj .how:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .soon { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 16px;
+          background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+  .soon li { display: grid; grid-template-columns: 64px 36px 1fr; gap: 12px; align-items: center; padding: 12px 18px; }
+  .soon li + li { border-top: 1px solid var(--border); }
+  .soon time { font: 600 13px var(--label); color: var(--accent); font-variant-numeric: tabular-nums; }
+  .soon .face { width: 36px; height: 36px; border-radius: 50%; overflow: hidden; background: var(--raised); border: 1px solid var(--border); }
+  .soon .face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
+  .soon b { display: block; font: 600 15px/1.3 var(--display); }
+  .soon span { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .proj-group > .how { margin-top: 12px; font: 600 13px var(--label); color: var(--accent); background: none;
+                       border: 0; padding: 4px 0; cursor: pointer; }
+  .proj-group > .how:hover { text-decoration: underline; text-underline-offset: 3px; }
   @media (max-width: 640px) { .tabs { margin-right: 6px; } .tabs a { padding: 6px 8px; } .live { display: none; } }
 </style>
 </head>
@@ -1113,6 +1125,32 @@ function projCard(it) {
   return card;
 }
 
+// "Coming up": milestones active players should reach this season, soonest first
+function renderUpcoming(up) {
+  if (!up || !up.items || !up.items.length) return null;
+  const fmtDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const row = (it) => el("li", {},
+    el("time", { datetime: it.date }, fmtDate(it.date)),
+    el("div", { class: "face" }, el("img", {
+      src: `https://cdn.nba.com/headshots/nba/latest/260x190/${it.player_id}.png`, alt: "", loading: "lazy",
+      referrerpolicy: "no-referrer", onerror: function () { this.remove(); } })),
+    el("div", {}, el("b", {}, it.text.head), el("span", {}, it.text.how)));
+  const SHOW = 10;
+  const list = el("ol", { class: "soon" }, ...up.items.slice(0, SHOW).map(row));
+  const asOf = new Date(up.as_of + "T12:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric" });
+  const section = el("section", { class: "proj-group" },
+    el("h2", { class: "kicker" }, el("span", { class: "dot" }), "Coming up this season"),
+    el("p", {}, `All-time milestones within reach before the regular season ends. Dates assume each player keeps `
+      + `his pace so far, games missed included. Games through ${asOf}.`),
+    list);
+  if (up.items.length > SHOW) {
+    const more = el("button", { type: "button", class: "how" }, `Show all ${up.items.length} →`);
+    more.addEventListener("click", () => { list.replaceChildren(...up.items.map(row)); more.remove(); });
+    section.append(more);
+  }
+  return section;
+}
+
 let projLoaded = false;
 async function loadProjections() {
   if (projLoaded) return;
@@ -1122,7 +1160,7 @@ async function loadProjections() {
     if (data.status === "building") { setTimeout(loadProjections, 4000); return; }
     if (!res.ok || !data.items) throw new Error();
     projLoaded = true;
-    $("proj-body").replaceChildren(...data.groups.map((g) => {
+    $("proj-body").replaceChildren(renderUpcoming(data.upcoming), ...data.groups.map((g) => {
       const items = data.items.filter((it) => it.group === g.id);
       if (!items.length) return null;
       return el("section", { class: "proj-group" },
