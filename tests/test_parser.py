@@ -201,9 +201,21 @@ def test_parse_cases():
     assert not failures, "\n".join(failures)
 
 
+def _seeded():
+    """A courtside.db with game logs. Other tests' ask() calls can create an
+    empty file, so check for the table, not the file."""
+    import sqlite3
+    path = ROOT / "courtside.db"
+    if not path.exists():
+        return False
+    with sqlite3.connect(path) as conn:
+        return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                            "AND name = 'games'").fetchone() is not None
+
+
 def test_answer_cases():
-    if not (ROOT / "courtside.db").exists():
-        print("  skipped: courtside.db not found (run seed.py)")
+    if not _seeded():
+        print("  skipped: courtside.db has no game logs (run seed.py)")
         return
     for question, expected in ANSWER_CASES:
         answer = ask(question)["answer"]
