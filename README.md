@@ -36,6 +36,18 @@ local model), questions the rules can't answer, or answer while skipping
 words, go to the LLM fallback; the page marks those answers and shows the
 query it ran. Without a key, or with `--no-llm`, it's rules only.
 
+**Docker:** the same server in a container, at http://localhost:8090. It
+mounts `./courtside.db` (so seed it first, or let questions fill it) and
+passes `ANTHROPIC_API_KEY` through from your shell when it's set.
+
+```bash
+docker compose up --build -d
+```
+
+```bash
+docker compose down
+```
+
 **Terminal:**
 
 ```bash
@@ -106,13 +118,27 @@ Each finding has a photo from Wikimedia Commons (`web/img/`, credits in
 Only public-domain or Creative Commons files are used; NBA game photography
 from Getty, NBAE or ESPN isn't licensed for reuse.
 
+**Head coaches** (needs `venv/bin/python seed.py --coaches` once, after
+`--teams`): a coach's record ("What is Gregg Popovich's record?"), career
+leaders ("winningest coach", "best winning percentage among active coaches",
+by team), the longest tenures, head to head ("Phil Jackson vs Popovich as
+coaches"), whether mid-season firings work, and which new coaches changed
+their teams most. Each franchise's "List of … head coaches" page on Wikipedia
+(text under CC BY-SA 4.0, cached in `wiki_pages`) gives every coach's term and
+record; `engine/coaches.py` lines those stints up with the game results by
+finding the run of games that matches each listed W-L inside its listed years
+(about 97% of coach-games match exactly; the rest fill the gaps). The firing
+and new-coach answers compare against teams that didn't change coaches, since
+bad teams tend to improve anyway (`engine/coach_stats.py`).
+
 The **Projections** tab (`#projections`) collects long-run questions, each a
 model checked against history and explained step by step:
 
 - **Coming up this season**: all-time milestones active players should reach
   before the regular season ends ("Kevin Durant passes Kobe Bryant for 4th in
   career points, around Feb 1"), from the daily all-time board and each
-  player's pace so far, games missed included (`engine/upcoming.py`).
+  player's pace so far, games missed included (`engine/upcoming.py`); and
+  head coaches passing others in career wins or reaching each 100th win.
 - **Careers**: when someone passes the points, assists, rebounds, steals, blocks
   and threes records (`engine/record_horizon.py`).
 - **Seasons**: a team beating 73-9, going 82-0, going 0-82, or finishing worse
@@ -368,6 +394,7 @@ venv/bin/python tests/test_llm_sql.py
 venv/bin/python tests/test_shots.py
 venv/bin/python tests/test_history.py
 venv/bin/python tests/test_headlines.py
+venv/bin/python tests/test_coaches.py
 ```
 
 Tests never call nba_api (`COURTSIDE_OFFLINE=1`) or the Anthropic API (the

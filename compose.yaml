@@ -1,0 +1,13 @@
+# docker compose up --build, then open http://localhost:8090
+services:
+  web:
+    build: .
+    ports:
+      - "8090:8000"
+    volumes:
+      - ./courtside.db:/app/courtside.db
+    environment:
+      # passed through from your shell when set; without a key, rules only
+      - ANTHROPIC_API_KEY
+      - COURTSIDE_MODEL
+      - COURTSIDE_OFFLINE

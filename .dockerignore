@@ -1,0 +1,11 @@
+.git
+.github
+.claude
+.DS_Store
+venv
+__pycache__
+**/__pycache__
+courtside.db
+courtside.db-*
+failed_queries.jsonl
+evals/results
