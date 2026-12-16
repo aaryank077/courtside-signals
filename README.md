@@ -106,6 +106,21 @@ Each finding has a photo from Wikimedia Commons (`web/img/`, credits in
 Only public-domain or Creative Commons files are used; NBA game photography
 from Getty, NBAE or ESPN isn't licensed for reuse.
 
+The **Projections** tab (`#projections`) collects long-run questions, each a
+model checked against history and explained step by step:
+
+- **Careers**: when someone passes the points, assists, rebounds, steals, blocks
+  and threes records (`engine/record_horizon.py`).
+- **Seasons**: a team beating 73-9, going 82-0, going 0-82, or finishing worse
+  than 9-73, from a simulated league calibrated on the last 20 seasons of
+  results (`engine/team_seasons.py`, needs `venv/bin/python seed.py --teams`);
+  and another 50-point scoring average.
+- **Nights**: another 100-point game (`engine/rare_events.py`: a tail fit on
+  today's league, with the window and cutoff chosen by back-test).
+
+Results are cached for the day in `projections_cache`. The same questions work
+in the search box ("When will a team beat 73-9?").
+
 Record answers ("How many years until the assists record is broken?", "What
 are the odds Wemby beats LeBron's record?") include a **How we got this**
 panel: the model's steps, filled in with that question's own numbers.

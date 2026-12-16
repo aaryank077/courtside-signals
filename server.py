@@ -37,6 +37,35 @@ _FINDINGS_TTL = 30 * 60
 _findings_cache: dict = {"ts": 0.0, "data": []}
 
 
+_projections: dict = {"day": None, "data": None, "building": False}
+
+
+def _get_projections():
+    """The Projections tab. Building takes about a minute, so it runs in a
+    background thread; until it's done the page gets {"status": "building"}."""
+    import threading
+    from datetime import date
+    today = date.today().isoformat()
+    if _projections["data"] and _projections["day"] == today:
+        return _projections["data"]
+    if not _projections["building"]:
+        _projections["building"] = True
+
+        def run():
+            import sqlite3
+            from engine import handlers
+            from engine import projections as P
+            try:
+                with sqlite3.connect(handlers.DB_PATH, timeout=60) as conn:
+                    _projections.update(data=P.build(conn, progress=print), day=today)
+            except Exception:
+                traceback.print_exc()
+            finally:
+                _projections["building"] = False
+        threading.Thread(target=run, daemon=True).start()
+    return _projections["data"] or {"status": "building"}
+
+
 def _get_findings():
     """Home-page findings, recomputed at most every 30 minutes."""
     if time.time() - _findings_cache["ts"] < _FINDINGS_TTL and _findings_cache["data"]:
@@ -193,6 +222,14 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 traceback.print_exc()
                 self._json(500, {"error": "Could not fetch Reddit signals."})
+            return
+
+        if url.path == "/api/projections":
+            try:
+                self._json(200, _get_projections())
+            except Exception:
+                traceback.print_exc()
+                self._json(500, {"error": "Could not compute projections."})
             return
 
         if url.path == "/api/findings":

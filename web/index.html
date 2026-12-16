@@ -334,6 +334,46 @@
   .era small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  /* tabs */
+  .tabs { display: flex; gap: 4px; margin-left: auto; margin-right: 14px; }
+  .tabs a { font: 500 14px var(--label); color: var(--muted); text-decoration: none; padding: 7px 12px; border-radius: 8px; }
+  .tabs a:hover { color: var(--text); background: var(--accent-soft); }
+  .tabs a[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
+  body.on-proj .hero, body.on-proj .findings, body.on-proj .signals, body.on-proj .result,
+  body.on-proj .explore, body.on-proj .history { display: none !important; }
+
+  /* projections */
+  .proj-head { padding: 36px 0 8px; max-width: 680px; }
+  .proj-head h1 { font: 600 clamp(40px, 6vw, 60px)/1 var(--display); letter-spacing: -.02em; margin: 0; }
+  .proj-head p { color: var(--muted); font-size: 16px; margin: 14px 0 0; }
+  .proj-group { margin-top: 40px; }
+  .proj-group > p { color: var(--muted); font-size: 14px; margin: -4px 0 16px; max-width: 640px; }
+  .proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  .proj { display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 16px; background: var(--surface);
+          border: 1px solid var(--border); box-shadow: var(--shadow); }
+  .proj .top { display: flex; gap: 12px; align-items: center; }
+  .proj .face { width: 44px; height: 44px; border-radius: 50%; overflow: hidden; flex: none; background: var(--raised);
+                border: 1px solid var(--border); }
+  .proj .face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
+  .proj h3 { font: 600 19px/1.25 var(--display); margin: 0; letter-spacing: -.01em; }
+  .proj .q { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+  .proj .when { font: 600 28px/1.1 var(--display); color: var(--accent); letter-spacing: -.015em; margin: 0; }
+  .proj .by { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .proj .by div { font-size: 11px; color: var(--muted); }
+  .proj .by b { display: block; font: 600 15px var(--label); color: var(--text); font-variant-numeric: tabular-nums; margin-top: 1px; }
+  .proj .by i { display: block; height: 4px; border-radius: 2px; background: var(--border); margin-top: 5px; overflow: hidden; }
+  .proj .by i::after { content: ""; display: block; height: 100%; width: var(--w); background: var(--accent); border-radius: 2px; }
+  .proj .sum { font-size: 14px; color: var(--muted); margin: 0; line-height: 1.55; }
+  .proj .note { font-size: 12px; color: var(--accent-2); margin: 0; }
+  .proj svg.curve { width: 100%; height: 44px; display: block; overflow: visible; }
+  .proj svg.curve .area { fill: var(--accent-soft); }
+  .proj svg.curve .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+  .proj svg.curve .half { stroke: var(--border); stroke-dasharray: 3 3; }
+  .proj .curve-wrap .ends { display: flex; justify-content: space-between; font-size: 10px; color: var(--faint); margin-top: 3px; }
+  .proj .how { margin-top: auto; align-self: flex-start; font: 600 13px var(--label); color: var(--accent); background: none;
+               border: 0; padding: 4px 0; cursor: pointer; }
+  .proj .how:hover { text-decoration: underline; text-underline-offset: 3px; }
+  @media (max-width: 640px) { .tabs { margin-right: 6px; } .tabs a { padding: 6px 8px; } .live { display: none; } }
 </style>
 </head>
 <body>
@@ -356,8 +396,21 @@
       </svg>
       <b>Courtside</b>
     </a>
+    <nav class="tabs" aria-label="Sections">
+      <a href="/" data-tab="ask" aria-current="page">Ask</a>
+      <a href="#projections" data-tab="projections">Projections</a>
+    </nav>
     <span class="live"><i></i><span id="season-badge">Live stats</span></span>
   </header>
+
+  <section class="projections" id="projections" hidden>
+    <header class="proj-head">
+      <h1>Projections</h1>
+      <p>Not who, but when. Each estimate comes from a model built on the league's whole history, checked
+         against what actually happened, and explained step by step: open any card to see how it was made.</p>
+    </header>
+    <div id="proj-body"><p class="status">Running the models: this takes about a minute the first time each day…</p></div>
+  </section>
 
   <section class="hero">
     <h1>Ask the <em>game.</em></h1>
@@ -1018,6 +1071,87 @@ async function loadFindings() {
   } catch {}
 }
 loadFindings();
+// ---------------------------------------------------------------- projections tab
+function chanceText(p) {
+  if (p >= 0.995) return "over 99%";
+  if (p >= 0.01) return Math.round(p * 100) + "%";
+  if (p >= 0.001) return (p * 100).toFixed(1) + "%";
+  return "under 0.1%";
+}
+
+function curve(points) {
+  const w = 300, h = 54, x0 = points[0].year, x1 = points[points.length - 1].year;
+  const x = (yr) => ((yr - x0) / (x1 - x0)) * w, y = (p) => h - 10 - p * (h - 14);
+  const root = svg("svg", { class: "curve", viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none", "aria-hidden": "true" });
+  root.append(svg("line", { class: "half", x1: 0, x2: w, y1: y(.5), y2: y(.5), "vector-effect": "non-scaling-stroke" }));
+  const d = points.map((c, i) => `${i ? "L" : "M"}${x(c.year).toFixed(1)},${y(c.p_broken).toFixed(1)}`).join("");
+  root.append(svg("path", { class: "area", d: `${d}L${w},${y(0)}L0,${y(0)}Z` }));
+  root.append(svg("path", { class: "line", d, "vector-effect": "non-scaling-stroke" }));
+  return el("div", { class: "curve-wrap" }, root,
+    el("div", { class: "ends" }, el("span", {}, String(x0)), el("span", {}, "share of futures where it's broken"),
+       el("span", {}, String(x1))));
+}
+
+function projCard(it) {
+  const top = el("div", { class: "top" });
+  if (it.player_id) top.append(el("div", { class: "face" }, el("img", {
+    src: `https://cdn.nba.com/headshots/nba/latest/260x190/${it.player_id}.png`, alt: "", loading: "lazy",
+    referrerpolicy: "no-referrer", onerror: function () { this.parentNode.remove(); } })));
+  top.append(el("div", {}, el("h3", {}, it.title),
+    it.question !== it.title ? el("p", { class: "q" }, it.question) : null));
+  const by = el("div", { class: "by" }, ...Object.entries(it.chances).map(([yr, p]) => {
+    const bar = el("i", {});
+    bar.style.setProperty("--w", Math.max(p * 100, p > 0 ? 1 : 0) + "%");
+    return el("div", {}, `by ${yr}`, el("b", {}, chanceText(p)), bar);
+  }));
+  const card = el("article", { class: "proj" }, top, el("p", { class: "when" }, it.when), by);
+  if (it.curve && it.curve.length > 2) card.append(curve(it.curve));
+  card.append(el("p", { class: "sum" }, it.summary));
+  if (it.loose) card.append(el("p", { class: "note" }, "Three-point rates are still rising, so treat this one loosely."));
+  card.append(el("button", { type: "button", class: "how", onclick: () => { showTab("ask"); askQuestion(it.ask); } },
+    "How we got this →"));
+  return card;
+}
+
+let projLoaded = false;
+async function loadProjections() {
+  if (projLoaded) return;
+  try {
+    const res = await fetch("/api/projections");
+    const data = await res.json();
+    if (data.status === "building") { setTimeout(loadProjections, 4000); return; }
+    if (!res.ok || !data.items) throw new Error();
+    projLoaded = true;
+    $("proj-body").replaceChildren(...data.groups.map((g) => {
+      const items = data.items.filter((it) => it.group === g.id);
+      if (!items.length) return null;
+      return el("section", { class: "proj-group" },
+        el("h2", { class: "kicker" }, el("span", { class: "dot" }), g.title),
+        el("p", {}, g.blurb),
+        el("div", { class: "proj-grid" }, ...items.map(projCard)));
+    }).filter(Boolean));
+  } catch {
+    $("proj-body").replaceChildren(el("p", { class: "status" }, "Couldn't load projections. Is server.py still running?"));
+  }
+}
+
+function showTab(name) {
+  const proj = name === "projections";
+  document.body.classList.toggle("on-proj", proj);
+  $("projections").hidden = !proj;
+  document.querySelectorAll(".tabs a").forEach((a) =>
+    a.dataset.tab === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  if (proj) { loadProjections(); if (location.hash !== "#projections") window.history.pushState(null, "", "#projections"); }
+  else if (location.hash === "#projections") window.history.pushState(null, "", location.pathname + location.search);
+}
+document.querySelectorAll(".tabs a").forEach((a) => a.addEventListener("click", (e) => {
+  if (a.dataset.tab === "ask" && !document.body.classList.contains("on-proj")) return;  // normal home link
+  e.preventDefault();
+  showTab(a.dataset.tab);
+  window.scrollTo(0, 0);
+}));
+window.addEventListener("popstate", () => showTab(location.hash === "#projections" ? "projections" : "ask"));
+if (location.hash === "#projections") showTab("projections");
 </script>
 </body>
 </html>

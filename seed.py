@@ -4,6 +4,7 @@
     venv/bin/python seed.py --all-nba   # load All-NBA selections and player ages (~4 min once)
     venv/bin/python seed.py --history   # every season's notable games since 1946-47 (~2-5 min once)
     venv/bin/python seed.py --careers   # every player's season totals since 1946-47 (~3 min once)
+    venv/bin/python seed.py --teams     # every team's game results, for the Projections tab (~2 min once)
     venv/bin/python seed.py --awards    # award winners, top-10 scorers and their ages (~50 min once; after --history)
 
 Pre-loading players is optional: any player a question asks about is fetched
@@ -61,6 +62,15 @@ def seed_awards():
     print("Done.")
 
 
+def seed_teams():
+    from engine import team_seasons
+    conn = sqlite3.connect(DB_PATH, timeout=60)
+    print("Loading every team's game results...")
+    team_seasons.fetch(conn)
+    conn.close()
+    print("Done.")
+
+
 def seed_careers():
     from engine import careers
     conn = sqlite3.connect(DB_PATH, timeout=60)
@@ -74,6 +84,8 @@ def seed_careers():
 if __name__ == "__main__":
     if "--careers" in sys.argv:
         seed_careers()
+    elif "--teams" in sys.argv:
+        seed_teams()
     elif "--awards" in sys.argv:
         seed_awards()
     elif "--all-nba" in sys.argv:

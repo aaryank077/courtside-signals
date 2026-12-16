@@ -29,3 +29,5 @@ jobs:
         run: python tests/test_findings.py
       - name: Record-horizon tests (offline, synthetic careers)
         run: python tests/test_record_horizon.py
+      - name: Projection tests (offline, synthetic)
+        run: python tests/test_projections.py

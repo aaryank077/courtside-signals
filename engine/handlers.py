@@ -1531,7 +1531,29 @@ def rebounding(params):
     return {"answer": answer, "table": table, "data": {"chart": chart, "effects": eff}}
 
 
+def projection(params):
+    """Long-run projections: 82-0, beating 73-9, 0-82, a 100-point game, a
+    50-point average (engine/projections.py; cached for the day)."""
+    from engine import projections as P
+    key = params.get("key")
+    if key not in P.KEYS:
+        raise QueryError("Unknown projection.")
+    with _connect() as conn:
+        try:
+            it = P.item(conn, key)
+        except ValueError as e:
+            raise QueryError(f"Not enough data loaded for that projection: {e}.")
+    if not it:
+        raise QueryError("This needs every team's game results. Run: venv/bin/python seed.py --teams")
+    years = it.get("years")
+    soon = years is not None and math.isfinite(years) and years < 100
+    answer = (f"{it['when']}, about {years:.0f} years from now. " if soon else f"{it['when']}. ") + it["summary"]
+    table = pd.DataFrame([{"by": y, "chance": c} for y, c in it["chances"].items()])
+    return {"answer": answer, "table": table, "data": {"method": it["method"], "projection": it}}
+
+
 HANDLERS = {
+    "projection": projection,
     "rebounding": rebounding,
     "age": age,
     "big_game": big_game,

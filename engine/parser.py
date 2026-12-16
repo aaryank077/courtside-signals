@@ -306,6 +306,12 @@ def parse(question):
             params["home_away"] = x["home_away"]
         return params
 
+    # long-run projections: "will a team go 82-0?", "when will a team beat 73-9?",
+    # "will anyone score 100 in a game again?", "will anyone average 50 again?"
+    proj = _projection_key(has)
+    if proj:
+        return "projection", {"key": proj}
+
     # All-NBA / "superstars" questions (All-NBA selections stand in for superstars)
     if has(r"\ball nba\b|\bsuperstars?\b|\bstars\b"):
         return "all_nba", _all_nba_params(x, has)
@@ -496,7 +502,34 @@ FUNCTION_WORDS = {
 }
 
 # Words a category's rules read, so they aren't ignored when that category answers.
+def _projection_key(has):
+    if has(r"\b82 0\b|\bundefeated\b|\bunbeaten\b|\bperfect (regular )?season\b|\bwin (all|every) 82\b"):
+        return "team_perfect"
+    if has(r"\b0 82\b|\bwinless\b|\blose (all|every) 82\b|\bwithout (a|winning a) (win|game)\b"):
+        return "team_winless"
+    if has(r"\b9 73\b|\bworst record ever\b|\bworse than 9\b|\b[0-8] (wins|win)\b.*\bseason\b"):
+        return "team_worst"
+    if has(r"\b73 9\b|\b7[4-9] (wins|games)\b|\bwin 7[4-9]\b|\bbest record ever\b|\bbeat 73\b"):
+        return "team_wins74"
+    if has(r"\b100 (points?|pts)\b|\b100 point\b") and has(r"\b(game|night|again|ever|anyone|someone|will)\b") \
+            and not has(r"\bteams?\b"):
+        return "game100"
+    if has(r"\baverag\w* 50\b|\b50 (points|pts) (a|per) game\b|\b50 ppg\b") \
+            and has(r"\b(season|again|ever|anyone|someone|will)\b"):
+        return "ppg50"
+    return None
+
+
 CATEGORY_WORDS = {
+    "projection": {"how", "likely", "chance", "chances", "will", "would", "could", "can", "a", "an", "the",
+                   "team", "teams", "ever", "go", "goes", "going", "finish", "finishes", "season",
+                   "seasons", "when", "anyone", "someone", "somebody", "again", "score", "scores",
+                   "average", "averages", "averaging", "points", "point", "pts", "game", "games",
+                   "night", "in", "beat", "beats", "break", "breaks", "win", "wins", "lose", "loses",
+                   "all", "every", "worse", "than", "record", "best", "worst", "undefeated",
+                   "unbeaten", "perfect", "winless", "regular", "per", "ppg", "nba", "is", "are",
+                   "to", "do", "does", "we", "see", "of", "probability", "possible", "there", "be",
+                   "82", "0", "73", "9", "74", "100", "50", "years", "until", "long", "how"},
     "all_nba": {"nba", "team", "teams", "made", "selection", "selections", "selected",
                 "first", "second", "third", "1st", "2nd", "3rd", "oldest", "youngest", "old",
                 "older", "younger", "age", "ages", "aging", "ageing", "superstar",
