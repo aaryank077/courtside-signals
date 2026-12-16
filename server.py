@@ -33,6 +33,23 @@ _signals_cache: dict = {"ts": 0.0, "data": []}
 _SIGNALS_TTL = 900  # 15 minutes
 
 
+_FINDINGS_TTL = 30 * 60
+_findings_cache: dict = {"ts": 0.0, "data": []}
+
+
+def _get_findings():
+    """Home-page findings, recomputed at most every 30 minutes."""
+    if time.time() - _findings_cache["ts"] < _FINDINGS_TTL and _findings_cache["data"]:
+        return _findings_cache["data"]
+    import sqlite3
+    from engine import handlers
+    from engine.findings import findings
+    with sqlite3.connect(handlers.DB_PATH) as conn:
+        data = findings(conn)
+    _findings_cache.update(ts=time.time(), data=data)
+    return data
+
+
 def _get_signals(sort="hot", limit=25):
     if time.time() - _signals_cache["ts"] < _SIGNALS_TTL:
         return _signals_cache["data"]
@@ -175,6 +192,14 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 traceback.print_exc()
                 self._json(500, {"error": "Could not fetch Reddit signals."})
+            return
+
+        if url.path == "/api/findings":
+            try:
+                self._json(200, _get_findings())
+            except Exception:
+                traceback.print_exc()
+                self._json(500, {"error": "Could not compute findings."})
             return
 
         if url.path != "/api/ask":

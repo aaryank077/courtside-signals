@@ -92,6 +92,14 @@ nine-team seasons compare fairly, with this season's pace highlighted and
 seasons with incomplete box scores drawn lighter. Below it, one tile per
 decade gives the line scaled to that decade's league averages.
 
+**Findings** rotate at the top of the home page: evergreen questions answered
+from the data, each with a chart and a button to explore it. "Are NBA stars
+getting older?" compares average age now vs before for All-NBA players, MVPs,
+All-Stars, All-Defensive players, top-10 scorers, Finals MVPs and Defensive
+Players of the Year (needs `venv/bin/python seed.py --awards` once, ~50
+minutes); others track how often 40-point, 20-rebound and 8-three games happen
+compared with the 2000s.
+
 **Shot value** compares a player's points per shot with what a league-average
 shooter scores from the same zones that season (shot charts from 1996-97 on,
 a day or two behind). It's location only: defender distance, coverage and
@@ -283,6 +291,7 @@ is. Per-question results, including every generated query, are in
 | `engine/history.py` | league-wide notable games and per-season league averages since 1946-47 |
 | `engine/shots.py` | shot charts, league zone averages and tracking splits; points per shot vs a league baseline |
 | `engine/headlines.py`, `engine/discourse.py` | headlines → typed frame (Claude or rules) → question templates → parse gate; trending questions |
+| `engine/awards.py`, `engine/findings.py` | award winners, top-10 scorers and ages; the home-page findings |
 | `engine/fetch.py` | on-demand nba_api fetching and daily refresh |
 | `engine/allnba.py`, `all-nba.csv` | All-NBA selections and player birthdates/career spans |
 | `seed.py`, `schema.py` | optional pre-loading; database path and `games` table |

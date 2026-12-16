@@ -25,3 +25,5 @@ jobs:
         run: python tests/test_history.py
       - name: Headline-to-question tests (offline, fake model client)
         run: python tests/test_headlines.py
+      - name: Findings tests (offline, synthetic awards)
+        run: python tests/test_findings.py
