@@ -75,6 +75,13 @@
   .backdrop svg { position: absolute; left: 50%; top: -40px; width: 1100px; transform: translateX(-50%);
                   stroke: var(--court-line); stroke-width: 2; fill: none; }
   .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px 96px; }
+  /* a visible focus ring for keyboard users (the browser default is thin on this palette) */
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  input:focus-visible { outline: none; }   /* the form draws its own ring */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+                             transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  }
 
   /* top bar */
   .topbar { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
@@ -102,7 +109,7 @@
                        border: 0; background: transparent; color: var(--text); outline: none; }
   input[type=search]::placeholder { color: var(--faint); }
   input[type=search]::-webkit-search-cancel-button { display: none; }
-  kbd { font: 500 12px var(--body); color: var(--faint); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; }
+  kbd { font: 500 12px var(--body); color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; }
   button.ask { font: 600 14px var(--label); letter-spacing: .06em; text-transform: uppercase;
                padding: 13px 22px; border: 0; border-radius: 10px; cursor: pointer; color: var(--on-accent);
                background: var(--accent); }
@@ -183,7 +190,10 @@
            background: var(--surface); border: 1px solid var(--border); transition: transform .15s, border-color .15s; }
   .story:hover { border-color: color-mix(in oklab, var(--accent) 50%, var(--border)); }
   .story .src { font: 600 11px var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
-  .story .headline { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .story .headline { font-size: 13px; line-height: 1.4; color: var(--muted); }
+  .story a.headline { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+  .story a.headline:hover { color: var(--text); text-decoration-color: var(--accent); }
+  .story a.headline::after { content: " ↗"; color: var(--accent); font-size: 11px; }
   .story .qs { display: grid; gap: 2px; margin-top: auto; }
   .story .q { font: 600 17px/1.25 var(--display); text-align: left; color: var(--text);
               background: none; border: 0; padding: 6px 0; cursor: pointer; }
@@ -380,6 +390,7 @@
   .soon time { font: 600 13px var(--label); color: var(--accent); font-variant-numeric: tabular-nums; }
   .soon .face { width: 36px; height: 36px; border-radius: 50%; overflow: hidden; background: var(--raised); border: 1px solid var(--border); }
   .soon .face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
+  .soon .face .initials { display: grid; place-items: center; width: 100%; height: 100%; font: 600 12px/1 var(--label); color: var(--muted); letter-spacing: .02em; }
   .soon b { display: block; font: 600 15px/1.3 var(--display); }
   .soon span { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
   .proj-group > .how { margin-top: 12px; font: 600 13px var(--label); color: var(--accent); background: none;
@@ -414,6 +425,7 @@
     </nav>
     <span class="live"><i></i><span id="season-badge">Live stats</span></span>
   </header>
+  <main id="main">
 
   <section class="projections" id="projections" hidden>
     <header class="proj-head">
@@ -448,7 +460,12 @@
   </section>
 
   <section class="signals" id="signals" hidden>
-    <h2 class="kicker"><span class="dot"></span><span class="signals-label">From today's headlines</span></h2>
+    <h2 class="kicker"><span class="dot"></span><span class="signals-label">From today's headlines</span>
+      <span class="controls">
+        <button type="button" class="arrow" id="signals-prev" aria-label="Earlier headlines" aria-controls="signals-list">‹</button>
+        <button type="button" class="arrow" id="signals-next" aria-label="More headlines" aria-controls="signals-list">›</button>
+      </span>
+    </h2>
     <div class="ticker" id="signals-list"></div>
   </section>
 
@@ -463,6 +480,7 @@
     <h2 class="kicker">Recent</h2>
     <ul id="history-list"></ul>
   </section>
+  </main>
 </div>
 
 <script>
@@ -694,7 +712,8 @@ function renderRarity(chart) {
     root.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: yAt(v), y2: yAt(v) }));
     root.append(svg("text", { class: "axis", x: L - 6, y: yAt(v) + 4, "text-anchor": "end" }, +v.toFixed(1)));
   }
-  const readout = el("div", { class: "court-readout" }, "Hover a season for its numbers");
+  const readout = el("div", { class: "court-readout", "aria-live": "polite" },
+    "Hover or tap a season for its numbers; the table below has every decade.");
   // seasons before the stat was kept at all (blocks and steals: 1973-74)
   const untracked = rows.findIndex((r) => r.tracked);
   if (untracked > 0) {
@@ -723,18 +742,24 @@ function renderRarity(chart) {
     }
     const who = r.leader ? ` (${r.leader_games === r.games ? "all" : r.leader_games} by ${r.leader})` : "";
     const pace = now && chart.partial ? " so far; on pace for" : ",";
-    const text = `${r.season}: ${r.games} game${r.games === 1 ? "" : "s"}${who}${pace} ${r.rate} per season at today's league size` +
+    const range = now && chart.partial && r.range ? ` (likely ${r.range[0]} to ${r.range[1]}: ${r.games} game${r.games === 1 ? "" : "s"} is a small sample)` : "";
+    const text = `${r.season}: ${r.games} game${r.games === 1 ? "" : "s"}${who}${pace} ${r.rate} per season at today's league size${range}` +
       (r.recorded ? "" : " (box scores incomplete: a floor)");
     g.append(svg("title", {}, text));
     g.addEventListener("mouseenter", () => { readout.textContent = text; });
+    g.addEventListener("click", () => { readout.textContent = text; });
     root.append(g);
     if (now) root.append(svg("text", { class: "now-label", x: W - R, y: r.games ? Math.max(T - 6, top - 6) : T - 6,
                                        "text-anchor": "end" },
-      r.games ? `${r.season}${chart.partial ? " pace" : ""}: ${r.rate}` : `${r.season}: none yet`));
+      r.games ? `${r.season}${chart.partial ? " pace" : ""}: ${r.rate}` +
+                (chart.partial && r.range ? ` (${r.range[0]}–${r.range[1]})` : "") : `${r.season}: none yet`));
   });
   const legend = el("div", { class: "legend" },
     el("span", {}, el("i", { style: "background: var(--accent)" }), chart.partial ? "This season, on pace" : "This season"),
     el("span", {}, el("i", { style: "background: var(--muted); opacity: .55" }), "Earlier seasons"));
+  const cut = rows.filter((r) => r.rate > hi);
+  if (cut.length)  // tall early seasons are cut so the modern range stays readable
+    legend.append(el("span", {}, `Bars above ${hi} are cut; the number over them is the true value`));
   if (rows.some((r) => r.games && !r.recorded))
     legend.append(el("span", {}, el("i", { style: "background: var(--muted); opacity: .25" }), "Incomplete box scores (a floor)"));
   const out = el("div", { class: "chart rarity" },
@@ -817,9 +842,16 @@ function renderError(question, message) {
 
 let history = [];
 try { history = JSON.parse(localStorage.getItem("courtside-history") || "[]"); } catch {}
+history = history.filter((h, i) => history.findIndex((o) =>
+  o.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim() ===
+  h.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim()) === i);
+
+// "Will anyone beat Curry's 3-point record?" and "will anyone beat currys 3 point record"
+// are the same search
+const sameQuestion = (q) => q.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
 function remember(q) {
-  history = [q, ...history.filter((h) => h !== q)].slice(0, 8);
+  history = [q, ...history.filter((h) => sameQuestion(h) !== sameQuestion(q))].slice(0, 8);
   try { localStorage.setItem("courtside-history", JSON.stringify(history)); } catch {}
   renderHistory();
 }
@@ -838,7 +870,7 @@ async function askQuestion(q) {
   document.body.classList.add("answered");
   const ball = svg("svg", { class: "spinner", viewBox: "0 0 24 24" });
   ball.append(svg("circle", { cx: 12, cy: 12, r: 10 }));
-  const status = el("p", { class: "status" }, ball, el("span", {}, "Looking it up…"));
+  const status = el("p", { class: "status", role: "status" }, ball, el("span", {}, "Looking it up…"));
   result.replaceChildren(status);
   // a player we've never seen gets their whole career fetched, and a question the
   // rules can't answer goes to the model; either can take a while
@@ -894,15 +926,24 @@ async function loadSignals() {
     const stories = new Map();
     for (const sig of signals) {
       const key = sig.source_title || sig.question;
-      if (!stories.has(key)) stories.set(key, { title: sig.source_title || "", source: sig.source, questions: [] });
+      if (!stories.has(key)) stories.set(key, { title: sig.source_title || "", url: sig.source_url || "",
+                                                source: sig.source, questions: [] });
       stories.get(key).questions.push(sig.question);
     }
     list.replaceChildren(...[...stories.values()].slice(0, 8).map((st) =>
       el("div", { class: "story" },
         el("span", { class: "src" }, st.source === "reddit" ? "r/nba" : "ESPN"),
-        el("span", { class: "headline" }, st.title),
+        // the whole headline, linked to the story (opens in a new tab)
+        /^https?:\/\//.test(st.url)
+          ? el("a", { class: "headline", href: st.url, target: "_blank", rel: "noopener noreferrer",
+                      title: `Read on ${st.source === "reddit" ? "r/nba" : "ESPN"} (new tab)` }, st.title)
+          : el("span", { class: "headline" }, st.title),
         el("div", { class: "qs" }, ...st.questions.slice(0, 2).map((q) =>
           el("button", { type: "button", class: "q", onclick: () => askQuestion(q) }, q))))));
+    // arrows page the headline row (it also scrolls by touch or trackpad)
+    const page = (dir) => list.scrollBy({ left: dir * list.clientWidth * 0.9, behavior: reduceMotion ? "auto" : "smooth" });
+    $("signals-prev").onclick = () => page(-1);
+    $("signals-next").onclick = () => page(1);
     $("signals").hidden = false;
   } catch {}
 }
@@ -1131,9 +1172,10 @@ function renderUpcoming(up) {
   const fmtDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const row = (it) => el("li", {},
     el("time", { datetime: it.date }, fmtDate(it.date)),
-    el("div", { class: "face" }, el("img", {
+    el("div", { class: "face" }, it.player_id ? el("img", {
       src: `https://cdn.nba.com/headshots/nba/latest/260x190/${it.player_id}.png`, alt: "", loading: "lazy",
-      referrerpolicy: "no-referrer", onerror: function () { this.remove(); } })),
+      referrerpolicy: "no-referrer", onerror: function () { this.remove(); } }) : el("span", { class: "initials" },
+      it.player.split(" ").map((w) => w[0]).filter((c) => /[A-Z]/.test(c)).slice(0, 2).join(""))),
     el("div", {}, el("b", {}, it.text.head), el("span", {}, it.text.how)));
   const SHOW = 3;
   const list = el("ol", { class: "soon" }, ...up.items.slice(0, SHOW).map(row));
@@ -1141,7 +1183,7 @@ function renderUpcoming(up) {
   const section = el("section", { class: "proj-group" },
     el("h2", { class: "kicker" }, el("span", { class: "dot" }), "Coming up this season"),
     el("p", {}, `All-time milestones within reach before the regular season ends. Dates assume each player keeps `
-      + `his pace so far, games missed included. Games through ${asOf}.`),
+      + `his pace so far, games missed included; coaches, their win rate. Games through ${asOf}.`),
     list);
   if (up.items.length > SHOW) {
     // collapsible: the next three, then the rest on demand
@@ -1164,11 +1206,16 @@ async function loadProjections() {
   if (projLoaded) return;
   try {
     const res = await fetch("/api/projections");
+    if (res.status === 404) {   // an older server.py that predates the Projections route
+      $("proj-body").replaceChildren(el("p", { class: "status" },
+        "This server.py is older than the Projections tab. Restart it to load projections."));
+      return;
+    }
     const data = await res.json();
     if (data.status === "building") { setTimeout(loadProjections, 4000); return; }
     if (!res.ok || !data.items) throw new Error();
     projLoaded = true;
-    $("proj-body").replaceChildren(renderUpcoming(data.upcoming), ...data.groups.map((g) => {
+    $("proj-body").replaceChildren(...[renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
       const items = data.items.filter((it) => it.group === g.id);
       if (!items.length) return null;
       return el("section", { class: "proj-group" },
