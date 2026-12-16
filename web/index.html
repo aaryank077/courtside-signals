@@ -1135,7 +1135,7 @@ function renderUpcoming(up) {
       src: `https://cdn.nba.com/headshots/nba/latest/260x190/${it.player_id}.png`, alt: "", loading: "lazy",
       referrerpolicy: "no-referrer", onerror: function () { this.remove(); } })),
     el("div", {}, el("b", {}, it.text.head), el("span", {}, it.text.how)));
-  const SHOW = 10;
+  const SHOW = 3;
   const list = el("ol", { class: "soon" }, ...up.items.slice(0, SHOW).map(row));
   const asOf = new Date(up.as_of + "T12:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric" });
   const section = el("section", { class: "proj-group" },
@@ -1144,9 +1144,17 @@ function renderUpcoming(up) {
       + `his pace so far, games missed included. Games through ${asOf}.`),
     list);
   if (up.items.length > SHOW) {
-    const more = el("button", { type: "button", class: "how" }, `Show all ${up.items.length} →`);
-    more.addEventListener("click", () => { list.replaceChildren(...up.items.map(row)); more.remove(); });
-    section.append(more);
+    // collapsible: the next three, then the rest on demand
+    const label = (open) => open ? "Show fewer ↑" : `Show all ${up.items.length} ↓`;
+    const toggle = el("button", { type: "button", class: "how", "aria-expanded": "false" }, label(false));
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      list.replaceChildren(...(open ? up.items : up.items.slice(0, SHOW)).map(row));
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = label(open);
+      if (!open) section.scrollIntoView({ block: "nearest" });
+    });
+    section.append(toggle);
   }
   return section;
 }
