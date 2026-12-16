@@ -112,6 +112,9 @@ NICKNAMES = {
 # Words that are also active players' last names but usually aren't meant that
 # way in a question. Use the full name for these players.
 NOT_NAMES = {
+    # this season's last names that are also words, or belong to someone more famous
+    "fall", "sharp", "graves", "sellers", "nickel", "potter", "dix", "peat", "ike", "kent",
+    "carr", "austin", "nelson", "ryan",
     "young", "green", "brown", "white", "black", "holiday", "bridges", "hunter",
     "walker", "wells", "hart", "ball", "mann", "love", "post", "small", "battle",
     "grant", "fox", "cain", "allen", "james", "jordan", "jones", "smith", "martin",
