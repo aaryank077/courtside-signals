@@ -16,6 +16,7 @@ Routes:
 
 import json
 import math
+import re
 import sys
 import time
 import traceback
@@ -77,6 +78,46 @@ def llm_headline(columns, rows):
     return f"Top result: {first}"
 
 
+PLAYER_COLUMNS = ("player", "player_name", "name")
+MAX_FACES = 2
+
+
+def answer_players(result):
+    """[{name, id}] for the players an answer is about: those named in the
+    question, or else the top row of a league-wide table (exact names only, so
+    a wrong face never shows). Ids give headshots in the web app."""
+    from nba_api.stats.static import players as static_players
+    params = result.get("params") or {}
+    names = params.get("players") or ([params["player"]] if params.get("player") else [])
+    exact_only = False
+    table = result.get("table")
+    recent = (result.get("data") or {}).get("recent")
+    if not names and result.get("category") == "big_game" and isinstance(recent, list) and recent:
+        # big games: who has the line this season
+        counts = {}
+        for game in recent:
+            counts[game["player_name"]] = counts.get(game["player_name"], 0) + 1
+        names, exact_only = sorted(counts, key=counts.get, reverse=True), True
+    elif not names and table is not None and len(table):
+        col = next((c for c in table.columns if c.lower() in PLAYER_COLUMNS), None)
+        if col:
+            names, exact_only = [str(table.iloc[0][col])], True
+    out = []
+    for name in names[:MAX_FACES]:
+        if exact_only:
+            found = static_players.find_players_by_full_name(f"^{re.escape(name)}$")
+            player = found[0] if len(found) == 1 else None
+        else:
+            try:
+                from engine.handlers import _resolve_player
+                player = _resolve_player(name)
+            except Exception:
+                player = None
+        if player:
+            out.append({"name": player["full_name"], "id": player["id"]})
+    return out
+
+
 def rules_json(question, result):
     columns, rows = _table_json(result.get("table"))
     return {
@@ -89,6 +130,7 @@ def rules_json(question, result):
         "rows": rows,
         "chart": (result.get("data") or {}).get("chart"),
         "fallback": result.get("fallback"),
+        "players": answer_players(result) if result.get("category") != "unknown" else [],
     }
 
 
@@ -103,7 +145,7 @@ def answer_json(question):
         out = rules_json(question, result["rules"])
         out.update(source="rules", fallback=result["fallback"])
         return out
-    base = {"question": question, "category": "llm", "source": "llm", "params": {},
+    base = {"question": question, "category": "llm", "source": "llm", "params": {}, "players": [],
             "chart": None, "sql": result["sql"], "model": result["model"],
             "fallback": result["fallback"]}
     if result["status"] == "cannot_answer":

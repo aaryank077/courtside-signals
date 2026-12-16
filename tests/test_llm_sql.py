@@ -216,6 +216,25 @@ def test_hybrid_uses_rules_first():
         handlers.DB_PATH, handlers._FAILED_PATH = old
 
 
+def test_answer_players():
+    import pandas as pd
+    import server
+    named = server.answer_players({"params": {"players": ["Stephen Curry", "Luka Doncic"]}})
+    assert [p["id"] for p in named] == [201939, 1629029], named
+    # league-wide table: the top row's player, exact names only
+    top = server.answer_players({"params": {"stat": "ast"},
+                                 "table": pd.DataFrame({"player_name": ["Nikola Jokić", "x"]})})
+    assert top == [{"name": "Nikola Jokić", "id": 203999}], top
+    vague = server.answer_players({"params": {}, "table": pd.DataFrame({"player_name": ["Jokic"]})})
+    assert vague == [], vague
+    assert server.answer_players({"params": {"team": "BOS"}}) == []
+    assert server.answer_players({"category": "all_nba", "params": {}, "data": {"recent": 31.2}}) == []
+    rare = server.answer_players({"category": "big_game", "params": {"line": {"pts": 46}}, "data": {"recent": [
+        {"player_name": "Victor Wembanyama"}, {"player_name": "Victor Wembanyama"},
+        {"player_name": "Luka Dončić"}]}})
+    assert [p["name"] for p in rare] == ["Victor Wembanyama", "Luka Dončić"], rare
+
+
 def test_server_uses_fallback():
     import tempfile
     import server

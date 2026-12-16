@@ -148,6 +148,11 @@
   .era b { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
   .era span { display: block; font-size: 14px; color: var(--text); margin-top: 2px; }
   .era small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .faces { display: flex; gap: 14px; align-items: center; margin: 4px 0 10px; }
+  .face { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text); }
+  .face img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; object-position: top;
+              background: var(--row-alt); border: 1px solid var(--border); }
+  .faces .vs { font-size: 12px; color: var(--muted); }
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 
@@ -495,8 +500,15 @@ function render(data) {
     headline = data.answer.slice(0, split + 1);
     detail = data.answer.slice(split + 1).trim();
   }
+  const faces = (data.players || []).map((p) => el("div", { class: "face" },
+    el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${p.id}.png`, alt: "",
+                loading: "lazy", referrerpolicy: "no-referrer",
+                onerror: function () { this.remove(); } }),
+    el("span", {}, p.name)));
   const card = el("div", { class: "card" },
     el("p", { class: "question" }, data.question),
+    ...(faces.length ? [el("div", { class: "faces" },
+      ...faces.flatMap((f, i) => i ? [el("span", { class: "vs" }, "vs"), f] : [f]))] : []),
     el("p", { class: "answer" + ((data.rows.length || !unknown) && !data.declined ? "" : " error") }, headline));
   if (detail) card.append(el("p", { class: "detail" }, detail));
   if (data.source === "llm") {

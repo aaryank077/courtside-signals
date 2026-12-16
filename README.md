@@ -100,7 +100,7 @@ shot difficulty aren't public per shot, so the season's tracking splits
 added as context for turnarounds, fadeaways, step-backs, pull-ups and
 end-of-game shots instead of being folded into one number. A dunk's
 baseline is every shot at the rim, so dunks look far above "expected".
-In the web app the answer comes with a half-court shot chart: shots binned
+Answers in the web app show headshots of the players they're about (loaded from the NBA's image CDN by player id). In the web app the answer comes with a half-court shot chart: shots binned
 into hexes, sized by how often he shoots there and colored by points per shot
 against a league-average shooter (blue below, red above). A hex holds a few
 shots, so its color is pulled toward his figure for that zone rather than
