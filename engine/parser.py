@@ -17,7 +17,7 @@ import unicodedata
 from collections import Counter
 from functools import lru_cache
 
-from nba_api.stats.static import players
+from engine import roster
 
 from engine.handlers import follow_query
 from engine.vocab import (ATTEMPTS_FOR, ATTEMPTS_WORDS, CURRENT_SEASON, NICKNAMES,
@@ -56,9 +56,9 @@ def _phrases():
 def _name_tables():
     """Normalized full names (all players) and unique last names (active)."""
     full = {}
-    for p in sorted(players.get_players(), key=lambda p: not p["is_active"]):
+    for p in sorted(roster.get_players(), key=lambda p: not p["is_active"]):
         full.setdefault(normalize(p["full_name"]), p["full_name"])
-    active = players.get_active_players()
+    active = roster.get_active_players()
     counts = Counter(normalize(p["last_name"]) for p in active)
     last = {normalize(p["last_name"]): p["full_name"] for p in active
             if counts[normalize(p["last_name"])] == 1}
@@ -312,6 +312,11 @@ def parse(question):
     if proj:
         return "projection", {"key": proj}
 
+    # head coaches: "Popovich's record", "winningest coaches", "do mid-season firings work?"
+    coach = _coach_params(x, has)
+    if coach:
+        return "coach", coach
+
     # All-NBA / "superstars" questions (All-NBA selections stand in for superstars)
     if has(r"\ball nba\b|\bsuperstars?\b|\bstars\b"):
         return "all_nba", _all_nba_params(x, has)
@@ -502,6 +507,77 @@ FUNCTION_WORDS = {
 }
 
 # Words a category's rules read, so they aren't ignored when that category answers.
+@lru_cache(maxsize=1)
+def _coach_names():
+    """Normalized full names and unique last names of every head coach in
+    coach_stints (engine/coaches.py). Empty when the table isn't built."""
+    import sqlite3
+    from engine.handlers import DB_PATH
+    try:
+        with sqlite3.connect(DB_PATH) as conn:
+            names = [r[0] for r in conn.execute("SELECT DISTINCT coach FROM coach_stints")]
+    except sqlite3.Error:
+        names = []
+    full = {normalize(n): n for n in names}
+    counts = Counter(k.split()[-1] for k in full)
+    last = {k.split()[-1]: v for k, v in full.items() if counts[k.split()[-1]] == 1 and len(k.split()) > 1}
+    for word in NOT_NAMES | STOPWORDS:
+        last.pop(word, None)
+    return full, last
+
+
+def _find_coaches(text, keyword):
+    """Coaches named in the text: full names always, last names only when the
+    question says "coach" (Kerr, Kidd and Rivers are players too)."""
+    full, last = _coach_names()
+    found, covered = [], set()
+    for table, use in ((full, True), (last, keyword)):
+        if not use:
+            continue
+        for key in sorted(table, key=len, reverse=True):
+            for m in re.finditer(r"(?<![a-z0-9])" + re.escape(key) + r"(?![a-z0-9])", text):
+                span = set(range(m.start(), m.end()))
+                if not span & covered:
+                    covered |= span
+                    found.append((m.start(), table[key]))
+    return list(dict.fromkeys(n for _, n in sorted(found)))
+
+
+def _coach_params(x, has):
+    keyword = has(r"\bcoach\w*\b")
+    firing = has(r"\bfir(e|ed|es|ing|ings)\b|\bmid ?season (coaching )?changes?\b|\bcoaching changes?\b"
+                 r"|\bnew coach(es)?\b.*\b(mid ?season|during)\b")
+    names = _find_coaches(x["text"], keyword or firing)
+    if not (keyword or firing):
+        # a bare name counts only for coaches who never played ("Popovich's record")
+        full, _ = _name_tables()
+        names = [n for n in names if normalize(n) not in full]
+        if not names or x["stats"]:
+            return None
+    params = {}
+    if x["team"]:
+        params["team"] = x["team"]
+    if firing:
+        return {"kind": "firing", **params}
+    if has(r"\b(effect|effects|impact|difference|turnaround|turn around|improve\w*|matters?|transform\w*)\b"
+           r"|\bbest new\b|\bbiggest\b"):
+        return {"kind": "effect", **params, **({"coach": names[0]} if names else {})}
+    if len(names) >= 2:
+        return {"kind": "head_to_head", "coaches": names[:2], **params}
+    if names:
+        return {"kind": "record", "coach": names[0], **params}
+    if has(r"\blongest\b|\btenure\b|\bserving\b"):
+        return {"kind": "tenure", **params}
+    sort = "wins"
+    if has(r"\bpercentage\b|\bpct\b|\bbest record\b|\bwin rate\b|\bwinning\b"):
+        sort = "pct"
+    if has(r"\bmost games\b|\bmost seasons\b"):
+        sort = "games"
+    if has(r"\bactive\b|\bcurrent\b|\btoday\b|\bnow\b"):
+        params["active"] = True
+    return {"kind": "leaders", "sort": sort, **params}
+
+
 def _projection_key(has):
     if has(r"\b82 0\b|\bundefeated\b|\bunbeaten\b|\bperfect (regular )?season\b|\bwin (all|every) 82\b"):
         return "team_perfect"
@@ -521,6 +597,17 @@ def _projection_key(has):
 
 
 CATEGORY_WORDS = {
+    "coach": {"coach", "coaches", "coached", "coaching", "head", "record", "records", "win", "wins",
+              "won", "loss", "losses", "lost", "games", "game", "most", "all", "time", "ever", "history",
+              "winningest", "best", "worst", "career", "who", "has", "have", "had", "the", "a", "an",
+              "with", "for", "at", "in", "of", "vs", "versus", "against", "head", "to", "is", "are",
+              "was", "do", "does", "did", "how", "many", "what", "fire", "fired", "fires", "firing",
+              "firings", "midseason", "mid", "season", "seasons", "change", "changes", "new", "work",
+              "works", "help", "helps", "effect", "effects", "impact", "difference", "turnaround",
+              "improve", "improved", "improves", "matter", "matters", "biggest", "longest", "tenure", "tenured",
+              "serving", "percentage", "pct", "winning", "among", "rate", "active", "current", "today", "now", "teams",
+              "team", "nba", "when", "during", "really", "actually", "their", "his", "them", "it",
+              "turn", "around", "transformed", "transform", "after", "before", "better", "worse"},
     "projection": {"how", "likely", "chance", "chances", "will", "would", "could", "can", "a", "an", "the",
                    "team", "teams", "ever", "go", "goes", "going", "finish", "finishes", "season",
                    "seasons", "when", "anyone", "someone", "somebody", "again", "score", "scores",
@@ -597,6 +684,11 @@ def unread_words(question, category):
     # "this season", "last year": read by _extract as the season filter
     text = re.sub(r"\b(this|current|last) (season|year)\b", " ", text)
     _, _, covered = _find_players(text)
+    if category == "coach":
+        full, last = _coach_names()
+        for key in (*full, *last):
+            for m in re.finditer(r"(?<![a-z0-9])" + re.escape(key) + r"(?![a-z0-9])", text):
+                covered |= set(range(m.start(), m.end()))
     known = STOPWORDS | FUNCTION_WORDS | CATEGORY_WORDS.get(category, set())
     out = []
     for m in re.finditer(r"[a-z0-9]+", text):

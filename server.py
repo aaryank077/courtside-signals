@@ -132,10 +132,13 @@ def answer_players(result):
     """[{name, id}] for the players an answer is about: those named in the
     question, or else the top row of a league-wide table (exact names only, so
     a wrong face never shows). Ids give headshots in the web app."""
-    from nba_api.stats.static import players as static_players
     params = result.get("params") or {}
     names = params.get("players") or ([params["player"]] if params.get("player") else [])
     exact_only = False
+    holder = (result.get("data") or {}).get("holder")
+    if not names and holder:
+        # record chases: the record holder, not whichever challenger tops the table
+        names, exact_only = [holder], True
     table = result.get("table")
     recent = (result.get("data") or {}).get("recent")
     if not names and result.get("category") == "big_game" and isinstance(recent, list) and recent:
@@ -151,7 +154,8 @@ def answer_players(result):
     out = []
     for name in names[:MAX_FACES]:
         if exact_only:
-            found = static_players.find_players_by_full_name(f"^{re.escape(name)}$")
+            from engine import roster
+            found = [p for p in roster.get_players() if p["full_name"].lower() == name.lower()]
             player = found[0] if len(found) == 1 else None
         else:
             try:
@@ -274,7 +278,9 @@ def main():
     port = 8000
     if "--port" in sys.argv:
         port = int(sys.argv[sys.argv.index("--port") + 1])
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # 127.0.0.1 by default; Docker passes --host 0.0.0.0 so the mapped port reaches it
+    host = sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else "127.0.0.1"
+    server = ThreadingHTTPServer((host, port), Handler)
     print(f"courtside-signals running at http://localhost:{port}  (Ctrl-C to stop)")
     print(f"LLM fallback: {MODEL}" if USE_LLM else
           "LLM fallback: off (set ANTHROPIC_API_KEY, or COURTSIDE_MODEL=ollama/<name>)")

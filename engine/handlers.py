@@ -20,6 +20,7 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from nba_api.stats.static import players
 
@@ -94,7 +95,8 @@ def _resolve_player(name):
     if not name:
         raise QueryError("A player name is required.")
     target = _normalize(name)
-    all_players = players.get_players()
+    from engine import roster
+    all_players = roster.get_players()
 
     exact = [p for p in all_players if _normalize(p["full_name"]) == target]
     if exact:
@@ -536,20 +538,23 @@ def big_game(params):
         top = before["player_name"].value_counts()
         last = before.iloc[-1]
         lead = (f", {top.iloc[0]} by {top.index[0]}" if top.iloc[0] >= 3 else "")
-        parts.append(f"Before this season: {len(before)} times since {first}{lead}; "
+        parts.append(f"Before this season: {len(before):,} times since {first}{lead}; "
                      f"the last was {last['player_name']} on {last['game_date']}.")
         since_2000 = before[before["season"] >= "2000-01"]
-        parts.append(f"Since 2000: {len(since_2000)}.")
+        parts.append(f"Since 2000: {len(since_2000):,}.")
     else:
         parts.append(f"Never before this season, back to {first}.")
 
     decades = H.decade_table(games, seasons, line, CURRENT_SEASON)
     if not decades.empty and len(decades) > 1:
-        then = decades.iloc[0]
-        low = decades.iloc[:-1].sort_values("per_1000").iloc[0]
+        # the earliest decade whose box scores are mostly complete, so its count means something
+        full = decades[decades["box_scores"].str.rstrip("%").astype(int) >= 80]
+        then = (full if len(full) else decades).iloc[0]
+        low = (full if len(full) > 1 else decades).iloc[:-1].sort_values("per_10k_player_games").iloc[0]
         eras = [then] if then["decade"] == low["decade"] else [then, low]
         def then_count(n):
-            return f"{n} such game{'' if n == 1 else 's'} then"
+            n = int(n)
+            return f"{n:,} such game{'' if n == 1 else 's'} then"
         bits = [f"{e['equivalent']} in the {e['decade']} ({then_count(e['games_meeting_equivalent'])})"
                 for e in eras if e["equivalent"] != "n/a"]
         if bits:
@@ -564,13 +569,19 @@ def big_game(params):
     answer = " ".join(parts) + note
     rates = H.season_rates(games, seasons, line)
     current = next((r for r in rates if r["season"] == CURRENT_SEASON), None)
+    if current and current["team_games"]:
+        # a pace from a few games is loose: 90% range for the full-season rate
+        lo, hi = H.poisson_range(current["games"])
+        k = H.FULL_SEASON_TEAM_GAMES / current["team_games"]
+        current["range"] = [round(lo * k, 1), round(hi * k, 1)]
     chart = {"type": "rarity", "line": text, "seasons": rates, "current": CURRENT_SEASON,
              "partial": bool(current and current["team_games"] < 0.95 * H.FULL_SEASON_TEAM_GAMES),
              "eras": [] if decades.empty else
                      [{"decade": d["decade"], "equivalent": d["equivalent"],
                        "games": None if pd.isna(d["games_meeting_equivalent"])
                                 else int(d["games_meeting_equivalent"])}
-                      for _, d in decades.iterrows() if d["equivalent"] != "n/a"]}
+                      for _, d in decades.iterrows() if d["equivalent"] != "n/a"
+                      and int(d["box_scores"].rstrip("%")) >= 80]}   # sparse box scores: counts too low
     return {"answer": answer, "table": decades,
             "data": {"chart": chart, "this_season": len(now), "all_time": len(hits),
                      "recent": now[["game_date", "player_name", "matchup", *line]]
@@ -1190,7 +1201,16 @@ def all_time(params):
     if params.get("horizon"):
         return _record_horizon(stat, words, board, fmt)
 
-    # "Will anyone beat the record?": project active challengers
+    # "Will anyone beat the record?": every active player's chance, from careers like his
+    try:
+        return _chase_field(stat, words, board, fmt)
+    except QueryError:
+        return _chase_board(stat, words, board, fmt)
+
+
+def _chase_board(stat, words, board, fmt):
+    """Fallback without career data: top-25 challengers at their recent pace."""
+    holder = board.iloc[0]
     record = float(holder["value"])
     holder_pace = 0.0
     if holder["active"]:
@@ -1212,6 +1232,8 @@ def all_time(params):
                          "seasons_needed": round(seasons, 1) if seasons else None,
                          "age_at_record": round(age + seasons, 1) if seasons and age else None})
     chase = pd.DataFrame(rows)
+    if not chase.empty:   # nobody passes a record at 55
+        chase = chase[chase["age_at_record"].isna() | (chase["age_at_record"] <= 42)]
     if chase.empty:
         raise QueryError(f"No active players in the all-time top 25 in {words}.")
 
@@ -1234,6 +1256,88 @@ def all_time(params):
         answer += f" and would be about {age_at:.0f}." if age_at else "."
     answer += " Only players already in the all-time top 25 are considered."
     return {"answer": answer, "table": chase, "data": {"record": record}}
+
+
+def _chase_field(stat, words, board, fmt, n_candidates=10):
+    """Will anyone playing today pass the record? The holder's projected final
+    total is the target (he may still be adding to it), and each candidate gets
+    the comparable-careers chance from record_horizon.player_odds. Candidates
+    are the active players with the highest rough ceiling (total so far plus
+    recent rate times years left before 37), so young players count too."""
+    from engine import record_horizon as RH
+    holder = board.iloc[0]
+    record = float(holder["value"])
+    totals, seasons, births = _career_inputs()
+    latest = totals["season"].max()
+    recent = totals[totals["season"] >= f"{int(latest[:4]) - 2}"]
+    active_ids = set(totals.loc[totals["season"] == latest, "player_id"])
+    now_year = int(latest[:4]) + 1
+    rows = []
+    for pid, g in recent[recent["player_id"].isin(active_ids)].groupby("player_id"):
+        if pid == int(holder["player_id"]):
+            continue
+        career = totals.loc[totals["player_id"] == pid, stat].sum()
+        rate = g.groupby("season")[stat].sum().mean()
+        age = now_year - births[pid] if pid in births else None
+        left = max(0.0, 37 - age) if age else 8.0
+        rows.append((career + rate * left, pid))
+    picks = [pid for _, pid in sorted(rows, reverse=True)[:n_candidates]]
+    if not picks:
+        raise QueryError("No active players to project.")
+    out, target = [], record
+    for pid in picks:
+        try:
+            o = RH.player_odds(totals, seasons, stat, record, pid,
+                               holder_id=int(holder["player_id"]), births=births)
+        except ValueError:
+            continue
+        if not o["active"]:
+            continue
+        target = max(target, o["target_median"])
+        chance = o["p_pass"] if o["p_pass"] >= 0.01 else max(o["p_pass"], o["p_smooth"])
+        age = now_year - births[pid] if pid in births else None
+        out.append({"player": o["name"], "age": round(age, 1) if age else None, stat: round(o["total"]),
+                    "projected_final": round(o["final_median"]),
+                    "top_10pct_final": round(o["final_p90"]), "chance": chance})
+    if not out:
+        raise QueryError("No active players to project.")
+    chase = pd.DataFrame(out).sort_values("chance", ascending=False).reset_index(drop=True)
+    anyone = 1 - float(np.prod(1 - chase["chance"].to_numpy()))
+    best = chase.iloc[0]
+    verdict = "Likely" if anyone >= 0.6 else "Possibly" if anyone >= 0.25 else "Unlikely"
+    moving = (f" He's still playing; careers like his end around {fmt(target)}, so that's the real "
+              f"target." if holder["active"] and target > record + 1 else
+              " He's still playing, so the target can still rise." if holder["active"] else "")
+    odds = f"about a {anyone:.0%} chance" if anyone >= 0.01 else f"a chance {_odds_text(anyone)}"
+    answer = (f"{verdict}: {odds} that someone playing today passes it. {holder['player_name']} holds the record with "
+              f"{fmt(record)} {words}.{moving} The best placed is {best['player']}"
+              + (f" ({best['age']:.0f})" if best["age"] else "")
+              + f", at {_odds_text(best['chance'])}: careers like his so far end around "
+              f"{fmt(best['projected_final'])} (1 in 10 reach {fmt(best['top_10pct_final'])}). "
+              f"Each chance comes from the {chase.shape[0]} active players with the highest ceilings, "
+              f"compared with finished careers that started the same way.")
+    chase["chance"] = chase["chance"].map(_odds_text)
+    method = [
+        {"title": "Set the target",
+         "text": (f"{holder['player_name']}'s {fmt(record)} {words}"
+                  + (f", or his projected final total if he's still playing (median about {fmt(target)})."
+                     if holder["active"] else "."))},
+        {"title": "Pick the challengers",
+         "text": ("Every active player gets a rough ceiling: his total so far plus his average over the "
+                  "last 3 seasons for each year until age 37. The top "
+                  f"{chase.shape[0]} by that ceiling are projected, so young players are included.")},
+        {"title": "Project each career from comparables",
+         "text": ("Each challenger's seasons so far (in today's league terms) are matched to the 30 "
+                  "finished careers that started most like his; their remaining seasons, scaled to his "
+                  "level, give 4,000 possible finishes. His chance is the share that pass the target.")},
+        {"title": "Combine",
+         "text": ("The chance that at least one passes it treats the challengers as independent: "
+                  "1 minus the product of each one's chance of falling short. Players not yet in the "
+                  "league aren't counted here; the Projections tab covers them.")},
+    ]
+    return {"answer": answer, "table": chase, "data": {"record": record, "method": method,
+                                                       "anyone": anyone,
+                                                       "holder": holder["player_name"]}}
 
 
 def _career_inputs():
@@ -1552,7 +1656,213 @@ def projection(params):
     return {"answer": answer, "table": table, "data": {"method": it["method"], "projection": it}}
 
 
+# ---------------------------------------------------------------- coaches
+
+_COACH_CACHE = {}
+
+
+def _coach_frames():
+    """coach_games and coach_stints (engine/coaches.py), loaded once per day."""
+    from engine import coaches as C
+    day = datetime.date.today().isoformat()
+    if _COACH_CACHE.get("day") != day:
+        with _connect() as conn:
+            cg, st = C.load(conn)
+        _COACH_CACHE.update(day=day, cg=cg, st=st)
+    return _COACH_CACHE["cg"], _COACH_CACHE["st"]
+
+
+def _ordinal(n):
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def _span(first, last):
+    """'1996-97 to 2025-26', or one season when they match."""
+    return first if first == last else f"{first} to {last}"
+
+
+def _wl(w, l):
+    return f"{int(w):,}-{int(l):,} ({w / (w + l):.3f})".replace("(0.", "(.")
+
+
+def _coach_method(cg, st, extra=()):
+    confirmed = cg["confirmed"].mean() if len(cg) else 0
+    matched = st["matched"].mean() if len(st) else 0
+    return [
+        {"title": "Who coached each team, and when",
+         "text": (f"Each franchise's head-coach list on Wikipedia (the 'List of … head coaches' pages, "
+                  f"CC BY-SA 4.0) gives every coach's term and regular-season record: {len(st):,} stints "
+                  f"in all.")},
+        {"title": "Line the stints up with the games",
+         "text": (f"Each team's {cg['season'].nunique()} seasons of game results are walked in date order, "
+                  f"and each coach is given the run of games whose wins and losses match his listed record, "
+                  f"inside his listed years. {matched:.0%} of stints match exactly; the rest fill the gaps "
+                  f"between matched coaches. {confirmed:.0%} of the {len(cg):,} coach-games come from an "
+                  f"exact match.")},
+        *extra,
+    ]
+
+
+def coach(params):
+    """Head-coach questions: one coach's record, career leaders, longest tenures,
+    head to head, mid-season firings, and how much new coaches change a team."""
+    from engine import coach_stats as S
+    cg, st = _coach_frames()
+    if cg.empty:
+        raise QueryError("This needs the head-coach tables. Run: venv/bin/python seed.py --coaches")
+    kind = params.get("kind", "leaders")
+    team_id = None
+    if params.get("team"):
+        from nba_api.stats.static import teams as T
+        t = T.find_team_by_abbreviation(params["team"])
+        team_id = t["id"] if t else None
+    scoped = cg[cg["team_id"] == team_id] if team_id else cg
+    team_name = f"the {t['nickname']}" if team_id else None
+    method = _coach_method(cg, st)
+
+    if kind == "record":
+        name = params["coach"]
+        c = scoped[scoped["coach"] == name]
+        if c.empty:
+            raise QueryError(f"No games found for {name}" + (f" with {team_name}." if team_name else "."))
+        w, n = int(c["win"].sum()), len(c)
+        car = S.careers(cg)
+        rank = int(car.index[car["coach"] == name][0]) + 1
+        teams = S.by_team(cg, name)
+        where = (f"with {team_name}" if team_name else
+                 f"all with {teams['team'].iloc[0]}" if len(teams) == 1 else
+                 f"with {len(teams)} teams")
+        answer = (f"{name} went {_wl(w, n - w)} in {n:,} regular-season games, "
+                  f"{_span(c['season'].min(), c['season'].max())}, {where}. ")
+        if not team_name:
+            answer += f"That ranks {_ordinal(rank)} all-time in wins."
+        table = teams[["team", "first", "last", "games", "wins", "losses", "pct"]].rename(
+            columns={"first": "from", "last": "to"})
+        return {"answer": answer.strip(), "table": table, "data": {"method": method}}
+
+    if kind == "head_to_head":
+        a, b = params["coaches"]
+        h = S.head_to_head(cg, a, b)
+        if not h["games"]:
+            raise QueryError(f"{a} and {b} never coached against each other in the regular season.")
+        lead = (f"{a} leads {b} {h['a_wins']}-{h['b_wins']}" if h["a_wins"] > h["b_wins"] else
+                f"{b} leads {a} {h['b_wins']}-{h['a_wins']}" if h["b_wins"] > h["a_wins"] else
+                f"{a} and {b} are even at {h['a_wins']}-{h['b_wins']}")
+        answer = (f"{lead} in {h['games']} regular-season meetings, {_span(h['first'], h['last'])}.")
+        table = pd.DataFrame([{"coach": a, "wins": h["a_wins"]}, {"coach": b, "wins": h["b_wins"]}])
+        return {"answer": answer, "table": table, "data": {"method": method}}
+
+    if kind == "tenure":
+        g = scoped.groupby(["coach", "team_id"]).agg(team=("team", "last"), games=("win", "size"),
+                                                    wins=("win", "sum"), first=("season", "min"),
+                                                    last=("season", "max")).reset_index()
+        g["seasons"] = g.apply(lambda r: int(r["last"][:4]) - int(r["first"][:4]) + 1, axis=1)
+        g = g.sort_values("games", ascending=False).head(10)
+        top = g.iloc[0]
+        answer = (f"{top['coach']} coached {team_name or top['team']} for {top['games']:,} regular-season games over "
+                  f"{top['seasons']} seasons ({_span(top['first'], top['last'])}), the longest "
+                  + (f"run in {team_name[4:]} history." if team_name else "run with one team."))
+        table = g[["coach", "team", "first", "last", "seasons", "games", "wins"]].rename(
+            columns={"first": "from", "last": "to"})
+        return {"answer": answer, "table": table, "data": {"method": method}}
+
+    if kind == "firing":
+        ch, sm = S.firings(cg)
+        if not sm:
+            raise QueryError("Not enough mid-season changes to compare.")
+        steps = [{"title": "Find the mid-season changes",
+                  "text": (f"A change is a team-season where the coach of record switches with at least 10 "
+                           f"games on each side: {sm['changes']} since {sm['first']}.")},
+                 {"title": "Compare with teams that kept their coach",
+                  "text": ("Bad teams tend to play better later anyway, so each change is compared with "
+                           "teams that kept their coach and had a similar win% (within 6 points) at the same "
+                           f"point in the season. {sm['compared']} changes had at least 20 such teams.")}]
+        answer = (f"Teams that changed coaches mid-season won {sm['before']:.1%} of games before and "
+                  f"{sm['after']:.1%} after, a gain of {sm['change'] * 100:.1f} points. But similar teams that "
+                  f"kept their coach gained {sm['expected'] * 100:.1f} points over the same stretch, so the "
+                  + (f"change itself made no real difference ({sm['beyond'] * 100:+.1f} points). "
+                     if abs(sm["beyond"]) < 0.015 else
+                     f"change itself added {sm['beyond'] * 100:+.1f} points. ")
+                  + f"{sm['improved']:.0%} of fired-coach teams improved; {sm['beat_expected']:.0%} beat the "
+                  f"comparison.")
+        if team_id:
+            ids = cg.drop_duplicates(["season", "team"]).set_index(["season", "team"])["team_id"]
+            ch = ch[[ids.get((a, b)) == team_id for a, b in zip(ch["season"], ch["team"])]]
+        rows = ch
+        rows = rows.tail(10).iloc[::-1]
+        if team_name and rows.empty:
+            answer += f" {team_name.capitalize()[:4]}{team_name[4:]} have had no mid-season change in this data."
+        table = pd.DataFrame({"season": rows["season"], "team": rows["team"], "out": rows["out"],
+                              "in": rows["in"], "won before": rows["before"].map("{:.0%}".format),
+                              "won after": rows["after"].map("{:.0%}".format)})
+        return {"answer": answer, "table": table,
+                "data": {"method": _coach_method(cg, st, steps), "summary": sm}}
+
+    if kind == "effect":
+        eff, new, fit = S.coach_effects(cg)
+        steps = [{"title": "Measure the usual year-to-year drift",
+                  "text": (f"Across every team-season, next year's average margin is about "
+                           f"{fit['slope']:.2f} times this year's: good teams slip and bad teams recover "
+                           f"without any coaching change.")},
+                 {"title": "Score each new coach against it",
+                  "text": (f"For each of {fit['n']} coaches' first full seasons with a new team, the effect is "
+                           f"the team's margin minus what that drift predicted. A coach's number averages his "
+                           f"arrivals (at least 2 for the leaderboard).")}]
+        method = _coach_method(cg, st, steps)
+        if params.get("coach"):
+            name = params["coach"]
+            mine = new[new["coach"] == name]
+            if mine.empty:
+                raise QueryError(f"{name} has no full first season with a new team in this data.")
+            avg = mine["beyond"].mean()
+            answer = (f"In {len(mine)} first season{'s' if len(mine) > 1 else ''} with a new team, {name}'s "
+                      f"teams finished {avg:+.1f} points per game better than their previous margin "
+                      f"predicted.")
+            table = pd.DataFrame({"season": mine["season"], "team": mine["team"],
+                                  "before": mine["prev_margin"].round(1), "after": mine["margin"].round(1),
+                                  "beyond expected": mine["beyond"].round(1)})
+            return {"answer": answer, "table": table, "data": {"method": method}}
+        top, bottom = eff.head(5), eff.tail(3)
+        answer = (f"{top.iloc[0]['coach']} did the most for new teams: {top.iloc[0]['beyond']:+.1f} points per "
+                  f"game beyond expectation across {top.iloc[0]['arrivals']} arrivals. "
+                  f"{bottom.iloc[-1]['coach']} did the least ({bottom.iloc[-1]['beyond']:+.1f}).")
+        rows = pd.concat([top, bottom])
+        table = pd.DataFrame({"coach": rows["coach"], "arrivals": rows["arrivals"],
+                              "beyond expected": rows["beyond"].round(1),
+                              "teams": rows["teams"].map(lambda t: ", ".join(dict.fromkeys(t)))})
+        return {"answer": answer, "table": table, "data": {"method": method}}
+
+    # leaders
+    car = S.careers(scoped)
+    if params.get("active"):
+        car = car[car["active"]]
+    sort = params.get("sort", "wins")
+    if sort == "pct":
+        car = car[car["games"] >= 400].sort_values("pct", ascending=False)
+    elif sort == "games":
+        car = car.sort_values("games", ascending=False)
+    car = car.head(10)
+    if car.empty:
+        raise QueryError("No coaches match that.")
+    top = car.iloc[0]
+    who = ("active coach" if params.get("active") else "coach") + (f" in {team_name[4:]} history" if team_name else "")
+    if sort == "pct":
+        answer = (f"{top['coach']} has the best winning percentage of any {who} with 400+ games: "
+                  f"{_wl(top['wins'], top['losses'])}.")
+    elif sort == "games":
+        answer = f"{top['coach']} has coached the most games of any {who}: {top['games']:,}."
+    else:
+        answer = (f"{top['coach']} has the most regular-season wins of any {who}: {top['wins']:,}, "
+                  f"against {top['losses']:,} losses ({top['pct']:.3f}).".replace("(0.", "(."))
+    table = pd.DataFrame({"coach": car["coach"], "wins": car["wins"], "losses": car["losses"],
+                          "pct": car["pct"].round(3), "from": car["first"], "to": car["last"],
+                          "teams": car["teams"].map(", ".join)})
+    return {"answer": answer, "table": table, "data": {"method": method}}
+
+
 HANDLERS = {
+    "coach": coach,
     "projection": projection,
     "rebounding": rebounding,
     "age": age,

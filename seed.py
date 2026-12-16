@@ -5,6 +5,7 @@
     venv/bin/python seed.py --history   # every season's notable games since 1946-47 (~2-5 min once)
     venv/bin/python seed.py --careers   # every player's season totals since 1946-47 (~3 min once)
     venv/bin/python seed.py --teams     # every team's game results, for the Projections tab (~2 min once)
+    venv/bin/python seed.py --coaches   # head coach of every game, from Wikipedia (needs --teams; ~2 min once)
     venv/bin/python seed.py --awards    # award winners, top-10 scorers and their ages (~50 min once; after --history)
 
 Pre-loading players is optional: any player a question asks about is fetched
@@ -71,6 +72,16 @@ def seed_teams():
     print("Done.")
 
 
+def seed_coaches():
+    from engine import coaches
+    conn = sqlite3.connect(DB_PATH, timeout=60)
+    print("Loading each franchise's head-coach list from Wikipedia...")
+    coaches.fetch_pages(conn)
+    st = coaches.build(conn)
+    conn.close()
+    print(f"Done: {len(st)} stints, {st['matched'].mean():.0%} matched to game results exactly.")
+
+
 def seed_careers():
     from engine import careers
     conn = sqlite3.connect(DB_PATH, timeout=60)
@@ -86,6 +97,8 @@ if __name__ == "__main__":
         seed_careers()
     elif "--teams" in sys.argv:
         seed_teams()
+    elif "--coaches" in sys.argv:
+        seed_coaches()
     elif "--awards" in sys.argv:
         seed_awards()
     elif "--all-nba" in sys.argv:

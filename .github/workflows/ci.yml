@@ -31,3 +31,5 @@ jobs:
         run: python tests/test_record_horizon.py
       - name: Projection tests (offline, synthetic)
         run: python tests/test_projections.py
+      - name: Coach tests (offline, synthetic pages and games)
+        run: python tests/test_coaches.py

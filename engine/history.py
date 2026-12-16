@@ -181,25 +181,67 @@ def scale(line, seasons, from_season, to_seasons):
 
 
 def decade_table(games, seasons, line, now_season):
-    """Per decade: matching games, rate per 1,000 player-games, the line scaled
-    to that decade's league averages, and how many games met the scaled line."""
-    seasons = covered(seasons, line)
+    """Per decade: matching games, the share of player-games whose box score has
+    every stat in the line, the rate per 10,000 of those player-games, the line
+    scaled to that decade's league averages, and how many games met it.
+
+    Every season where the stats were tracked at all is counted, so the games
+    column adds up to the all-time total in the answer; early decades with
+    patchy box scores say so in the box_scores column instead of being dropped.
+    """
+    cov = seasons[[f"coverage_{s}" for s in line]].fillna(0).min(axis=1)
+    seasons = seasons.assign(_cov=cov)[cov >= 0.05]   # a handful of box scores isn't a decade
     rows = []
     for decade, group in seasons.groupby(seasons["season"].str[:3]):
         names = group["season"].tolist()
         in_decade = games[games["season"].isin(names)]
         hits = matches(in_decade, line)
+        recorded = (group["player_games"] * group["_cov"]).sum()
         eq = scale(line, seasons, now_season, names)
         eq_hits = matches(in_decade, eq) if len(eq) == len(line) else pd.DataFrame()
         rows.append({"decade": f"{decade}0s", "seasons": len(names),
                      "games": len(hits),
-                     "per_1000": round(1000 * len(hits) / group["player_games"].sum(), 2),
+                     "box_scores": f"{recorded / group['player_games'].sum():.0%}",
+                     "per_10k_player_games": _sig(10000 * len(hits) / recorded) if recorded else 0.0,
                      "equivalent": line_text(eq) if len(eq) == len(line) else "n/a",
                      "games_meeting_equivalent": len(eq_hits) if len(eq) == len(line) else None})
     return pd.DataFrame(rows)
 
 
+def _sig(x):
+    """Two significant figures, so 0.03 and 0.04 don't both round to 0.0."""
+    if x == 0:
+        return 0.0
+    from math import floor, log10
+    return round(x, max(1, 1 - floor(log10(abs(x)))))
+
+
 FULL_SEASON_TEAM_GAMES = 30 * 82   # every team's games in a full season today
+
+
+def poisson_range(k, level=0.9):
+    """Two-sided interval for a Poisson mean after seeing k events (exact, by
+    bisection on the CDF): with 3 games so far, the true rate could be 0.8 to 7.8."""
+    from math import exp, lgamma, log
+
+    def cdf(n, lam):        # P(X <= n)
+        if n < 0:
+            return 0.0
+        if lam == 0:
+            return 1.0
+        return sum(exp(i * log(lam) - lam - lgamma(i + 1)) for i in range(n + 1))
+
+    def solve(f, target):   # f decreasing in lam
+        lo, hi = 0.0, 10.0 * k + 20
+        for _ in range(80):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if f(mid) > target else (lo, mid)
+        return (lo + hi) / 2
+
+    a = (1 - level) / 2
+    low = 0.0 if k == 0 else solve(lambda lam: cdf(k - 1, lam), 1 - a)
+    high = solve(lambda lam: cdf(k, lam), a)
+    return low, high
 
 
 def season_rates(games, seasons, line):

@@ -12,6 +12,10 @@ rebounds, steals, blocks, threes):
 Passing another active player uses the difference in their paces. Round-number
 milestones (every 1,000 points, 500 assists or rebounds, 100 steals, blocks or
 threes) are included for players in the all-time top 10.
+
+Head coaches get the same treatment for career regular-season wins (from the
+coach-by-game table, engine/coaches.py): passing coaches above them in the top 25,
+and every 100th win from the 300th.
 """
 
 import math
@@ -25,6 +29,8 @@ STATS = {"pts": ("points", 1000), "ast": ("assists", 500), "reb": ("rebounds", 5
          "stl": ("steals", 100), "blk": ("blocks", 100), "fg3m": ("threes", 100)}
 MIN_GP = 5
 SEASON_GAMES = 82
+TOP_COACHES = 25        # passing milestones only within the career-wins top 25
+MIN_COACH_MARK = 300    # every 100th win from the 300th
 
 
 def ordinal(n):
@@ -40,6 +46,9 @@ def refresh(conn):
         return
     careers.backfill(conn, seasons=[CURRENT_SEASON])
     team_seasons.fetch(conn, progress=lambda *_: None)
+    from engine import coaches
+    if conn.execute("SELECT name FROM sqlite_master WHERE name = 'wiki_pages'").fetchone():
+        coaches.build(conn, progress=lambda *_: None)   # assign the new games to coaches
     _mark_refreshed(conn, "upcoming")
 
 
@@ -123,9 +132,11 @@ def build(conn):
                 if days <= mine["days_left"]:
                     items.append({**base, "kind": "mark", "mark": mark, "gap": gap, "days": days,
                                   "games": math.ceil(gap / mine["per_game"])})
+    items += coach_items(conn, clock, as_of)
     for it in items:
         it["date"] = (as_of + timedelta(days=math.ceil(it["days"]))).isoformat()
-        it["text"] = describe(it)
+        if "text" not in it:
+            it["text"] = describe(it)
     items.sort(key=lambda it: it["days"])
     return {"as_of": as_of.isoformat(), "items": items}
 
@@ -147,3 +158,65 @@ def describe(it):
 
 def _games(k):
     return "1 game" if k == 1 else f"{k} games"
+
+
+def coach_items(conn, clock, as_of):
+    """Coaching-wins milestones for every team's current coach."""
+    from engine import coach_stats, coaches
+    cg, _ = coaches.load(conn)
+    if cg.empty or not clock:
+        return []
+    car = coach_stats.careers(cg).reset_index(drop=True)
+    wins = dict(zip(car["coach"], car["wins"]))
+    rank = {c: i + 1 for i, c in enumerate(car["coach"])}
+    cur = cg[cg["season"] == CURRENT_SEASON].sort_values("game_date")
+    pace = {}
+    for team, g in cur.groupby("team"):
+        coach = g["coach"].iloc[-1]
+        mine = g[g["coach"] == coach]
+        c = clock.get(team)
+        if len(mine) < MIN_GP or not c:
+            continue
+        first = date.fromisoformat(str(mine["game_date"].iloc[0])[:10])
+        days = max((as_of - first).days + 1, 1)
+        w = int(mine["win"].sum())
+        pace[coach] = {"team": team, "per_day": w / days, "per_game": w / len(mine),
+                       "days_left": max(SEASON_GAMES - c["games"], 0) / c["per_day"]}
+    items = []
+    for coach, me in pace.items():
+        if me["per_day"] <= 0:
+            continue
+        total = wins[coach]
+        base = {"stat": "coach_wins", "noun": "coaching wins", "player": coach, "player_id": None,
+                "rank": rank[coach], "total": float(total), "per_game": me["per_game"], "coach": True}
+        pct = f"{me['per_game']:.3f}".lstrip("0")
+        # coaches above him, within the all-time top 25
+        for other in car["coach"].iloc[:min(rank[coach] - 1, TOP_COACHES)].iloc[::-1]:
+            gap = wins[other] - total + 1          # one more win to pass
+            rate = me["per_day"] - (pace[other]["per_day"] if other in pace else 0.0)
+            if rate <= 0:
+                continue
+            days = gap / rate
+            if days > me["days_left"]:
+                break
+            how = f"{_wins(gap)} to go"
+            how += (f", and {other} is still adding to his total" if other in pace else
+                    f": about {_games(math.ceil(gap / me['per_game']))} at his {pct} pace this season")
+            items.append({**base, "kind": "pass", "passes": other, "new_rank": rank[other], "gap": gap,
+                          "days": days, "text": {"head": f"Coach {coach} passes {other} for "
+                                                         f"{ordinal(rank[other])} in career wins",
+                                                 "how": how}})
+        mark = (total // 100 + 1) * 100
+        gap = mark - total
+        days = gap / me["per_day"]
+        if mark >= MIN_COACH_MARK and days <= me["days_left"]:
+            items.append({**base, "kind": "mark", "mark": mark, "gap": gap, "days": days,
+                          "text": {"head": f"Coach {coach} reaches {mark:,} career wins",
+                                   "how": f"{_wins(gap)} to go: about "
+                                          f"{_games(math.ceil(gap / me['per_game']))} at his {pct} pace "
+                                          f"this season"}})
+    return items
+
+
+def _wins(k):
+    return "1 win" if k == 1 else f"{k} wins"

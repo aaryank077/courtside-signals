@@ -174,7 +174,23 @@ def _project(p, n, finished, rng):
     return out
 
 
+_SETUP_MEMO = {}
+
+
 def _setup(totals, league_seasons, stat, births=None):
+    """Career paths and finished careers for a stat. Remembered for the same
+    input frames, so projecting ten challengers builds the paths once."""
+    key = (id(totals), id(league_seasons), id(births), stat)
+    hit = _SETUP_MEMO.get(key)
+    if hit and hit[0] is totals and hit[1] is league_seasons:
+        return hit[2]
+    out = _setup_uncached(totals, league_seasons, stat, births)
+    _SETUP_MEMO.clear()
+    _SETUP_MEMO[key] = (totals, league_seasons, out)
+    return out
+
+
+def _setup_uncached(totals, league_seasons, stat, births=None):
     now_year = season_year(CURRENT_SEASON)
     paths = career_paths(totals, stat, era_factors(league_seasons, stat), births)
     finished = [p for p in paths.values()

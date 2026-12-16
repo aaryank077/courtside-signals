@@ -183,7 +183,7 @@ ANSWER_CASES = [
     ("Who has the most All-NBA selections?", r"LeBron James has the most All-NBA selections"),
     ("All-NBA 2003-04", r"averaged \d+\.\d years old"),
     ("will anyone beat curry's 3PT FG record?",
-     r"^(Likely|Possibly|Unlikely)\. Stephen Curry holds the record with [\d,]+ 3-pointers"),
+     r"^(Likely|Possibly|Unlikely)[.:] .*Stephen Curry holds the record with [\d,]+ 3-pointers"),
     ("Who has the most career points?", r"is the all-time leader in points with [\d,]+"),
     ("Where does LeBron rank all-time in assists?", r"LeBron James ranks #\d+ all-time in assists"),
     ("what is the meaning of life", r"not capable"),
