@@ -207,7 +207,12 @@ def frame_with_rules(title, body=""):
     if title.strip().endswith("Game Highlights"):
         return empty_frame("highlights")
     frame = empty_frame()
-    frame["players"] = _players(title) or _players(body)
+    tlow = title.lower()
+    # roundups (power rankings, takeaways, grades) name players in passing in the
+    # summary; only a player in the headline itself is what the story is about
+    roundup = re.search(r"\b(power rankings?|rankings|takeaways|winners and losers|mailbag|"
+                        r"grades|mock draft|predictions|overreactions|observations)\b", tlow)
+    frame["players"] = _players(title) or ([] if roundup else _players(body))
     frame["main_player"] = frame["players"][0] if frame["players"] else ""
     frame["teams"] = [abbr for abbr, words in TEAMS.items()
                       if any(re.search(rf"\b{re.escape(w)}\b", low) for w in words)][:2]
@@ -220,7 +225,9 @@ def frame_with_rules(title, body=""):
         rf"career[- ]high (?:{line[s]} )?(?:{STAT_PATTERNS[s]})|career[- ]high[^.]{{0,20}}{line[s]} (?:{STAT_PATTERNS[s]})",
         low)]
 
-    if re.search(r"\b(buzzer|game-winn|game winn|as time expired|at the horn)", low):
+    if roundup:
+        frame["kind"] = "feature"
+    elif re.search(r"\b(buzzer|game-winn|game winn|as time expired|at the horn)", low):
         frame["kind"] = "game_winner"
         from engine.shots import ACTIONS
         action = next((w for w in sorted(ACTIONS, key=len, reverse=True)
@@ -236,10 +243,10 @@ def frame_with_rules(title, body=""):
         frame["kind"] = "big_game"     # "X scores 25 ... spoil Y's return" is X's game
     elif re.search(r"\bdebut\b", low):
         frame["kind"] = "debut"
-    elif re.search(r"\b(return|returns|returning|back from)\b", low):
+    elif re.search(r"\b(return|returns|returning|back from)\b", tlow):
         frame["kind"] = "injury_return"
     elif re.search(r"\b(out at least|to miss|will miss|out for|sprain|strain|injur|"
-                   r"contusion|ruled out|\(\w+\) to miss|blood clot|fitness to play|surgery)", low):
+                   r"contusion|ruled out|\(\w+\) to miss|blood clot|fitness to play|surgery)", tlow):
         frame["kind"] = "injury_out"
     elif re.search(r"\b(season-high|career-high|best game of the season)\b", low) and has_line:
         frame["kind"] = "season_high"
@@ -262,6 +269,7 @@ def frame_with_rules(title, body=""):
             else "other"
     if frame["kind"] in ("big_game", "season_high"):
         frame["stat_line"] = line
+    frame["legend"] = _legend(title, _players(title))
     return frame
 
 
@@ -360,11 +368,62 @@ QUESTIONS_BY_KIND = {
 }
 
 
+LEGEND_WORDS = (r"\b(territory|joins|joined|like|company|since|echoes|shades of|reminiscent|"
+                r"compared?|comparisons?|passes|passed|ties|tied|surpass(es|ed)?|record|"
+                r"only (other )?player|next)\b")
+
+
+def _career_years(name):
+    """(first, last) season start years from player_bio, or None."""
+    import sqlite3
+    from engine.handlers import DB_PATH
+    from engine.roster import get_players
+    ids = [p["id"] for p in get_players() if p["full_name"] == name]
+    if not ids:
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            row = conn.execute("SELECT from_year, to_year FROM player_bio WHERE player_id = ?",
+                               (ids[0],)).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return tuple(row) if row and row[0] and row[1] else None
+
+
+def _legend(title, players):
+    """The retired player a headline measures a current one against ("Wembanyama
+    is nearing Wilt territory"), or "". Only someone whose career ended before
+    the current player's began: two players of the same era (Draymond and Jimmy
+    Butler) are rivals or teammates, not a then-and-now comparison."""
+    if len(players) < 2 or not re.search(LEGEND_WORDS, title.lower()):
+        return ""
+    main = _career_years(players[0])
+    if not main:
+        return ""
+    for p in players[1:]:
+        other = _career_years(p)
+        if other and other[1] < main[0]:
+            return p
+    return ""
+
+
+def _legend_questions(frame):
+    """A current player and a legend from the headline: the two at the same age."""
+    legend, main = frame.get("legend"), frame["main_player"]
+    if not legend or not main or frame["kind"] in ("off_court", "highlights"):
+        return []
+    return [(f"{main} vs {legend} at the same age", "compare_at_age")]
+
+
 def questions(frame):
     """[(question, category)] for a frame, keeping only those the parser reads
     as intended with no skipped words."""
     out = []
-    for question, category in QUESTIONS_BY_KIND.get(frame["kind"], lambda f: [])(frame):
+    kind_questions = QUESTIONS_BY_KIND.get(frame["kind"], lambda f: [])(frame)
+    for question, category in _legend_questions(frame) + kind_questions:
         got, _ = parse(question)
         if got == category and not unread_words(question, got):
             out.append((question, category))

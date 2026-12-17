@@ -138,10 +138,27 @@ def test_frame_cache():
     assert conn.execute("SELECT source FROM headline_frames").fetchone()[0] == "model"
 
 
+def test_roundups_and_legends():
+    # a power-rankings summary that mentions a player in passing isn't about him
+    f = headlines.frame_with_rules("NBA Power Rankings: 76ers crashing back to net-rating reality; "
+                           "Heat take over top spot",
+                           "Meanwhile, here comes another injury, plus Stephen Curry's return "
+                           "continues floating the Warriors")
+    assert f["kind"] == "feature" and f["players"] == [], f
+    # "injury woes" in the summary doesn't make it an injury story; a retired
+    # player beside a current one asks for the two at the same age
+    f = headlines.frame_with_rules("Victor Wembanyama is nearing Wilt territory",
+                           "Wembanyama reflected on how the Spurs are thriving through "
+                           "their injury woes.")
+    assert f["kind"] != "injury_out", f
+    assert ("Victor Wembanyama vs Wilt Chamberlain at the same age",
+            "compare_at_age") in headlines.questions(f), headlines.questions(f)
+
+
 if __name__ == "__main__":
     failed = 0
     for test in (test_rules_frames, test_questions_pass_the_gate, test_frame_with_model,
-                 test_frame_cache):
+                 test_frame_cache, test_roundups_and_legends):
         try:
             test()
             print(f"PASS {test.__name__}")

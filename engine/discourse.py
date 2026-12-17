@@ -1,7 +1,8 @@
-"""Reddit/ESPN discourse scraper.
+"""Reddit / news discourse scraper.
 
-Reads fan discourse — Reddit r/nba (when credentials are set) or ESPN NBA
-news (always available, no auth) — and turns each post into stat questions
+Reads fan discourse — Reddit r/nba (when credentials are set) or NBA news
+from ESPN, The Athletic, CBS Sports and Yahoo Sports (public feeds, no auth;
+see FEEDS) — and turns each post into stat questions
 the query engine can answer. Headlines go through engine/headlines.py (a
 typed frame per story, questions by story kind, and a parse check); Reddit
 discussion themes ("medical advances / longevity") still map through
@@ -12,8 +13,10 @@ Reddit setup (optional, richer signal):
     then `pip install praw`.  Create a free "script" app at
     https://www.reddit.com/prefs/apps to get the credentials.
 
-ESPN fallback:
-    Works without any setup.  Uses site.api.espn.com (public, no key).
+News (default):
+    Works without any setup. ESPN's public news API plus the outlets' RSS
+    feeds, stories from about the last day and a half. Bleacher Report has no
+    public feed and blocks automated requests, so it isn't included.
 
 Public API
 ----------
@@ -89,14 +92,70 @@ def _espn_posts(limit):
     return posts
 
 
-def _fetch_posts(sort, limit):
-    """Try Reddit first; fall back to ESPN if credentials are missing."""
+# Outlets with public RSS feeds (headline, a sentence or two, link). Bleacher
+# Report blocks automated requests and has no public feed, so it isn't here.
+FEEDS = {
+    "The Athletic": "https://www.nytimes.com/athletic/rss/nba/",
+    "CBS Sports": "https://www.cbssports.com/rss/headlines/nba/",
+    "Yahoo Sports": "https://sports.yahoo.com/nba/rss/",
+}
+FEED_MAX_AGE_H = 36   # only stories from about the last day and a half
+FEED_PER_OUTLET = 15
+
+
+def _rss_posts(outlet, url, max_age_h=FEED_MAX_AGE_H, limit=FEED_PER_OUTLET):
+    """Recent items from one outlet's RSS feed as posts."""
+    import html
+    import xml.etree.ElementTree as ET
+    from datetime import datetime, timedelta, timezone
+    from email.utils import parsedate_to_datetime
+
+    req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        root = ET.fromstring(r.read())
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=max_age_h)
+    strip = lambda t: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(t or ""))).strip()
+    posts = []
+    for item in root.iter("item"):
+        title = strip(item.findtext("title"))
+        if not title:
+            continue
+        try:
+            when = parsedate_to_datetime(item.findtext("pubDate") or "")
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            if when < cutoff:
+                continue
+        except (TypeError, ValueError):
+            pass
+        posts.append({"title": title, "body": strip(item.findtext("description"))[:600],
+                      "url": (item.findtext("link") or "").strip(), "score": 0, "outlet": outlet})
+        if len(posts) >= limit:
+            break
+    return posts
+
+
+def _news_posts(limit):
+    """ESPN plus every RSS outlet; one outlet failing doesn't stop the rest."""
+    posts = []
     try:
-        return _reddit_posts(sort, limit), "reddit"
-    except (ImportError, KeyError):
-        return _espn_posts(limit), "espn"
+        posts += [{**p, "outlet": "ESPN"} for p in _espn_posts(limit)]
     except Exception:
-        return _espn_posts(limit), "espn"
+        pass
+    for outlet, url in FEEDS.items():
+        try:
+            posts += _rss_posts(outlet, url)
+        except Exception:
+            continue
+    return posts
+
+
+def _fetch_posts(sort, limit):
+    """r/nba when Reddit credentials are set; otherwise the news outlets."""
+    try:
+        return [{**p, "outlet": "r/nba"} for p in _reddit_posts(sort, limit)], "reddit"
+    except Exception:
+        return _news_posts(limit), "news"
 
 
 # ── Discussion themes ───────────────────────────────────────────────────────
@@ -203,13 +262,15 @@ def _playing(question):
     current = roster.current_season()
     if not current:
         return True          # this season's totals aren't loaded: can't tell
-    _, params = parse(question)
+    category, params = parse(question)
     names = [params.get("player")] + list(params.get("players") or [])
     names = [n for n in names if n]
     if not names:
         return True
     playing = {name.lower() for name in current.values()}
-    return all(n.lower() in playing for n in names)
+    # a current player against a legend ("Wemby vs Wilt at the same age") needs one
+    check = any if category == "compare_at_age" else all
+    return check(n.lower() in playing for n in names)
 
 
 # ── Main ────────────────────────────────────────────────────────────────────
@@ -230,7 +291,9 @@ def fetch_signals(sort="hot", limit=25):
         source_url    str   link back to that post
         score         int   upvotes of the best-scoring source post
         mentions      int   how many posts generated this question
-        source        str   "reddit" or "espn"
+        source        str   "reddit" or "news"
+        outlet        str   where the source post is from ("ESPN", "The Athletic", ...)
+        outlets       list  every outlet whose stories raised this question
     """
     import sqlite3
 
@@ -246,6 +309,8 @@ def fetch_signals(sort="hot", limit=25):
             for question, cat in headlines.questions(frame):
                 if _playing(question):
                     candidates.append((question, cat, frame["kind"], post))
+            if frame["main_player"]:
+                continue   # a story about one player: league-wide themes would be off topic
             combined = " ".join(t for t in (post["title"], post["body"]) if t)
             for question, _ in _theme_questions(combined):
                 cat, _ = parse(question)
@@ -256,8 +321,9 @@ def fetch_signals(sort="hot", limit=25):
     clusters: dict = {}
     for question, cat, kind, post in candidates:
         if question not in clusters:
-            clusters[question] = {"count": 0, "category": cat, "kind": kind, "best": post}
+            clusters[question] = {"count": 0, "category": cat, "kind": kind, "best": post, "posts": []}
         clusters[question]["count"] += 1
+        clusters[question]["posts"].append(post)
         if post["score"] > clusters[question]["best"]["score"]:
             clusters[question]["best"] = post
 
@@ -273,6 +339,8 @@ def fetch_signals(sort="hot", limit=25):
             "score": best["score"],
             "mentions": cl["count"],
             "source": source,
+            "outlet": best.get("outlet", "ESPN"),
+            "outlets": sorted({p.get("outlet", "ESPN") for p in cl["posts"]}),
         })
 
     # questions with a story angle (how rare a line is, what a shot is worth)
