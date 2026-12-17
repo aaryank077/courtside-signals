@@ -76,9 +76,23 @@ def test_playoff_per():
     assert star_a["deep_run"] and star_a["finals"]
 
 
+def test_primes_pieces():
+    """Best primes: seasons are labeled like ours, and numbers count against
+    each season's own qualified players (a 30-point scorer in a low-scoring
+    year stands out more than in a high-scoring one)."""
+    import pandas as pd
+    from engine import primes
+    assert primes._label(1991) == "1990-91" and primes._label(2000) == "1999-00"
+    df = pd.DataFrame({"season": [1960] * 4 + [2020] * 4,
+                       "pts": [10, 12, 14, 30, 20, 24, 28, 30]})
+    z = primes._z(df, "pts", pd.Series([True] * 8))
+    assert z[3] > z[7] > 0, z.tolist()     # 30 in 1960 is further above its league than 30 in 2020
+    assert [e[0] for e in primes.ERAS][0] == "All eras"
+
+
 if __name__ == "__main__":
     failed = 0
-    for test in (test_import, test_playoff_per):
+    for test in (test_import, test_playoff_per, test_primes_pieces):
         try:
             test()
             print(f"PASS {test.__name__}")

@@ -231,6 +231,22 @@ from 1996-97 on; this season's chart is fetched weekly, old ones once); and how
 the comparison's career went. Single-season record chases (none likely most
 years) sit collapsed at the bottom (`engine/contemporary.py`).
 
+**Best three-year primes** (Leaders tab, `engine/primes.py`): every star's
+seasons (an All-NBA pick, a top-five MVP finish or three All-Star games) scored
+in four groups, and each player's best three straight seasons ranked:
+team (championship, Finals MVP), honors (MVP 1st/2nd/3rd, Defensive Player
+of the Year, All-NBA and
+All-Defensive teams, All-Star, scoring title), numbers (points, rebounds,
+assists, steals, blocks, PER, Win Shares, BPM, each counted per standard
+deviation above that season's average starter, so every era is measured
+against its own league) and records (team's win % above .500, playoff wins). By default a player
+can appear more than once, for stretches that share no season (Jordan's first and
+second three-peats both make the top two); a switch (off by default) limits it to each player's best.
+Four preset formulas (Balanced, Rings first, Honors, Numbers only), every
+weight editable, and an era filter. Built from the Basketball-Reference zip on
+each `seed.py --advanced` run, plus stored titles, Finals MVPs and playoff
+games; the page does the math, so changing a weight re-ranks at once.
+
 **Leaders tab.** East and West standings (record, games back, last 10,
 streak, average point differential; lines under 6th and 10th for the playoff
 and play-in spots) and the scoring race at the top; below, one leaderboard for

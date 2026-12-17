@@ -174,8 +174,11 @@ def seed_advanced(path):
     from engine import advanced
     conn = sqlite3.connect(DB_PATH, timeout=60)
     n = advanced.load(conn, path)
-    conn.close()
     print(f"Loaded {n} player-seasons of advanced stats.")
+    from engine import primes
+    rows, players = primes.build(conn, path)
+    conn.close()
+    print(f"Built best-primes data: {rows} seasons for {players} players.")
 
 
 def seed_playoffs():

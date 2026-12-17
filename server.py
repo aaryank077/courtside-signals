@@ -17,6 +17,7 @@ Routes:
     GET /api/previews      JSON: previews of the next two days' games (engine/preview.py)
     GET /api/leaders       JSON: one leaderboard (?stat=&who=players|teams&scope=season|career&per=game|total)
     GET /api/leaders/catalog  JSON: the stats a leaderboard can show (for the searchable picker)
+    GET /api/primes        JSON: stars' seasons in pieces, for the best-primes formula
     GET /api/standings     JSON: East and West standings (record, games back, last 10, streak, margin)
     GET /api/live          JSON: today's live scores (ESPN, shared 30-second cache; engine/live.py)
 """
@@ -276,6 +277,19 @@ class Handler(SimpleHTTPRequestHandler):
             _LEADERS_CACHE["standings"] = (time.time(), body)
             return self._json(200, body)
 
+        if url.path == "/api/primes":
+            # every star's seasons in pieces; the page weighs and ranks them
+            hit = _LEADERS_CACHE.get("primes")
+            if hit and time.time() - hit[0] < 3600:
+                return self._json(200, hit[1])
+            from engine import primes
+            with _db() as conn:
+                body = primes.payload(conn)
+            if body is None:
+                return self._json(404, {"error": "Primes aren't built yet: run seed.py --advanced bballref.zip."})
+            _LEADERS_CACHE["primes"] = (time.time(), body)
+            return self._json(200, body)
+
         if url.path == "/api/leaders/catalog":
             from engine import leaders
             return self._json(200, leaders.catalog())
@@ -368,10 +382,16 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(500, {"error": "Something went wrong answering that."})
 
     def _json(self, status, body, headers=None):
-        data = json.dumps(body, ensure_ascii=False, default=str).encode()
+        data = json.dumps(body, ensure_ascii=False, default=str, separators=(",", ":")).encode()
         self.send_response(status)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
+        # big bodies (the primes data, projections) go gzipped when the browser takes it
+        if len(data) > 20_000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            import gzip
+            data = gzip.compress(data, compresslevel=6)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()

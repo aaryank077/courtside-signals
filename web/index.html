@@ -621,6 +621,66 @@
   .lb-title { font: 600 20px var(--display); margin: 0 0 2px; }
   .lb-note { font: 500 12px var(--label); color: var(--muted); margin: 0 0 10px; }
   .lb-table { width: 100%; border-collapse: collapse; }
+  /* best primes: four score groups, validated categorical colors (dataviz palette) */
+  :root { --g-team: #257de0; --g-honors: #f47230; --g-numbers: #00b894; --g-record: #f2a600; }
+  @media (prefers-color-scheme: dark) { :root { --g-team: #338ced; --g-honors: #e76624; --g-numbers: #00a888; --g-record: #d28e05; } }
+  .pr-head { margin-top: 48px; }
+  .pr-intro { color: var(--muted); font-size: 14px; margin: -4px 0 12px; max-width: 640px; }
+  .pr-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+  .pr-eras { flex-wrap: wrap; }
+  .seg button.pr-custom { cursor: default; }
+  /* an on/off switch, like a phone's settings */
+  .pr-switch { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--label); color: var(--muted); cursor: pointer; }
+  .pr-switch button { position: relative; width: 38px; height: 22px; border-radius: 11px; border: 0; padding: 0; cursor: pointer;
+                      background: var(--border); transition: background-color .2s ease; flex: none; }
+  .pr-switch button i { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+                        box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s ease; }
+  .pr-switch button[aria-checked="true"] { background: var(--accent); }
+  .pr-switch button[aria-checked="true"] i { transform: translateX(16px); }
+  .pr-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .pr-switch button, .pr-switch button i { transition: none; } }
+  .seg button.pr-custom[aria-pressed="false"] { opacity: .45; }
+  .pr-weights { margin: 4px 0 14px; }
+  .pr-weights summary { cursor: pointer; font: 600 13px var(--label); color: var(--accent); list-style: none; }
+  .pr-weights summary::-webkit-details-marker { display: none; }
+  .pr-weights summary::before { content: "▸ "; } .pr-weights[open] summary::before { content: "▾ "; }
+  .pr-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 10px; }
+  .pr-group { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+  .pr-group h4 { margin: 0 0 6px; font: 600 12px var(--label); letter-spacing: .08em; text-transform: uppercase;
+                 display: flex; align-items: center; gap: 6px; }
+  .pr-group h4 i, .pr-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .pr-group label { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0;
+                    font: 500 13px var(--label); border-top: 1px solid var(--border); }
+  .pr-group label small { display: block; color: var(--muted); font-size: 11px; }
+  .pr-group input { width: 58px; font: 600 13px var(--label); padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border);
+                    background: var(--bg); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+  .pr-legend { display: flex; flex-wrap: wrap; gap: 14px; font: 500 12px var(--label); color: var(--muted); margin: 0 0 8px; }
+  .pr-legend i { margin-right: 5px; vertical-align: -1px; }
+  .pr-list { list-style: none; margin: 0; padding: 0; transition: opacity .16s ease; }
+  .pr-row { border-bottom: 1px solid var(--border); }
+  .pr-row > summary { display: grid; grid-template-columns: 26px 44px minmax(0, 1fr) minmax(120px, 2fr) 54px; gap: 10px;
+                      align-items: center; padding: 8px 2px; cursor: pointer; list-style: none; }
+  .pr-row > summary::-webkit-details-marker { display: none; }
+  .pr-row > summary:hover { background: var(--raised); }
+  .pr-rank { color: var(--muted); text-align: right; font: 500 13px var(--label); }
+  .pr-row img { width: 44px; height: 33px; object-fit: cover; object-position: top; border-radius: 6px; background: var(--raised); }
+  .pr-who b { display: block; font: 600 15px var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pr-who span { font: 500 12px var(--label); color: var(--muted); }
+  .pr-bar { display: flex; height: 12px; gap: 2px; }
+  .pr-bar span { height: 100%; min-width: 0; }
+  .pr-bar span:first-child { border-radius: 4px 0 0 4px; } .pr-bar span:last-child { border-radius: 0 4px 4px 0; }
+  .pr-nth { font: 600 11px var(--label); color: var(--muted); letter-spacing: .02em; }
+  .pr-pts { text-align: right; font: 700 16px var(--label); font-variant-numeric: tabular-nums; }
+  .pr-seasons { margin: 0 0 10px 80px; padding: 0; list-style: none; display: grid; gap: 4px; }
+  .pr-seasons li { font: 500 13px var(--label); color: var(--muted); }
+  .pr-seasons li b { color: var(--text); font-weight: 600; margin-right: 6px; }
+  .pr-note { font: 500 12px var(--label); color: var(--muted); margin: 10px 0 0; max-width: 720px; }
+  @media (max-width: 640px) {
+    .pr-row > summary { grid-template-columns: 22px 36px minmax(0, 1fr) 46px; }
+    .pr-row > summary .pr-bar { grid-column: 3 / 5; grid-row: 2; }
+    .pr-row img { width: 36px; height: 27px; }
+    .pr-seasons { margin-left: 32px; }
+  }
   .table-note { font: 500 12px var(--label); color: var(--muted); margin: 8px 4px 0; }
   .table-wrap td b { font-weight: 700; color: var(--text); }
   .lb-table th { font: 600 11px var(--label); text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
@@ -808,6 +868,19 @@
     </div>
     <div class="lb-chips" id="lb-chips"></div>
     <div id="lb-body"><p class="status">Loading…</p></div>
+
+    <h2 class="kicker pr-head" id="primes"><span class="dot"></span>Best three-year primes</h2>
+    <p class="pr-intro">Points for what a player won and how far above his league he played, over three straight seasons.
+      Pick a formula or set your own weights.</p>
+    <div class="pr-controls">
+      <div class="seg" role="group" aria-label="Formula" id="pr-preset"></div>
+      <div class="seg pr-eras" role="group" aria-label="Era" id="pr-era"></div>
+      <label class="pr-switch"><span>One stretch per player</span>
+        <button type="button" role="switch" aria-checked="false" id="pr-one" aria-label="One stretch per player"><i></i></button>
+      </label>
+    </div>
+    <details class="pr-weights" id="pr-weights"><summary>Adjust the weights</summary><div class="pr-groups" id="pr-groups"></div></details>
+    <div id="pr-body"><p class="status">Loading…</p></div>
   </section>
 
   <article class="reader" id="story" hidden aria-live="polite"></article>
@@ -2421,6 +2494,7 @@ async function loadLeaderTop() {
 }
 async function loadLeaders() {
   loadLeaderTop();
+  loadPrimes();
   if (!LB.catalog) {
     LB.catalog = await fetch("/api/leaders/catalog").then((r) => (r.ok ? r.json() : [])).catch(() => []);
     ["who", "scope", "per"].forEach((key) => document.querySelectorAll(`#lb-${key} button`).forEach((b) =>
@@ -2547,6 +2621,175 @@ function lbWireSearch() {
     else if (e.key === "Escape") close();
   });
 }
+// ---------------------------------------------------------------- best primes
+// Three straight seasons, scored with weights anyone can change. The server
+// sends each star's seasons in pieces (/api/primes, engine/primes.py); the page
+// adds them up, finds each player's best three-season stretch and ranks them.
+// Numbers count per standard deviation above that season's average qualified
+// player, so every era is measured against its own league.
+const PR_GROUPS = [
+  { id: "team", label: "Team", items: [["title", "Championship"], ["fmvp", "Finals MVP"]] },
+  { id: "honors", label: "Honors", items: [["mvp1", "MVP"], ["mvp2", "MVP 2nd"], ["mvp3", "MVP 3rd"], ["dpoy", "Defensive Player of the Year"],
+      ["nba1", "All-NBA 1st team"], ["nba2", "All-NBA 2nd team"], ["nba3", "All-NBA 3rd team"],
+      ["def1", "All-Defensive 1st team"], ["def2", "All-Defensive 2nd team"], ["star", "All-Star"], ["scoring", "Scoring title"]] },
+  { id: "numbers", label: "Numbers", note: "per standard deviation above the season's average starter",
+    items: [["pts", "Points a game"], ["reb", "Rebounds a game"], ["ast", "Assists a game"], ["stl", "Steals a game"],
+            ["blk", "Blocks a game"], ["per", "PER"], ["ws", "Win Shares"], ["bpm", "Box Plus/Minus"]] },
+  { id: "record", label: "Records", items: [["reg", "Regular season", "per 10 points of win % above .500"],
+      ["po", "Playoff wins", "per win"]] },
+];
+const PR_PRESETS = {
+  "Balanced": { title: 4, fmvp: 3, mvp1: 5, mvp2: 3, mvp3: 2, dpoy: 2.5, nba1: 3, nba2: 2, nba3: 1, def1: 2, def2: 1, star: 1, scoring: 2,
+                pts: 1, reb: 0.5, ast: 0.5, stl: 0.25, blk: 0.25, per: 0.5, ws: 1, bpm: 0.5, reg: 1, po: 0.15 },
+  "Rings first": { title: 8, fmvp: 5, mvp1: 3, mvp2: 1.5, mvp3: 1, dpoy: 1.5, nba1: 2, nba2: 1, nba3: 0.5, def1: 1, def2: 0.5, star: 0.5, scoring: 1,
+                   pts: 0.5, reb: 0.25, ast: 0.25, stl: 0, blk: 0, per: 0.25, ws: 0.5, bpm: 0.25, reg: 1, po: 0.3 },
+  "Honors": { title: 2, fmvp: 2, mvp1: 5, mvp2: 2, mvp3: 1, dpoy: 2.5, nba1: 4, nba2: 2, nba3: 1, def1: 2, def2: 1, star: 1, scoring: 2,
+              pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, per: 0, ws: 0, bpm: 0, reg: 0, po: 0 },
+  "Numbers only": { title: 0, fmvp: 0, mvp1: 0, mvp2: 0, mvp3: 0, dpoy: 0, nba1: 0, nba2: 0, nba3: 0, def1: 0, def2: 0, star: 0, scoring: 0,
+                    pts: 1.5, reb: 1, ast: 1, stl: 0.5, blk: 0.5, per: 1, ws: 1.5, bpm: 1, reg: 0, po: 0 },
+};
+const PR = { data: null, preset: "Balanced", w: { ...PR_PRESETS.Balanced }, era: 0, seasons: null, one: false };
+const prColor = { team: "var(--g-team)", honors: "var(--g-honors)", numbers: "var(--g-numbers)", record: "var(--g-record)" };
+
+function prSeasonScore(r, w) {
+  const z = (v) => (v == null ? 0 : Math.max(0, v));
+  const team = (r.title ? w.title : 0) + (r.finals_mvp ? w.fmvp : 0);
+  const honors = (r.mvp_rank === 1 ? w.mvp1 : r.mvp_rank === 2 ? w.mvp2 : r.mvp_rank === 3 ? w.mvp3 : 0)
+    + (r.dpoy ? w.dpoy : 0)
+    + (r.all_nba === 1 ? w.nba1 : r.all_nba === 2 ? w.nba2 : r.all_nba === 3 ? w.nba3 : 0)
+    + (r.all_def === 1 ? w.def1 : r.all_def === 2 ? w.def2 : 0)
+    + (r.all_star ? w.star : 0) + (r.scoring_title ? w.scoring : 0);
+  const numbers = z(r.z_pts) * w.pts + z(r.z_reb) * w.reb + z(r.z_ast) * w.ast + z(r.z_stl) * w.stl + z(r.z_blk) * w.blk
+    + z(r.z_per) * w.per + z(r.z_ws) * w.ws + z(r.z_bpm) * w.bpm;
+  const games = (r.team_w || 0) + (r.team_l || 0);
+  const record = (games ? Math.max(0, r.team_w / games - 0.5) * 10 * w.reg : 0) + (r.po_w || 0) * w.po;
+  return { team, honors, numbers, record, total: team + honors + numbers + record };
+}
+
+// each season as a short line: "MVP · champion · Finals MVP · 1st All-NBA · 30.1/6.9/5.4 · 61-21"
+function prSeasonText(r) {
+  const bits = [];
+  if (r.title) bits.push("champion");
+  if (r.finals_mvp) bits.push("Finals MVP");
+  if (r.mvp_rank) bits.push(r.mvp_rank === 1 ? "MVP" : `MVP ${r.mvp_rank === 2 ? "2nd" : r.mvp_rank === 3 ? "3rd" : r.mvp_rank + "th"}`);
+  if (r.dpoy) bits.push("Defensive Player of the Year");
+  if (r.all_nba) bits.push(`${["", "1st", "2nd", "3rd"][r.all_nba]}-team All-NBA`);
+  if (r.all_def) bits.push(`${["", "1st", "2nd"][r.all_def]}-team All-Defensive`);
+  if (r.scoring_title) bits.push("scoring title");
+  if (r.all_star && !r.all_nba) bits.push("All-Star");
+  bits.push(`${r.pts}/${r.reb}/${r.ast}`);
+  if (r.team_w != null) bits.push(`${r.team_w}-${r.team_l}`);
+  if (r.po_w || r.po_l) bits.push(`${r.po_w}-${r.po_l} playoffs`);
+  return bits.join(" · ");
+}
+
+function prRank() {
+  const { lo, hi } = (() => { const e = PR.data.eras[PR.era]; return { lo: e.from || "0000", hi: e.to || "9999" }; })();
+  // every three-season window, then per player the best ones that share no
+  // season: take his top window, drop any that overlap it, take the next...
+  const best = [];
+  for (const [id, seasons] of PR.seasons) {
+    const windows = [];
+    for (let i = 0; i + 2 < seasons.length; i++) {
+      const three = seasons.slice(i, i + 3);
+      if (three[0].season < lo || three[2].season > hi) continue;
+      const parts = three.map((r) => prSeasonScore(r, PR.w));
+      const sum = { team: 0, honors: 0, numbers: 0, record: 0, total: 0 };
+      parts.forEach((p) => Object.keys(sum).forEach((k) => { sum[k] += p[k]; }));
+      if (sum.total > 0) windows.push({ id, start: i, three, parts, sum });
+    }
+    windows.sort((a, b) => b.sum.total - a.sum.total);
+    const taken = [];
+    for (const w of windows) {
+      if (taken.every((t) => Math.abs(t.start - w.start) >= 3)) taken.push(w);
+      if (PR.one) break;   // "One per player": just his best
+    }
+    best.push(...taken);
+  }
+  best.sort((a, b) => b.sum.total - a.sum.total);
+  // a player's second or third prime is labeled as such
+  const seen = new Map();
+  for (const p of best) { const n = (seen.get(p.id) || 0) + 1; seen.set(p.id, n); p.nth = n; }
+  return best.slice(0, 25);
+}
+
+function prDraw() {
+  const list = prRank();
+  if (!list.length) { $("pr-body").replaceChildren(el("p", { class: "status" }, "Nothing scores with these weights.")); return; }
+  const max = list[0].sum.total;
+  const legend = el("p", { class: "pr-legend" }, ...PR_GROUPS.map((g) => el("span", {}, el("i", { style: `background: ${prColor[g.id]}` }), g.label)));
+  const rows = list.map((p, i) => {
+    const [name, nbaId] = PR.data.players[p.id] || [p.id, null];
+    const span = `${p.three[0].season} to ${p.three[2].season}`;
+    const bar = el("span", { class: "pr-bar", role: "img",
+      "aria-label": PR_GROUPS.map((g) => `${g.label} ${p.sum[g.id].toFixed(1)}`).join(", ") },
+      ...PR_GROUPS.filter((g) => p.sum[g.id] > 0).map((g) => el("span", {
+        style: `width: ${(p.sum[g.id] / max * 100).toFixed(2)}%; background: ${prColor[g.id]}`,
+        title: `${g.label}: ${p.sum[g.id].toFixed(1)} points` })));
+    return el("li", {}, el("details", { class: "pr-row" },
+      el("summary", {},
+        el("span", { class: "pr-rank" }, String(i + 1)),
+        nbaId ? el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${nbaId}.png`, alt: "", loading: "lazy" }) : el("span", {}),
+        el("span", { class: "pr-who" }, el("b", {}, name, p.nth > 1 ? el("small", { class: "pr-nth" }, ` ${p.nth === 2 ? "2nd" : p.nth === 3 ? "3rd" : p.nth + "th"} stretch`) : ""), el("span", {}, `${span} · ages ${p.three[0].age}-${p.three[2].age} · ${p.three.map((r) => r.team).filter((t, j, a) => a.indexOf(t) === j).join(", ")}`)),
+        bar, el("span", { class: "pr-pts" }, p.sum.total.toFixed(1))),
+      el("ul", { class: "pr-seasons" }, ...p.three.map((r, j) => el("li", {}, el("b", {}, `${r.season} · ${p.parts[j].total.toFixed(1)}`), prSeasonText(r))))));
+  });
+  const era = PR.data.eras[PR.era];
+  $("pr-body").replaceChildren(legend, el("ol", { class: "pr-list" }, ...rows),
+    el("p", { class: "pr-note" }, (PR.one ? "Each player's best stretch only" : "A player can appear more than once, for stretches that share no season")
+      + `${era.from ? `; all three seasons within ${era.label.toLowerCase()}` : ""}. `
+      + "Click a player for each season. Numbers are measured against each season's league, so eras compare fairly; "
+      + "some pieces didn't exist early on (steals, blocks and BPM before 1973-74, All-Defensive before 1968-69, "
+      + "Finals MVP before 1969, MVP before 1955-56, Defensive Player of the Year before 1982-83), so older primes score less on those. Basketball-Reference and NBA.com, "
+      + "complete seasons through last season."));
+}
+
+function prSetPreset(name) {
+  PR.preset = name;
+  if (PR_PRESETS[name]) PR.w = { ...PR_PRESETS[name] };
+  document.querySelectorAll("#pr-preset button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === name ? "true" : "false"));
+  document.querySelectorAll("#pr-groups input").forEach((inp) => { inp.value = PR.w[inp.name]; });
+}
+
+async function loadPrimes() {
+  if (PR.data) return;
+  const d = await fetch("/api/primes").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!d) { $("pr-body").replaceChildren(el("p", { class: "status" }, "Primes aren't built yet: run seed.py --advanced bballref.zip.")); return; }
+  PR.data = d;
+  // rows -> objects, grouped by player, oldest first
+  PR.seasons = new Map();
+  for (const row of d.rows) {
+    const r = Object.fromEntries(d.columns.map((c, i) => [c, row[i]]));
+    if (!PR.seasons.has(r.bref_id)) PR.seasons.set(r.bref_id, []);
+    PR.seasons.get(r.bref_id).push(r);
+  }
+  // "Custom" lights up when a weight is edited; it isn't clickable itself
+  $("pr-preset").replaceChildren(...[...Object.keys(PR_PRESETS), "Custom"].map((n) => el("button", { type: "button", "data-v": n,
+    "aria-pressed": n === PR.preset ? "true" : "false", ...(n === "Custom" ? { tabindex: "-1", class: "pr-custom" } : {}),
+    onclick: () => { if (n !== "Custom") { prSetPreset(n); prDraw(); } } }, n)));
+  $("pr-era").replaceChildren(...d.eras.map((e, i) => el("button", { type: "button", "aria-pressed": i === PR.era ? "true" : "false",
+    onclick: (ev) => { PR.era = i; ev.currentTarget.parentNode.querySelectorAll("button").forEach((b, j) => b.setAttribute("aria-pressed", j === i ? "true" : "false")); prDraw(); } },
+    e.label)));
+  $("pr-one").addEventListener("click", (ev) => {
+    PR.one = !PR.one;
+    ev.currentTarget.setAttribute("aria-checked", PR.one ? "true" : "false");
+    prDraw();
+  });
+  let timer = null;
+  $("pr-groups").replaceChildren(...PR_GROUPS.map((g) => el("div", { class: "pr-group" },
+    el("h4", {}, el("i", { style: `background: ${prColor[g.id]}` }), g.label),
+    g.note ? el("p", { class: "pr-note", style: "margin: 0 0 4px" }, g.note) : "",
+    ...g.items.map(([k, label, sub]) => el("label", {}, el("span", {}, label, sub ? el("small", {}, sub) : ""),
+      el("input", { type: "number", name: k, min: "0", max: "20", step: k === "po" ? "0.05" : "0.25", value: String(PR.w[k]),
+        oninput: (ev) => {
+          PR.w[k] = Math.max(0, Number(ev.target.value) || 0);
+          PR.preset = "Custom";
+          document.querySelectorAll("#pr-preset button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === "Custom" ? "true" : "false"));
+          clearTimeout(timer); timer = setTimeout(prDraw, 120);
+        } }))))));
+  prDraw();
+}
+
 function openLeaders(stat, scope, per) {
   LB.stat = stat;
   if (stat && stat.startsWith("t_")) LB.who = "teams"; else { LB.who = "players"; LB.scope = scope || "season"; }
