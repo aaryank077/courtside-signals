@@ -152,9 +152,61 @@ def test_trade_merge():
     assert "A" in m2["conflicts"] and "A" not in {x["player"] for x in m2["moves"]}
 
 
+def test_multi_team_and_headlines():
+    from engine import trades as T
+    from engine.discourse import short_headline
+    d = T.parse("In a four-team deal, the Lakers are sending Austin Reaves to the Kings, the Kings are "
+                "sending Zach LaVine to the Nuggets, the Nuggets are sending Jamal Murray to the Lakers and "
+                "the Clippers are sending Kris Dunn to the Kings.")
+    assert d and set(d["teams"]) == {"LAL", "SAC", "DEN", "LAC"} and len(d["moves"]) == 4
+    d = T.parse("Lakers, Kings, Nuggets agree to three-team trade sending Austin Reaves to Sacramento, "
+                "Jamal Murray to Los Angeles and Zach LaVine to Denver")
+    assert d and {m["player"]: m["to"] for m in d["moves"]}["Jamal Murray"] == "LAL"
+    assert short_headline("Bulls' Caleb Wilson uncertain of return date from hand injury but 'feels great'") \
+        == "Bulls' Caleb Wilson uncertain of return date from hand injury"
+    assert short_headline("Sources: Nuggets trading Gordon to Clippers for Hachimura, Jones, Dunn") \
+        == "Nuggets trading Gordon to Clippers for Hachimura, Jones, Dunn"
+    assert len(short_headline("James Harden has 26 points, Evan Mobley adds 24 to lead weary Cavaliers in "
+                              "130-112 win over Magic")) <= 72
+
+
+def test_team_profile():
+    from engine import team_profile as TP
+    conn = _db()
+    d = TP.game_factors(conn)
+    t0 = d[d["team"] == "T00"]
+    # T00 out-shoots everyone and wins every game it plays here
+    assert t0["won_efg"].all() and t0["win"].all()
+    lg = TP.league_battles(d)
+    assert set(lg) == set(TP.BATTLES)
+
+
+def test_deciding_factor():
+    """The edge to watch is a mismatch that decides games: a huge turnover gap
+    that doesn't move AAA's record loses to a smaller shooting gap that does."""
+    import pandas as pd
+    from engine import preview as PV
+    ranks = {"AAA": {"off_efg_rank": 8, "off_tov_pct_rank": 1, "off_orb_pct_rank": 15, "off_ft_rate_rank": 15,
+                     "def_efg_rank": 15, "def_tov_pct_rank": 15, "def_orb_pct_rank": 15, "def_ft_rate_rank": 15},
+             "BBB": {"off_efg_rank": 15, "off_tov_pct_rank": 15, "off_orb_pct_rank": 15, "off_ft_rate_rank": 15,
+                     "def_efg_rank": 18, "def_tov_pct_rank": 30, "def_orb_pct_rank": 15, "def_ft_rate_rank": 15}}
+    prof = pd.DataFrame(ranks).T
+    rows = []
+    for i in range(20):
+        win = i % 2 == 0
+        for team in ("AAA", "BBB"):
+            w = win if team == "AAA" else not win
+            # shooting decides every game; turnovers are a coin flip
+            rows.append({"team": team, "win": w, "won_efg": w, "won_tov": i % 4 < 2,
+                         "won_orb": i % 3 == 0, "won_ftr": i % 5 < 2, "won_fg3": w})
+    d = pd.DataFrame(rows)
+    pick = PV.deciding_factor(None, prof, "AAA", "BBB", d)
+    assert pick["off"] == "AAA" and pick["k"] == "efg", pick
+
+
 if __name__ == "__main__":
     failed = 0
-    for test in (test_profiles_and_mismatch, test_player_vs_player, test_live_parse, test_stars, test_sunset, test_trade_parse, test_trade_merge):
+    for test in (test_profiles_and_mismatch, test_player_vs_player, test_live_parse, test_stars, test_sunset, test_trade_parse, test_trade_merge, test_multi_team_and_headlines, test_team_profile, test_deciding_factor):
         try:
             test()
             print(f"PASS {test.__name__}")

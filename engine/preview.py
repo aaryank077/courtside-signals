@@ -132,6 +132,53 @@ def best_factor(profiles, home, away):
     return best[1:] if best else None
 
 
+SHRINK_GAMES = 8   # a team's battle record is pulled toward the league's by this many games
+MIN_SWING = 0.12   # winning the battle has to lift the team's win % by this much
+
+
+def _swing(d, team, battle, league):
+    """How much winning this battle changes the team's chance of winning the
+    game (win % when they win it minus win % when they lose it), pulled toward
+    the league's swing when the team has few games on one side."""
+    mine = d[d["team"] == team]
+    won, lost = mine[mine[f"won_{battle}"]], mine[~mine[f"won_{battle}"]]
+    lw, ll = league
+    pw = (won["win"].sum() + SHRINK_GAMES * lw) / (len(won) + SHRINK_GAMES)
+    pl = (lost["win"].sum() + SHRINK_GAMES * ll) / (len(lost) + SHRINK_GAMES)
+    return float(pw - pl)
+
+
+def deciding_factor(conn, profiles, home, away, d=None):
+    """The one thing to watch in a game: the factor where one side's offense
+    outranks the other's defense AND that battle decides games for these two
+    teams. Score = rank gap x how much the battle swings their records, the
+    team with the edge counting double (an edge in something that doesn't
+    move its own record isn't one to watch; MIN_SWING). Returns
+    {off, dfn, k, o_rank, d_rank, mismatch, swing, swing_off} or None."""
+    from engine import team_profile as TP
+    if home not in profiles.index or away not in profiles.index:
+        return None
+    d = TP.game_factors(conn) if d is None else d
+    if d.empty:
+        return None
+    best = None
+    for off, dfn in ((home, away), (away, home)):
+        o, df_ = profiles.loc[off], profiles.loc[dfn]
+        for k in FACTORS:
+            b = TP.FACTOR_BATTLE[k]
+            league = (float(d.loc[d[f"won_{b}"], "win"].mean()), float(d.loc[~d[f"won_{b}"], "win"].mean()))
+            o_rank, d_rank = int(o[f"off_{k}_rank"]), int(df_[f"def_{k}_rank"])
+            gap = d_rank - o_rank                      # >0: the offense is better than the defense
+            s_off, s_dfn = _swing(d, off, b, league), _swing(d, dfn, b, league)
+            swing = (2 * s_off + s_dfn) / 3
+            score = max(gap, 0) * max(swing, 0) if s_off >= MIN_SWING else 0
+            if best is None or score > best["score"] or (best["score"] == 0 and gap > best["gap"]):
+                best = {"off": off, "dfn": dfn, "k": k, "o_rank": o_rank, "d_rank": d_rank,
+                        "gap": gap, "swing": swing, "swing_off": s_off, "score": score,
+                        "mismatch": o_rank <= 10 and d_rank >= 21}
+    return best
+
+
 def factor_text(profiles, off, dfn, k, names):
     """'Look at offensive rebounding. The Hawks grab 31.2% of their own misses
     (5th); the Nuggets let opponents grab 30.9% of theirs (26th).'"""
@@ -352,23 +399,31 @@ def build(conn, game):
         if not (TEAMS.get(t) or [""])[0][:1].isdigit() else TEAMS[t][0]
     aw, hw = word(away, aname), word(home, hname)
 
-    # one line: the edge, if the four factors show one
+    # one line: what decides this game. The factor where one side's offense
+    # meets a weaker defense and that battle swings both teams' records
+    # (deciding_factor); said only when it's a real mismatch or it really
+    # decides their games
+    from engine import team_profile as TP
     profiles = team_profiles(conn)
+    d = TP.game_factors(conn) if len(profiles) else pd.DataFrame()
+    pick = deciding_factor(conn, profiles, home, away, d) if len(profiles) else None
     edge = ""
-    if home in profiles.index and away in profiles.index:
-        f = key_factors(profiles, home, away, limit=1)
-        if f:
-            off, dfn, k, label, o_rank, d_rank, _ = f[0]
-            n = {home: hname, away: aname}
-            edge = (f"Edge to watch: the {n[off]} are {_ordinal(o_rank)} in {label}; the "
-                    f"{n[dfn]} allow the {_ordinal(31 - d_rank)}-worst.")
+    n = {home: hname, away: aname}
+    if pick and pick["score"] > 0 and (pick["mismatch"] or pick["swing"] >= 0.25):
+        off, dfn, k = pick["off"], pick["dfn"], pick["k"]
+        label = FACTORS[k][0]
+        against = (f"the {n[dfn]} allow the {_ordinal(31 - pick['d_rank'])}-worst" if pick["d_rank"] >= 21
+                   else f"the {n[dfn]} are {_ordinal(pick['d_rank'])} at stopping it")
+        edge = f"Edge to watch: the {n[off]} are {_ordinal(pick['o_rank'])} in {label}; {against}."
+        bt = TP.battle(TP.team_report(conn, off, d), TP.FACTOR_BATTLE[k])
+        if bt:
+            edge += f" The {n[off]} are {TP.record_text(bt)}."
 
     # the questions
     # the one specific thing to watch, as a question: "Hawks offensive rebounding vs the Nuggets"
     words = {home: hw, away: aw}
-    bf = best_factor(profiles, home, away) if len(profiles) else None
-    qs = ([(f"{words[bf[0]]} {FACTOR_WORDS[bf[2]]} vs the {words[bf[1]]}", "team_matchup")]
-          if bf else [(f"{aw} vs {hw} key stats", "team_matchup")])
+    qs = ([(f"{words[pick['off']]} {FACTOR_WORDS[pick['k']]} vs the {words[pick['dfn']]}", "team_matchup")]
+          if pick else [(f"{aw} vs {hw} key stats", "team_matchup")])
 
     # this season's meetings, oldest first, from each side ("W", "L"): shown as
     # chips by the team names

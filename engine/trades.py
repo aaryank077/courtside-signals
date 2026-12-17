@@ -49,6 +49,18 @@ def _teams_in(text):
     return [a for _, a in sorted(hits)]
 
 
+def _place(text, context):
+    """A team from a name or city ("Kings", "Sacramento"); "Los Angeles" / "LA"
+    is whichever LA team the report mentions, if only one is."""
+    team = _team_in(text)
+    if team:
+        return team
+    if re.search(r"\b(los angeles|l\.?a\.?)\b", text, re.I):
+        la = [t for t in _teams_in(context) if t in ("LAL", "LAC")]
+        return la[0] if len(la) == 1 else None
+    return None
+
+
 def _team_in(text):
     t = _teams_in(text)
     return t[0] if t else None
@@ -126,6 +138,43 @@ def parse(text):
                     moves = [{"player": n, "from": a, "to": b} for n in out_p] + \
                             [{"player": n, "from": b, "to": a} for n in in_p]
                     return _deal([a, b], moves, picks, text)
+    # "the Lakers are sending A to the Kings, the Kings are sending B to the
+    # Nuggets ..." (a chain of sends, any number of teams)
+    sends = re.findall(r"(?:the\s+)?([A-Za-z0-9 .]+?)\s+(?:are|is|will be)?\s*(?:sending|send|sends|shipping|ships|trading|trades)\s+"
+                       r"(.+?)\s+to\s+(?:the\s+)?([A-Za-z0-9 .]+?)(?=,|;|\.|\s+and\s+the\s|\s+while\s|$)", t, re.I)
+    chain = [(_place(f, t), items, _place(to, t)) for f, items, to in sends]
+    chain = [(f, items, to) for f, items, to in chain if f and to and f != to]
+    if len(chain) >= 2:
+        teams = list(dict.fromkeys([x for f, _, to in chain for x in (f, to)]))
+        moves, picks, all_items, names = [], [], [], []
+        for f, items, to in chain:
+            parts = _split(items)
+            all_items += parts
+            for n in _resolve(parts, [f, to], rosters):
+                moves.append({"player": n, "from": f, "to": to})
+                names.append(n)
+            picks += [{"what": i, "to": to} for i in parts if PICK.search(i)]
+        if moves and not _misread(all_items, names):
+            return _deal(teams, moves, picks, text)
+    # "... three-team trade sending A to Sacramento, B to Los Angeles and C to Denver"
+    m = re.search(r"\b(?:sending|sends|send|shipping|ships|with)\s+(.+)$", t, re.I)
+    if m and len(_teams_in(t)) >= 2:
+        legs = re.findall(r"(.+?)\s+to\s+(?:the\s+)?([A-Za-z .]+?)(?:,\s*(?:and\s+)?|\s+and\s+|;|$)", m.group(1))
+        legs = [(items, _place(to, t)) for items, to in legs]
+        legs = [(items, to) for items, to in legs if to]
+        if len(legs) >= 2:
+            teams = list(dict.fromkeys(_teams_in(t) + [to for _, to in legs]))
+            moves, picks, all_items, names = [], [], [], []
+            for items, to in legs:
+                parts = _split(items)
+                all_items += parts
+                for n in _resolve(parts, [x for x in teams if x != to] + [to], rosters):
+                    src = rosters.get(n)
+                    moves.append({"player": n, "from": src if src != to else None, "to": to})
+                    names.append(n)
+                picks += [{"what": i, "to": to} for i in parts if PICK.search(i)]
+            if moves and not _misread(all_items, names):
+                return _deal(teams, moves, picks, text)
     # "the Pistons get A; the Nets get B and a second; the Kings get C"
     clauses = re.findall(rf"(?:the\s+)?([A-Za-z0-9 .]+?)\s+{GETS}\s+(.+?)(?=(?:[;.]|,?\s+(?:while|and|with)\s+the\s+[A-Za-z0-9 .]+?\s+{GETS}\b)|$)",
                          t, re.I)
@@ -228,12 +277,16 @@ def store(conn, deal):
     return deal
 
 
+ANALYSIS_VERSION = 2   # bump when the breakdown changes, so stored ones are rebuilt
+
+
 def _analyze_stored(conn, rid, deal):
     try:
         out = analyze(conn, deal)
     except Exception:
         return
-    blob = {"answer": out["answer"], "chart": out["chart"], "table": out["table"].to_dict("records")}
+    blob = {"v": ANALYSIS_VERSION, "answer": out["answer"], "chart": out["chart"],
+            "table": out["table"].to_dict("records")}
     conn.execute("UPDATE trade_deals SET analysis = ?, analyzed = ? WHERE id = ?",
                  (json.dumps(blob, default=str), datetime.now().isoformat(timespec="seconds"), rid))
     conn.commit()
@@ -250,7 +303,10 @@ def find(conn, players):
         d = json.loads(blob)
         everyone = {m["player"] for m in d["moves"]}
         if all(p in everyone for p in players):
-            return d, (json.loads(analysis) if analysis else None)
+            ready = json.loads(analysis) if analysis else None
+            if ready and ready.get("v") != ANALYSIS_VERSION:
+                ready = None             # built by an older version: the caller rebuilds it
+            return d, ready
     return None, None
 
 
@@ -400,17 +456,26 @@ def analyze(conn, deal):
             parts.append(line + ".")
     if deal.get("conflicts"):
         parts.append("Reports disagree on " + ", ".join(deal["conflicts"]) + ", so they're left out until it's clear.")
+    from engine import team_profile as TP
+    factors = TP.game_factors(conn)
     panels = []
     for t in teams:
         needs = []
+        rep = TP.team_report(conn, t, factors)
         for k, label, rank in team_needs(conn, t):
             stat, up = NEEDS[k][1], NEEDS[k][2]
             vin, vout = _side_value(gets[t], stat), _side_value(gives[t], stat)
             if vin is None or vout is None:
                 continue
             word, kind = STAT_WORDS[stat]
+            bt = TP.battle(rep, TP.FACTOR_BATTLE.get(k))
+            cost = None
+            if bt and sum(bt["lost"]) >= 3:
+                (w, l) = bt["lost"]
+                cost = f"{w}-{l} when they lose the {bt['label']} battle"
             needs.append({"label": label, "rank": _ordinal(rank), "stat": word, "in": _fmt(vin, kind),
-                          "out": _fmt(vout, kind), "helps": bool((vin > vout) if up else (vin < vout))})
+                          "out": _fmt(vout, kind), "helps": bool((vin > vout) if up else (vin < vout)),
+                          "cost": cost})
         card = lambda r: {"player": r["player"], "line": f"{r.get('ppg', '–')} / {r.get('rpg', '–')} / {r.get('apg', '–')}",
                           "mpg": r.get("mpg"), "bpm": None if r.get("bpm") is None else round(r["bpm"], 1)}
         panels.append({"team": t, "name": champions.team_name(names, t, CURRENT_SEASON), "logo": f"/img/teams/{t}.svg",

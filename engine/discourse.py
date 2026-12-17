@@ -236,6 +236,51 @@ _THEMES = [
 ]
 
 
+MAX_HEADLINE = 70
+
+
+def short_headline(title):
+    """A card-sized headline: no "Sources:" prefix, no quote or aside after a
+    colon or dash, no final score, no filler; about 70 characters at most,
+    cut at a clause break. The full title stays as the link's tooltip."""
+    t = re.sub(r"^\s*(sources?|report|breaking|reports?)\s*:\s*", "", title.strip(), flags=re.I)
+    t = re.sub(r"\s+[-|]\s+(ESPN|Yahoo Sports|CBS Sports|The Athletic)\s*$", "", t)
+    # an aside or quote after a colon / dash, if what's before stands on its own
+    for sep in (" — ", " – ", ": ", "; "):
+        head = t.split(sep)[0]
+        if sep in t and len(head) >= 24:
+            t = head
+            break
+    t = re.sub(r"\s+but\s+['‘’\"].*$", "", t)                  # "... but 'feels great'"
+    t = re.sub(r"\s*\([^)]*\)", "", t)                          # parentheticals
+    t = re.sub(r"\s+\d{2,3}-\d{2,3}\b", "", t)                    # final scores
+    t = re.sub(r"\b(the|reportedly)\s+", "", t, flags=re.I) if len(t) > MAX_HEADLINE else t
+    t = re.sub(r"\s{2,}", " ", t).strip(" ,")
+    if len(t) <= MAX_HEADLINE:
+        return t
+    # cut at the last clause break before the limit, else at a word
+    cut = max(t.rfind(b, 0, MAX_HEADLINE + len(b)) for b in (" as ", " to ", ", ", " with ", " after ", " for "))
+    if cut >= 30:
+        return t[:cut].rstrip(" ,")
+    return t[:MAX_HEADLINE].rsplit(" ", 1)[0].rstrip(" ,") + "…"
+
+
+def _trade_headline(deal):
+    """'Nuggets trade Gordon, Nnaji to Clippers for Hachimura, Jones Jr., Dunn'
+    (two teams), or 'Three-team trade: Reaves to Kings, Murray to Lakers, ...'."""
+    from engine.vocab import TEAMS
+    word = lambda t: (TEAMS.get(t) or [t])[0].title() if not (TEAMS.get(t) or [""])[0][:1].isdigit() else TEAMS[t][0]
+    last = lambda n: " ".join(n.split()[1:]) or n
+    if len(deal["teams"]) == 2:
+        a, b = deal["teams"]
+        out = [last(m["player"]) for m in deal["moves"] if m["to"] == b]
+        back = [last(m["player"]) for m in deal["moves"] if m["to"] == a]
+        if out and back:
+            return f"{word(a)} trade {', '.join(out)} to {word(b)} for {', '.join(back)}"
+    n = {3: "Three", 4: "Four", 5: "Five"}.get(len(deal["teams"]), str(len(deal["teams"])))
+    return f"{n}-team trade: " + ", ".join(f"{last(m['player'])} to {word(m['to'])}" for m in deal["moves"][:4])
+
+
 def _theme_questions(text):
     """Return (question, category) pairs triggered by discourse themes."""
     out = []
@@ -323,6 +368,7 @@ def fetch_signals(sort="hot", limit=25):
                         except sqlite3.Error:
                             stored = deal
                 if stored and T.main_player(stored):
+                    post["short"] = _trade_headline(stored)
                     candidates.append((f"Grade the {T.main_player(stored)} trade", "trade", "trade", post))
             if frame["main_player"]:
                 continue   # a story about one player: league-wide themes would be off topic
@@ -350,6 +396,7 @@ def fetch_signals(sort="hot", limit=25):
             "category": cl["category"],
             "kind": cl["kind"],
             "source_title": best["title"],
+            "short_title": best.get("short") or short_headline(best["title"]),
             "source_url": best["url"],
             "score": best["score"],
             "mentions": cl["count"],
