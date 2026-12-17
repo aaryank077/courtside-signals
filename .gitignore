@@ -2,3 +2,7 @@ courtside.db
 failed_queries.jsonl
 venv/
 __pycache__/
+archive.zip
+*.crdownload
+.DS_Store
+cache/

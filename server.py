@@ -3,6 +3,7 @@
     venv/bin/python server.py            # then open http://localhost:8000
     venv/bin/python server.py --port 9000
     venv/bin/python server.py --no-llm   # rules only, never call a model
+    venv/bin/python server.py --no-warm  # don't precompute the home page in the background
 
 When ANTHROPIC_API_KEY is set (or COURTSIDE_MODEL names an ollama/ model),
 questions the rules can't answer, or answered while skipping words, go to the
@@ -12,6 +13,7 @@ Routes:
     GET /                  the search page (web/index.html)
     GET /api/ask?q=...     JSON: {question, category, source, answer, columns, rows,
                                   chart, sql, model, fallback}
+    GET /api/popular       JSON: {questions}: the most-asked, for the search placeholder
 """
 
 import json
@@ -24,68 +26,78 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from engine import popular
 from engine.llm_sql import MODEL, ask_hybrid, llm_available, llm_usable
 from engine.parser import ask
+from engine.ratelimit import LIMITS, client_ip
+from engine.snapshots import Snapshot, start_warmer
 
 USE_LLM = "--no-llm" not in sys.argv and llm_available()
 
-_signals_cache: dict = {"ts": 0.0, "data": []}
-_SIGNALS_TTL = 900  # 15 minutes
+def _db():
+    import sqlite3
+    from engine import handlers
+    return sqlite3.connect(handlers.DB_PATH, timeout=60)
 
 
-_FINDINGS_TTL = 30 * 60
-_findings_cache: dict = {"ts": 0.0, "data": []}
+def _build_findings():
+    from engine.findings import findings
+    with _db() as conn:
+        return findings(conn)
 
 
-_projections: dict = {"day": None, "data": None, "building": False}
+def _build_signals(sort="hot", limit=25):
+    from engine.discourse import fetch_signals
+    return fetch_signals(sort=sort, limit=limit)
 
 
-def _get_projections():
-    """The Projections tab. Building takes about a minute, so it runs in a
-    background thread; until it's done the page gets {"status": "building"}."""
-    import threading
+def _build_projections():
+    from engine import projections as P
+    with _db() as conn:
+        return P.build(conn, progress=print)
+
+
+def _refresh_games():
+    """Daily: this season's games for every player (one nba_api call), so a
+    question never fetches anything itself."""
+    from engine import champions, gamelogs
+    with _db() as conn:
+        changed = gamelogs.refresh_current(conn)
+        try:
+            champions.build(conn, current_only=True)  # a call a day in June, else nothing
+        except Exception:
+            traceback.print_exc()
+    return {"refreshed": bool(changed)}
+
+
+def _new_day(saved_at):
     from datetime import date
-    today = date.today().isoformat()
-    if _projections["data"] and _projections["day"] == today:
-        return _projections["data"]
-    if not _projections["building"]:
-        _projections["building"] = True
+    return date.fromtimestamp(saved_at) != date.today()
 
-        def run():
-            import sqlite3
-            from engine import handlers
-            from engine import projections as P
-            try:
-                with sqlite3.connect(handlers.DB_PATH, timeout=60) as conn:
-                    _projections.update(data=P.build(conn, progress=print), day=today)
-            except Exception:
-                traceback.print_exc()
-            finally:
-                _projections["building"] = False
-        threading.Thread(target=run, daemon=True).start()
-    return _projections["data"] or {"status": "building"}
+
+# Everything the home page and Projections tab show is precomputed: served from
+# memory or cache/*.json at once and rebuilt in the background before it goes
+# stale (engine/snapshots.py). Requests never wait on the work.
+SNAPSHOTS = {
+    "games": Snapshot("games", _refresh_games, ttl=24 * 3600, stale=_new_day),
+    "findings": Snapshot("findings", _build_findings, ttl=30 * 60),
+    "signals": Snapshot("signals", _build_signals, ttl=15 * 60),
+    "projections": Snapshot("projections", _build_projections, ttl=24 * 3600, stale=_new_day),
+}
 
 
 def _get_findings():
-    """Home-page findings, recomputed at most every 30 minutes."""
-    if time.time() - _findings_cache["ts"] < _FINDINGS_TTL and _findings_cache["data"]:
-        return _findings_cache["data"]
-    import sqlite3
-    from engine import handlers
-    from engine.findings import findings
-    with sqlite3.connect(handlers.DB_PATH) as conn:
-        data = findings(conn)
-    _findings_cache.update(ts=time.time(), data=data)
-    return data
+    return SNAPSHOTS["findings"].get(wait=60) or []
+
+
+def _get_projections():
+    return SNAPSHOTS["projections"].get() or {"status": "building"}
 
 
 def _get_signals(sort="hot", limit=25):
-    if time.time() - _signals_cache["ts"] < _SIGNALS_TTL:
-        return _signals_cache["data"]
-    from engine.discourse import fetch_signals
-    data = fetch_signals(sort=sort, limit=limit)
-    _signals_cache.update(ts=time.time(), data=data)
-    return data
+    if (sort, limit) == ("hot", 25):
+        return SNAPSHOTS["signals"].get(wait=20) or []
+    return _build_signals(sort=sort, limit=limit)  # other views aren't on the home page
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
@@ -180,15 +192,18 @@ def rules_json(question, result):
         "rows": rows,
         "chart": (result.get("data") or {}).get("chart"),
         "method": (result.get("data") or {}).get("method"),
+        "story": (result.get("data") or {}).get("story"),
         "fallback": result.get("fallback"),
         "players": answer_players(result) if result.get("category") != "unknown" else [],
     }
 
 
-def answer_json(question):
-    if not USE_LLM:
-        return rules_json(question, ask(question))
+def answer_json(question, visitor=None):
+    if not USE_LLM or (visitor is not None and not LIMITS.ai_allowed(visitor)):
+        return rules_json(question, ask(question))  # no AI, or this visitor's AI quota is used up
     result = ask_hybrid(question)
+    if result["source"] != "rules" and visitor is not None:
+        LIMITS.charge_ai(visitor)
     if result["source"] == "rules":
         return rules_json(question, result)
     if not llm_usable(result):
@@ -236,6 +251,10 @@ class Handler(SimpleHTTPRequestHandler):
                 self._json(500, {"error": "Could not compute projections."})
             return
 
+        if url.path == "/api/popular":
+            with _db() as conn:
+                return self._json(200, {"questions": popular.popular(conn)})
+
         if url.path == "/api/findings":
             try:
                 self._json(200, _get_findings())
@@ -250,15 +269,27 @@ class Handler(SimpleHTTPRequestHandler):
         question = (parse_qs(url.query).get("q") or [""])[0].strip()
         if not question:
             return self._json(400, {"error": "Ask a question with ?q=..."})
+        visitor = client_ip(self)
+        wait = LIMITS.check("ask", visitor)
+        if wait:
+            when = f"{wait} seconds" if wait < 120 else f"{round(wait / 60)} minutes"
+            return self._json(429, {"error": f"That's a lot of questions at once. Try again in {when}."},
+                              headers={"Retry-After": str(wait)})
         try:
-            self._json(200, answer_json(question[:300]))
+            body = answer_json(question[:300], visitor)
+            self._json(200, body)
+            if body.get("category") != "unknown" and not body.get("declined") and body.get("rows"):
+                with _db() as conn:
+                    popular.record(conn, question, visitor)
         except Exception:
             traceback.print_exc()
             self._json(500, {"error": "Something went wrong answering that."})
 
-    def _json(self, status, body):
+    def _json(self, status, body, headers=None):
         data = json.dumps(body, ensure_ascii=False, default=str).encode()
         self.send_response(status)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -281,6 +312,9 @@ def main():
     # 127.0.0.1 by default; Docker passes --host 0.0.0.0 so the mapped port reaches it
     host = sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else "127.0.0.1"
     server = ThreadingHTTPServer((host, port), Handler)
+    if "--no-warm" not in sys.argv:
+        start_warmer([SNAPSHOTS["games"], SNAPSHOTS["findings"], SNAPSHOTS["signals"],
+                      SNAPSHOTS["projections"]])
     print(f"courtside-signals running at http://localhost:{port}  (Ctrl-C to stop)")
     print(f"LLM fallback: {MODEL}" if USE_LLM else
           "LLM fallback: off (set ANTHROPIC_API_KEY, or COURTSIDE_MODEL=ollama/<name>)")

@@ -6,6 +6,7 @@ services:
       - "8090:8000"
     volumes:
       - ./courtside.db:/app/courtside.db
+      - ./cache:/app/cache   # precomputed home page, so a restarted container serves it at once
     environment:
       # passed through from your shell when set; without a key, rules only
       - ANTHROPIC_API_KEY

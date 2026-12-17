@@ -9,3 +9,6 @@ courtside.db
 courtside.db-*
 failed_queries.jsonl
 evals/results
+cache
+archive.zip
+*.crdownload

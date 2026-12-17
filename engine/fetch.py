@@ -127,6 +127,9 @@ def ensure_player(conn, player):
     """Make sure a player's games and career totals are stored and fresh."""
     if offline():
         return
+    from engine.gamelogs import loaded
+    if loaded(conn):
+        return  # every player's games are loaded in bulk and refreshed daily in the background
     pid, name = player["id"], player["full_name"]
     today = date.today().isoformat()
     full_key, daily_key = f"full:{pid}", f"daily:{pid}"

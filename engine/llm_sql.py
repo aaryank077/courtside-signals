@@ -117,8 +117,7 @@ the database described here. Regular season only; there is no playoff data.
 
 TABLES
 
-games: one row per player per regular-season game, for ONLY these players:
-  {players}
+games: one row per player per regular-season game, {coverage}
   columns: game_id, player_id, player_name, season_id, game_date, matchup, wl,
   min, fgm, fga, fg_pct, fg3m, fg3a, fg3_pct, ftm, fta, ft_pct, oreb, dreb, reb,
   ast, stl, blk, tov, pf, pts, plus_minus
@@ -133,7 +132,7 @@ games: one row per player per regular-season game, for ONLY these players:
   - wl is 'W' or 'L' for the player's team.
   - player_name has accents: 'Nikola Jokić', 'Luka Dončić'.
 
-career_totals: one row per player above, regular-season career totals
+career_totals: one row per player in games, regular-season career totals
   (player_id, player_name, gp, gs, min, fgm, fga, fg3m, fg3a, ftm, fta, oreb,
   dreb, reb, ast, stl, blk, tov, pf, pts, and *_pct columns).
 
@@ -225,7 +224,13 @@ def _players_in(db_path):
 
 def system_prompt(db_path=DB_PATH):
     """Schema notes + worked examples. Stable for a given database, so it caches."""
-    text = SCHEMA_NOTES.format(players=", ".join(_players_in(db_path)), day=DAY_KEY)
+    names = _players_in(db_path)
+    if len(names) > 300:  # the bulk load (engine/gamelogs.py): everyone, so don't list them
+        coverage = ("for every NBA player since 1946-47 (early seasons lack some stats). Match "
+                    "names with player_name, accents included.")
+    else:
+        coverage = "for ONLY these players:\n  " + ", ".join(names)
+    text = SCHEMA_NOTES.format(coverage=coverage, day=DAY_KEY)
     shots = [f"Q: {q}\n{json.dumps({'sql': s, 'cannot_answer': ''}, ensure_ascii=False)}"
              for q, s in EXAMPLES]
     q, why = CANNOT_EXAMPLE

@@ -6,6 +6,7 @@
     venv/bin/python seed.py --careers   # every player's season totals since 1946-47 (~3 min once)
     venv/bin/python seed.py --teams     # every team's game results, for the Projections tab (~2 min once)
     venv/bin/python seed.py --coaches   # head coach of every game, from Wikipedia (needs --teams; ~2 min once)
+    venv/bin/python seed.py --champions # NBA champions by season (archive.zip + ~12 nba_api calls)
     venv/bin/python seed.py --awards    # award winners, top-10 scorers and their ages (~50 min once; after --history)
 
 Pre-loading players is optional: any player a question asks about is fetched
@@ -15,6 +16,7 @@ superstar / All-NBA questions; the history load for "how rare is a 46-point,
 """
 
 import sqlite3
+import time
 import sys
 
 from nba_api.stats.static import players
@@ -92,8 +94,108 @@ def seed_careers():
     print(f"Done: {n} seasons fetched.")
 
 
+def seed_bios(path):
+    """Birthdates from a downloaded CSV (e.g. common_player_info.csv), so the
+    league-wide age story doesn't need one NBA.com request per player. Needs
+    an id column (person_id / player_id) and a birthdate column; rows already
+    in player_bio are kept."""
+    import pandas as pd
+    df = pd.read_csv(path, low_memory=False)
+    cols = {c.lower(): c for c in df.columns}
+    pick = lambda *names: next((cols[n] for n in names if n in cols), None)
+    pid, born = pick("person_id", "player_id", "id"), pick("birthdate", "birth_date", "born")
+    if not pid or not born:
+        sys.exit(f"Need an id and a birthdate column; found {list(df.columns)}")
+    name = pick("display_first_last", "player_name", "full_name", "name")
+    first, last = pick("from_year"), pick("to_year")
+    conn = sqlite3.connect(DB_PATH, timeout=60)
+    conn.execute("""CREATE TABLE IF NOT EXISTS player_bio (
+        player_id INTEGER PRIMARY KEY, player_name TEXT, birthdate TEXT,
+        from_year INTEGER, to_year INTEGER, season_exp INTEGER)""")
+    have = {r[0] for r in conn.execute("SELECT player_id FROM player_bio")}
+    dates = pd.to_datetime(df[born], errors="coerce")
+    num = lambda v: int(v) if pd.notna(v) else None
+    added = 0
+    for i, row in df.iterrows():
+        try:
+            player = int(row[pid])
+        except (TypeError, ValueError):
+            continue
+        if player in have or pd.isna(dates[i]):
+            continue
+        conn.execute("INSERT INTO player_bio VALUES (?, ?, ?, ?, ?, NULL)",
+                     (player, row[name] if name else None, dates[i].strftime("%Y-%m-%d"),
+                      num(row[first]) if first else None, num(row[last]) if last else None))
+        have.add(player)
+        added += 1
+    conn.commit()
+    missing = conn.execute("""SELECT COUNT(DISTINCT player_id) FROM season_totals_all
+        WHERE min > 0 AND player_id NOT IN (SELECT player_id FROM player_bio)""").fetchone()[0]
+    print(f"Added {added} birthdates; {missing} players with minutes still have none.")
+
+
+def seed_bios_espn():
+    """Birthdates for current players from ESPN's public team rosters (30
+    requests), matched to NBA.com ids by name, for players missing from
+    player_bio. Fills recent seasons that downloaded files don't reach."""
+    import unicodedata
+    from engine.discourse import _get_json
+    norm = lambda n: " ".join(w for w in "".join(
+        c for c in unicodedata.normalize("NFKD", n.lower()) if c.isalnum() or c == " ").split()
+        if w not in {"jr", "sr", "ii", "iii", "iv"})
+    conn = sqlite3.connect(DB_PATH, timeout=60)
+    missing = {}
+    for pid, name in conn.execute("""SELECT DISTINCT player_id, player_name FROM season_totals_all
+            WHERE min > 0 AND player_id NOT IN (SELECT player_id FROM player_bio)"""):
+        missing.setdefault(norm(name), set()).add(pid)
+    added = 0
+    for team in range(1, 31):
+        try:
+            data = _get_json(f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team}/roster")
+        except Exception as e:
+            print(f"  team {team}: {e}")
+            continue
+        for a in data.get("athletes", []):
+            ids = missing.get(norm(a.get("fullName", "")), set())
+            born = (a.get("dateOfBirth") or "")[:10]
+            if len(ids) == 1 and born:
+                pid = ids.pop()
+                conn.execute("INSERT OR IGNORE INTO player_bio VALUES (?, ?, ?, NULL, NULL, NULL)",
+                             (pid, a["fullName"], born))
+                added += 1
+        time.sleep(0.5)
+    conn.commit()
+    print(f"Added {added} birthdates from ESPN rosters.")
+
+
+def seed_champions():
+    from engine import champions
+    conn = sqlite3.connect(DB_PATH, timeout=60)
+    print("Finding each season's champion (archive.zip, then nba_api for the gaps)...")
+    n = champions.build(conn)
+    conn.close()
+    print(f"Done: {n} seasons added.")
+
+
+def seed_gamelogs():
+    from engine import gamelogs
+    conn = sqlite3.connect(DB_PATH, timeout=60)
+    print("Loading every player's games, one season at a time...")
+    n = gamelogs.backfill(conn)
+    conn.close()
+    print(f"Done: {n} seasons fetched; career totals rebuilt.")
+
+
 if __name__ == "__main__":
-    if "--careers" in sys.argv:
+    if "--champions" in sys.argv:
+        seed_champions()
+    elif "--gamelogs" in sys.argv:
+        seed_gamelogs()
+    elif "--bios-espn" in sys.argv:
+        seed_bios_espn()
+    elif "--bios" in sys.argv:
+        seed_bios(sys.argv[sys.argv.index("--bios") + 1])
+    elif "--careers" in sys.argv:
         seed_careers()
     elif "--teams" in sys.argv:
         seed_teams()
