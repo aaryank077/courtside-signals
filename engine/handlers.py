@@ -148,6 +148,10 @@ def _game_filters(params):
         # matchup looks like "DAL vs. LAL" (home) or "DAL @ LAL" (away)
         clauses.append("substr(matchup, -3) = ?")
         args.append(params["opponent"].upper())
+    if params.get("team"):
+        # his own team: games he played for it
+        clauses.append("substr(matchup, 1, 3) = ?")
+        args.append(params["team"].upper())
     if params.get("season"):
         clauses.append("season_id = ?")
         args.append(_season_id(params["season"]))
@@ -198,6 +202,8 @@ def _describe_filters(params):
         parts.append(f"at age {params['age']}")
     if params.get("through_age") is not None:
         parts.append(f"through age {params['through_age']}")
+    if params.get("team"):
+        parts.append(f"for {params['team'].upper()}")
     if params.get("opponent"):
         parts.append(f"vs {params['opponent'].upper()}")
     if params.get("season"):
@@ -1034,6 +1040,10 @@ def record(params):
     """
     conditions = _conditions(params, required=False)
     player, df = _player_games(params)
+    if params.get("team") and conditions:
+        split = _record_split(player, df, conditions, params)
+        if split:
+            return split
     df = df[_matches(df, conditions)]
     if df.empty:
         raise QueryError(f"{player['full_name']} has no games with "
@@ -1056,6 +1066,81 @@ def record(params):
             by_season = without["table"]
     return {"answer": answer, "table": by_season,
             "data": {"wins": wins, "losses": losses, "win_pct": pct}}
+
+
+_WHEN_VERB = {"pts": "scores {n}+", "reb": "grabs {n}+ rebounds", "ast": "has {n}+ assists",
+              "fg3m": "makes {n}+ threes", "fg3a": "takes {n}+ threes", "stl": "has {n}+ steals",
+              "blk": "has {n}+ blocks", "tov": "has {n}+ turnovers", "min": "plays {n}+ minutes",
+              "fga": "takes {n}+ shots", "fta": "takes {n}+ free throws", "oreb": "grabs {n}+ offensive rebounds"}
+
+
+def _when_text(conditions):
+    """"takes 10+ threes" / "has a triple-double" for a sentence about him."""
+    if conditions == {"pts": 10, "reb": 10, "ast": 10}:
+        return "has a triple-double"
+    c, dd = _split_double(conditions)
+    if dd and not c:
+        return "has a double-double"
+    if len(c) == 1 and not dd:
+        (k, v), = c.items()
+        if k in _WHEN_VERB:
+            return _WHEN_VERB[k].format(n=f"{v:g}")
+    return f"has {_cond_text(conditions)}"
+
+
+def _record_split(player, df, conditions, params):
+    """His team's record in games he meets the conditions and in the games he
+    played without meeting them: "how much do the Warriors win when Curry takes
+    10 threes". Only his games for that team count."""
+    from engine import champions
+    hit = _matches(df, conditions)
+    yes, no = df[hit], df[~hit]
+    if yes.empty:
+        return None
+
+    def rec(d):
+        w, l = int(d["wl"].eq("W").sum()), int(d["wl"].eq("L").sum())
+        return w, l, (w / (w + l) if w + l else float("nan"))
+    w1, l1, p1 = rec(yes)
+    w2, l2, p2 = rec(no)
+    team = params["team"].upper()
+    with _connect() as conn:
+        name = champions.team_name(champions.team_names(conn), team,
+                                   params.get("season") or CURRENT_SEASON).split()[-1]
+    first = player["full_name"].split()[0]
+    last = player["full_name"].split()[-1]
+    when = _when_text(conditions)
+    pct = lambda p: f"{p:.3f}".lstrip("0") if p == p else "–"
+    scope = f" in {params['season']}" if params.get("season") else ""
+    answer = (f"The {name} are {w1}-{l1} ({pct(p1)}) when {player['full_name']} {when}{scope}")
+    if len(no):
+        answer += f" and {w2}-{l2} ({pct(p2)}) when he doesn't."
+        if p1 == p1 and p2 == p2:
+            gap = p1 - p2
+            if abs(gap) < 0.03:
+                answer += " It barely changes how often they win."
+            else:
+                answer += (f" They win {abs(gap) * 100:.0f} percentage points more often when he "
+                           f"{'does' if gap > 0 else 'doesn’t'}.")
+    else:
+        answer += f"; he has done it in every game he's played for them{scope}."
+    if len(yes) < 10:
+        answer += f" Only {len(yes)} such game{'s' if len(yes) != 1 else ''}, a small sample."
+
+    stats = list(dict.fromkeys([k for k in _split_double(conditions)[0]] + ["pts", "fg3m", "fg3a"]))
+    rows = []
+    for label, d, (w, l, p) in ((f"{last} {when}", yes, (w1, l1, p1)),
+                                (f"Otherwise", no, (w2, l2, p2))):
+        if d.empty:
+            continue
+        row = {"split": label, "gp": len(d), "w": w, "l": l,
+               "win_pct": round(p, 3), "margin": round(float(d["plus_minus"].mean()), 1)}
+        for st in stats:
+            row[st] = round(float(d[st].mean()), 1)
+        rows.append(row)
+    return {"answer": answer, "table": pd.DataFrame(rows),
+            "data": {"wins": w1, "losses": l1, "win_pct": p1,
+                     "wins_otherwise": w2, "losses_otherwise": l2}}
 
 
 def _record_without(player, df, season):
@@ -1524,6 +1609,39 @@ def _recent_pace(totals, stat):
     return float(last[stat].mean()) if len(last) else None
 
 
+def _round_games(n):
+    return f"{round(n, -1):,.0f}" if n >= 100 else f"{round(n):.0f}"
+
+
+def _career_standing(stat, player_id):
+    """His career total, all-time rank, games, rate a game, and whether he's
+    playing this season, from every player's season totals (this season from
+    league_stats when it's further along). None if the stat isn't stored."""
+    with _connect() as conn:
+        try:
+            tot = pd.read_sql("SELECT player_id, season, gp, " + stat + " AS v FROM season_totals_all", conn)
+        except (pd.errors.DatabaseError, Exception):
+            return None
+        try:
+            cur = pd.read_sql("SELECT player_id, gp, " + stat + " AS v FROM league_stats", conn)
+        except (pd.errors.DatabaseError, Exception):
+            cur = pd.DataFrame(columns=["player_id", "gp", "v"])
+    if tot.empty or player_id not in set(tot["player_id"]):
+        return None
+    # this season: whichever source has more games for each player
+    now = pd.concat([tot[tot["season"] == CURRENT_SEASON][["player_id", "gp", "v"]], cur])
+    best = now.sort_values("gp").groupby("player_id").last()
+    past = tot[tot["season"] != CURRENT_SEASON].groupby("player_id")[["gp", "v"]].sum()
+    career = past.add(best, fill_value=0)
+    if player_id not in career.index:
+        return None
+    me = career.loc[player_id]
+    rank = int((career["v"] > me["v"]).sum()) + 1
+    return {"total": float(me["v"]), "gp": float(me["gp"]), "rank": rank,
+            "per_game": float(me["v"] / me["gp"]) if me["gp"] else 0.0,
+            "active": player_id in best.index and float(best.loc[player_id, "gp"]) > 0}
+
+
 def all_time(params):
     """All-time career leaders (regular season, top 25 from nba_api).
 
@@ -1546,15 +1664,35 @@ def all_time(params):
     fmt = (lambda v: f"{v:.1%}") if is_pct else (lambda v: f"{int(v):,}")
     holder = board.iloc[0]
     table = board[["rank", "player_name", "value", "active"]].copy()
-    table["active"] = table["active"].map({1: "yes", 0: "", True: "yes", False: ""})
+    # the web table bolds active players' names and hides this column
+    table["active"] = table["active"].astype(bool)
     table = table.rename(columns={"value": stat})
 
     if params.get("player"):
         player = _resolve_player(params["player"])
         row = board[board["player_id"] == player["id"]]
         if row.empty:
-            answer = (f"{player['full_name']} isn't in the all-time top 25 in {words}; "
-                      f"#25 is {board.iloc[-1]['player_name']} with {fmt(board.iloc[-1]['value'])}.")
+            last = board.iloc[-1]
+            me = None if is_pct else _career_standing(stat, player["id"])
+            if not me:
+                answer = (f"{player['full_name']} isn't in the all-time top 25 in {words}; "
+                          f"#25 is {last['player_name']} with {fmt(last['value'])}.")
+            else:
+                gap = float(last["value"]) - me["total"]
+                answer = (f"{player['full_name']} has {fmt(me['total'])} career {words}, "
+                          f"#{me['rank']} all-time and {fmt(gap)} short of #25, "
+                          f"{last['player_name']} ({fmt(last['value'])}).")
+                if me["active"] and me["per_game"] > 0:
+                    games = gap / me["per_game"]
+                    seasons = games / 70
+                    answer += (f" At his career rate of {me['per_game']:.1f} a game, that's about "
+                               f"{_round_games(games)} more games"
+                               + (f", roughly {seasons:.0f} season{'s' if round(seasons) != 1 else ''} "
+                                  f"at 70 games a year." if seasons >= 1.5 else "."))
+                table = pd.concat([table.head(int(params.get("limit", 25))), pd.DataFrame([{
+                    "rank": me["rank"], "player_name": player["full_name"],
+                    stat: int(me["total"]), "active": bool(me["active"])}])], ignore_index=True)
+                return {"answer": answer, "table": table, "data": {}}
         else:
             r = row.iloc[0]
             answer = (f"{player['full_name']} ranks #{int(r['rank'])} all-time in {words} "
@@ -2729,6 +2867,12 @@ def team_matchup(params):
             raise QueryError("Not enough games this season to compare them.")
         short = {t: name(t).split()[-1] for t in (a, b)}
         answer = PV.factor_text(prof, a, b, k, short)
+        from engine import team_profile as TP
+        with _connect() as conn2:
+            rep = TP.team_report(conn2, a)
+        bt = TP.battle(rep, TP.FACTOR_BATTLE.get(k))
+        if bt:
+            answer += f" The {short[a]} are {TP.record_text(bt)}."
         if art:
             answer += f" They play {art['time']}."
         label = PV.FACTOR_WORDS[k]
@@ -3143,6 +3287,56 @@ def trade(params):
     return {"answer": out["answer"], "table": out["table"], "data": {"trade": deal, "chart": out["chart"]}}
 
 
+def team_profile(params):
+    """A team's background this season (engine/team_profile.py): what it's
+    good and bad at (ranks), and which battles decide its games (its record
+    when it wins or loses each, against how much that battle usually matters).
+
+    params: team.
+    """
+    from engine import champions, team_profile as TP
+    team = params.get("team", "").upper()
+    with _connect() as conn:
+        rep = TP.team_report(conn, team)
+        name = champions.team_name(champions.team_names(conn), team, CURRENT_SEASON)
+    if not rep:
+        raise QueryError("No games for that team this season.")
+    nick = name.split()[-1]
+    w, l = rep["record"]
+    lst = lambda items: ", ".join(f"{k} ({_ordinal(r)})" for k, r in items[:-1]) + \
+        (" and " if len(items) > 1 else "") + (f"{items[-1][0]} ({_ordinal(items[-1][1])})" if items else "")
+    parts = []
+    if rep["strengths"] and rep["weaknesses"]:
+        parts.append(f"The {nick} ({w}-{l}) are best at {lst(rep['strengths'])} and struggle with "
+                     f"{lst(rep['weaknesses'])}.")
+    elif rep["strengths"]:
+        parts.append(f"The {nick} ({w}-{l}) are best at {lst(rep['strengths'])}, with no bottom-six weak spot.")
+    elif rep["weaknesses"]:
+        parts.append(f"The {nick} ({w}-{l}) aren't top six in anything and struggle with {lst(rep['weaknesses'])}.")
+    else:
+        parts.append(f"The {nick} ({w}-{l}) are in the middle of the league across the board.")
+    why = rep["why"]
+    if why:
+        parts.append(f"Like most teams, their games turn on {why['label']}: {TP.record_text(why)}.")
+    d = rep["distinct"]
+    if d:
+        parts.append(f"{d['label'].capitalize()} {TP.verb(d['label'], 'matters', 'matter')} more for them "
+                     f"than for most teams: {TP.record_text(d)}.")
+    for b in rep["shrug"][:1]:
+        (w2, l2) = b["lost"]
+        parts.append(f"{b['label'].capitalize()} {TP.verb(b['label'], 'hasn’t', 'haven’t')} hurt them: "
+                     f"they're {w2}-{l2} even when they lose that battle.")
+    rows = []
+    for b in rep["battles"]:
+        rows.append({"battle": b["label"], "when_won": f"{b['won'][0]}-{b['won'][1]}",
+                     "when_lost": f"{b['lost'][0]}-{b['lost'][1]}",
+                     "win_pct_won": None if b["win_pct_won"] is None else round(b["win_pct_won"], 3),
+                     "league": round(b["league_win_pct"], 3)})
+    ranks = pd.DataFrame([{"area": k, "rank": r} for k, r in sorted(rep["ranks"].items(), key=lambda kv: kv[1])])
+    return {"answer": " ".join(parts), "table": pd.DataFrame(rows),
+            "data": {"ranks": ranks.to_dict("records")}}
+
+
 HANDLERS = {
     "coach": coach,
     "projection": projection,
@@ -3156,6 +3350,7 @@ HANDLERS = {
     "record_by_opponent": record_by_opponent,
     "defense": defense,
     "trade": trade,
+    "team_profile": team_profile,
     "rebounding": rebounding,
     "age": age,
     "big_game": big_game,

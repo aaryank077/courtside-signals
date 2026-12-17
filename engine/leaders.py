@@ -32,12 +32,12 @@ CATALOG = {
     "fg_pct": ("Field-goal %", "Shooting", "pc", "field goal percentage fg% shooting efficiency"),
     "fg3_pct": ("Three-point %", "Shooting", "pc", "three point percentage 3p% shooting"),
     "ft_pct": ("Free-throw %", "Shooting", "pc", "free throw percentage ft% foul shooting"),
-    "ts_pct": ("True shooting %", "Shooting", "pc", "true shooting ts% efficiency"),
+    "ts_pct": ("True shooting %", "Shooting", "p", "true shooting ts% efficiency"),
     "min": ("Minutes", "Volume", "pc", "minutes mpg playing time"),
     "plus_minus": ("Plus-minus", "Impact", "p", "plus minus +/- point differential on court"),
     "dd2": ("Double-doubles", "Scoring", "p", "double doubles"),
     "td3": ("Triple-doubles", "Scoring", "p", "triple doubles"),
-    "per": ("PER", "Advanced", "pc", "per player efficiency rating advanced"),
+    "per": ("PER", "Advanced", "p", "per player efficiency rating advanced"),
     "ws": ("Win Shares", "Advanced", "pc", "win shares ws advanced"),
     "bpm": ("Box Plus/Minus", "Advanced", "pc", "bpm box plus minus advanced"),
     "vorp": ("VORP", "Advanced", "pc", "vorp value over replacement advanced"),
@@ -79,6 +79,10 @@ def board(conn, stat="pts", who="players", scope="season", per="game", limit=25)
     if stat not in CATALOG:
         raise ValueError(f"Unknown stat {stat}.")
     label = CATALOG[stat][0]
+    # rate stats that only mean something season by season (true shooting, PER):
+    # no career board, so a career request shows this season's
+    if scope == "career" and "c" not in CATALOG[stat][2] and "p" in CATALOG[stat][2]:
+        scope = "season"
     if who == "teams" or stat.startswith("t_"):
         return _teams(conn, stat, limit)
     if stat in ADVANCED:
@@ -91,9 +95,11 @@ def board(conn, stat="pts", who="players", scope="season", per="game", limit=25)
     note = []
     if stat in PCT:
         made, att, per_game, _ = PCT[stat]
-        df = df[df[att] / df["gp"] >= per_game]
+        # enough attempts a game, over enough games (2 hot games isn't a season)
+        min_games = math.ceil(df["gp"].max() * 0.5)
+        df = df[(df[att] / df["gp"] >= per_game) & (df["gp"] >= min_games)]
         df["value"] = _ts(df) if stat == "ts_pct" else df[stat]
-        note.append(f"{per_game}+ {att.upper()} a game")
+        note.append(f"{per_game}+ {att.upper()} a game, {min_games}+ games")
         per = "pct"
     elif per == "game" and stat not in ("dd2", "td3"):
         min_games = math.ceil(df["gp"].max() * 0.5)

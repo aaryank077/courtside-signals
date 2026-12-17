@@ -71,6 +71,10 @@ def normalize(text):
     text = re.sub(r"'s\b", "", text)
     text = text.replace("'", "").replace("-", " ")
     text = re.sub(r"\b(\d+) three\b(?! point)", r"\1 threes", text)  # "10-three games"
+    # "takes / shoots / attempts 10 threes" counts attempts, not makes
+    text = re.sub(r"\b(takes?|took|taking|shoots?|shot|shooting|attempts?|attempted|attempting|"
+                  r"launch(?:es|ed)?|hoists?|hoisted|fires?|fired|puts? up)\s+(\d+\s*\+?|\d+ or more|at least \d+)\s+"
+                  r"(threes|3s|3 pointers|three pointers|triples)\b", r"\1 \2 3pa", text)
     text = re.sub(r"[?,!;:()\"]|\.(?!\d)", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -514,6 +518,13 @@ def parse(question):
             params["season"] = x["season"]
         return "playoff_campaigns", params
 
+    # a team's background: "what do the Lakers struggle with?", "Lakers strengths
+    # and weaknesses", "why do the Lakers lose?", "what are the Nuggets good at?"
+    if x["team"] and not player and len(x["teams"]) == 1 and has(
+            r"\b(struggl\w*|weakness\w*|weak spots?|strengths?|good at|bad at|excel\w*|identity|profile|"
+            r"what makes|why (do|does|are|is|did) .*\b(lose|losing|lost|win|winning|good|bad|struggling))\b"):
+        return "team_profile", {"team": x["team"]}
+
     # schedules: "when do the Lakers play next", "Lakers schedule", "who do the Celtics play tonight"
     if x["team"] and not player and len(x["teams"]) == 1 and has(
             r"\b(schedule|next game|play next|playing next|next|upcoming|tonight|tomorrow|when do|when does|who do|who does)\b"):
@@ -670,12 +681,22 @@ def parse(question):
         return "record_by_opponent", {"player": player, "sort": sort}
 
     # win-loss record: "Luka's record when he scores 40+", "Curry's record vs the Lakers"
-    if player and has(r"\b(record|win loss|win percentage|win pct|win %)\b|\bhow many (wins|games did \w+ win)\b"):
+    # "how much / how often do the Warriors win when Curry ...", "do the Warriors win more when ..."
+    win_when = has(r"\bhow (much|often) (do|does|did)\b.*\bwin\b|\b(do|does|did)\b.*\bwin (more|less)?\s*when\b"
+                   r"|\bwin(s|ning)? (percentage |pct |% )?when\b")
+    if player and len(x["players"]) == 1 and (
+            win_when or has(r"\b(record|win loss|win percentage|win pct|win %)\b|\bhow many (wins|games did \w+ win)\b")):
         params = {"player": player}
         conditions = game_conditions()
         if conditions:
             params["conditions"] = conditions
-        return "record", add_filters(params)
+        # a team named without "vs/against" is his own team: "Warriors record
+        # when Curry takes 10 threes" is Golden State's record, not games against it
+        own = x["team"] and not has(r"\b(vs|versus|against|facing|face|faced|playing|play|plays|played|over|beat|beats|beating)\b")
+        params = add_filters(params, opponent=not own)
+        if own:
+            params["team"] = x["team"]
+        return "record", params
 
     # streaks: "longest streak of 30 point games", "triple doubles in a row"
     if player and has(r"\b(streaks?|straight|consecutive|in a row)\b"):
@@ -977,6 +998,10 @@ CATEGORY_WORDS = {
                           "game", "score", "scoring", "points", "ppg", "ever", "all", "time",
                           "stats", "numbers", "in", "the", "of", "what", "were", "was", "a",
                           "efficiency", "history", "nba", "deep"},
+    "team_profile": {"what", "do", "does", "did", "the", "struggle", "struggles", "struggling", "with",
+                     "weakness", "weaknesses", "weak", "spot", "spots", "strength", "strengths", "and",
+                     "good", "bad", "at", "excel", "excels", "identity", "profile", "makes", "why",
+                     "are", "is", "lose", "losing", "lost", "win", "winning", "so", "games", "s", "they"},
     "team_schedule": {"schedule", "next", "game", "games", "play", "plays", "playing", "upcoming",
                       "tonight", "tomorrow", "when", "do", "does", "who", "the", "is", "are", "against",
                       "what", "whats", "s"},
@@ -1038,7 +1063,10 @@ CATEGORY_WORDS = {
                  "catch", "surpass", "record", "records", "rank", "ranks", "ranked",
                  "ranking", "where"},
     "record": {"record", "win", "loss", "wins", "losses", "percentage", "pct", "when",
-               "triple", "double", "doubles"},
+               "triple", "double", "doubles", "how", "much", "often", "do", "does", "did",
+               "more", "less", "winning", "takes", "take", "took", "taking", "shoots", "shot",
+               "shooting", "attempts", "attempted", "launches", "hoists", "fires", "puts", "up",
+               "makes", "made", "hits", "has", "have", "scores", "scored", "gets", "plays"},
     "streak": {"streak", "streaks", "longest", "straight", "consecutive", "row",
                "triple", "double", "doubles"},
     "recent_games": {"last", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "fifteen", "twenty", "lately", "recently", "recent", "played", "playing", "few",
