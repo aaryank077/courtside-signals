@@ -25,6 +25,41 @@ from engine.vocab import (ATTEMPTS_FOR, ATTEMPTS_WORDS, CURRENT_SEASON, NICKNAME
 
 PCT_STATS = {"fg_pct", "fg3_pct", "ft_pct"}
 SEASON_RE = re.compile(r"\b((?:19|20)\d\d)\s*[-/]\s*(\d\d)\b")
+# a bare year names the season that ended in it, the way fans say it: "the 1996
+# Bulls" are the 1995-96 Bulls. Not when a stat follows ("2000 points").
+YEAR_RE = re.compile(r"(?<![\d-])\b(19[4-9]\d|20[0-4]\d)\b(?![-/]\d)(?!\s*\+|\s+(?:points?|pts|rebounds?|"
+                     r"assists?|games?|minutes?|threes?|steals?|blocks?|career|total))")
+
+
+def _season_mentions(question):
+    """(['1995-96', ...] in order, the question with them removed), from
+    "1995-96" / "1995/96" and bare years ("1996") between 1947 and next year."""
+    low = question.lower()
+    found = []
+    def season(m):
+        found.append((m.start(), f"{m.group(1)}-{m.group(2)}"))
+        return " " * len(m.group(0))
+    low = SEASON_RE.sub(season, low)
+
+    # two-digit seasons, "26-27" / "95-96": only when the second year follows the
+    # first, so a score or a stat line ("73-9", "46-15") is never read as one
+    def short(m):
+        a, b = int(m.group(1)), int(m.group(2))
+        if (a + 1) % 100 != b:
+            return m.group(0)
+        century = 2000 if a + 2000 <= int(CURRENT_SEASON[:4]) else 1900
+        found.append((m.start(), f"{century + a}-{m.group(2)}"))
+        return " " * len(m.group(0))
+    low = re.sub(r"(?<![\d.])\b(\d\d)\s*[-/]\s*(\d\d)\b(?![\d.])", short, low)
+    last_end = int(CURRENT_SEASON[:4]) + 1
+    def year(m):
+        y = int(m.group(1))
+        if not 1947 <= y <= last_end:
+            return m.group(0)
+        found.append((m.start(), f"{y - 1}-{str(y)[-2:]}"))
+        return " " * len(m.group(0))
+    low = YEAR_RE.sub(year, low)
+    return [s for _, s in sorted(found)], low
 NUMBER_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(\s*\+|\s+or\s+more|\s+or\s+better|\s+plus)?")
 
 
@@ -181,15 +216,41 @@ def _pair_numbers(text, found, covered):
     return pairs
 
 
+def _ages(text):
+    """(age, through_age, text without the phrase). "by 25" / "through age 25"
+    is everything before turning 26; "at 20" / "age 20" / "20 years old" /
+    "when he was 20" is the year he was 20. The phrase is removed so its
+    number isn't read as a stat threshold."""
+    age = through_age = None
+    m = re.search(r"\b(by|through|thru|before)\s+(?:the\s+)?(?:age\s+(?:of\s+)?)?"
+                  r"(1[89]|[234]\d)\b(?!\s*(?:points?|pts|rebounds?|assists?|games?|minutes?|"
+                  r"steals?|blocks?|threes?|wins?|seasons?))", text)
+    if m:
+        # "before 25" stops at turning 25; "by 25" / "through 25" includes the year he was 25
+        through_age = int(m.group(2)) - (1 if m.group(1) == "before" else 0)
+        text = text[:m.start()] + " " + text[m.end():]
+    else:
+        m = re.search(r"\b(?:at|age)\s+(?:age\s+)?(?:of\s+)?(1[89]|[234]\d)\b(?!\s*(?:points?|pts|"
+                      r"rebounds?|assists?|games?|minutes?|steals?|blocks?|threes?|wins?|percent|%))"
+                      r"(?:\s+years?\s+old)?"
+                      r"|\b(1[89]|[234]\d)\s+years?\s+old\b|\bwhen (?:he|she) was (1[89]|[234]\d)\b"
+                      r"|\bas an? (1[89]|[234]\d) year old\b", text)
+        if m:
+            age = int(next(g for g in m.groups() if g))
+            text = text[:m.start()] + " " + text[m.end():]
+
+    return age, through_age, text
+
+
 def _extract(question):
     text = normalize(question)
 
     season = None
     start = int(CURRENT_SEASON[:4]) - 1
     last_season = f"{start}-{str(start + 1)[-2:]}"
-    named = [f"{a}-{b}" for a, b in SEASON_RE.findall(question.lower())]
+    named, cleaned = _season_mentions(question)
     if named:
-        text = normalize(SEASON_RE.sub(" ", question.lower()))
+        text = normalize(cleaned)
     this_ = re.search(r"\b(this|current) (season|year)\b", text)
     last_ = re.search(r"\blast (season|year)\b", text)
     compared = re.search(r"\b(vs|versus|compared|compare|than)\b", text)
@@ -199,6 +260,8 @@ def _extract(question):
     if len(seasons) == 1 and last_ and compared and not named:
         seasons = [CURRENT_SEASON, last_season]  # "compared to last year"
     season = seasons[0] if seasons else None
+
+    age, through_age, text = _ages(text)
 
     players_found, found, covered = _find_players(text)
 
@@ -229,8 +292,9 @@ def _extract(question):
     return {"text": text, "players": players_found,
             "player": players_found[0] if players_found else None,
             "team": teams[0] if teams else None,
+            "teams": list(dict.fromkeys(teams)),
             "season": season, "seasons": seasons, "stats": stats, "pairs": pairs,
-            "limit": limit, "home_away": home_away}
+            "limit": limit, "home_away": home_away, "age": age, "through_age": through_age}
 
 
 def _thresholds(pairs, pct_stat=None):
@@ -333,6 +397,10 @@ def parse(question):
             params["season"] = x["season"]
         if x["home_away"] in ("home", "away"):
             params["home_away"] = x["home_away"]
+        if x["age"] is not None:
+            params["age"] = x["age"]
+        if x["through_age"] is not None:
+            params["through_age"] = x["through_age"]
         return params
 
     # long-run projections: "will a team go 82-0?", "when will a team beat 73-9?",
@@ -356,22 +424,122 @@ def parse(question):
     # (before the All-NBA rule, which "all nba" and "all star" would trigger)
     # compare at the same age: "Wemby vs Wilt at the same age", "LeBron vs Kobe
     # championships at 25" (through age 25), "Jordan and Kobe by age 30"
-    at_age = re.search(r"\b(?:at|by|through|before|thru)\s+(?:the\s+)?(?:age\s+(?:of\s+)?)?"
-                       r"(1[89]|[234]\d)\b(?!\s*(?:points?|pts|rebounds?|assists?|games?|"
-                       r"minutes?|steals?|blocks?|threes?|\+|-))", text)
-    if len(x["players"]) >= 2 and (at_age or has(r"\bsame age\b|\bsame point\b|\bat this age\b")):
+    # "at 36" is the year each was 36 ("Curry vs LeBron at 36"), "by / through 36"
+    # everything up to then; but honors at an age are what they'd won by then
+    # ("LeBron vs Kobe championships at 25")
+    at_age = x["through_age"] if x["through_age"] is not None else x["age"]
+    if len(x["players"]) >= 2 and (at_age is not None or has(r"\bsame age\b|\bsame point\b|\bat this age\b")):
         params = {"players": x["players"], "stats": stats or ["pts", "reb", "ast"]}
-        if at_age:
-            params["age"] = int(at_age.group(1))
+        if at_age is not None:
+            params["age"] = at_age
         honors = [kind for kind, pattern in (
             ("title", r"\b(championships?|titles?|rings?)\b"),
             ("finals_mvp", r"\bfinals mvps?\b"),
             ("mvp", r"(?<!finals )\bmvps?\b"),
+            ("dpoy", r"\bdpoy\b|\bdefensive player of the year\b"),
+            ("all_defensive", r"\ball defensive\b|\ball defense\b"),
             ("all_nba", r"\ball nba\b"),
             ("all_star", r"\ball stars?\b")) if has(pattern)]
         if honors:
             params["honors"] = honors
+        if x["age"] is not None and x["through_age"] is None and not honors:
+            params["exact"] = True
         return "compare_at_age", params
+
+    # Basketball-Reference advanced stats: "best mvp seasons by PER", "LeBron
+    # career win shares", "highest BPM season", "Jokic VORP 2023". "PER" counts
+    # in capitals, or "per" not followed by game / minute / 36 / possession / shot.
+    adv = _advanced_stat(question, text)
+    if adv and not has(r"\b(playoffs?|postseason)\b"):
+        params = {"stat": adv}
+        if player:
+            params["player"] = player
+        if has(r"(?<!finals )\bmvps?\b"):
+            params["mvp"] = True
+        if x["season"]:
+            params["season"] = x["season"]
+        if has(r"\b(lowest|worst)\b"):
+            params["ascending"] = True
+        if x["limit"]:
+            params["limit"] = x["limit"]
+        return "advanced_stats", params
+
+    # defense: "LeBron defensive stats", "Wemby defense", "best defenders this
+    # season", "best defensive seasons ever", "best defensive player of all time"
+    if has(r"\bdefen[cs]e\b|\bdefensive\b|\bdefenders?\b") and not has(r"\b(playoffs?|postseason)\b") \
+            and not has(r"\bdefensive (rebound\w*|boards?)\b") and len(x["players"]) <= 1:
+        params = {}
+        if player:
+            params["player"] = player
+            if has(r"\bcareer\b"):
+                params["career"] = True
+        elif x["team"]:
+            params["team"] = x["team"]
+        elif has(r"\b(all time|ever|of all time|history|career)\b") and not has(r"\bseasons?\b"):
+            params["kind"] = "all_time"
+        elif has(r"\bseasons\b|\bseason ever\b|\bever\b"):
+            params["kind"] = "seasons"
+        else:
+            params["kind"] = "season"
+        if x["season"] and not params.get("career"):
+            params["season"] = x["season"]
+        if x["limit"]:
+            params["limit"] = x["limit"]
+        return "defense", params
+
+    # playoff runs: "best playoff campaigns", "greatest postseason runs by true
+    # shooting", "LeBron's best playoff run", "best Finals runs"
+    if has(r"\b(playoffs?|postseason|post season|finals runs?)\b") and (
+            has(r"\b(best|greatest|top|most efficient|highest|dominant|runs?|campaigns?)\b")
+            or (player and has(r"\b(stats|numbers|per)\b"))):
+        by = ("ts_pct" if has(r"\btrue shooting\b|\bts\b|\befficien") else
+              "game_score" if has(r"\bgame score\b") else
+              "pts_pg" if has(r"\b(scoring|points|ppg)\b") and not has(r"\bper\b") else "per")
+        params = {"by": by}
+        if player:
+            params["player"] = player
+        if has(r"\bfinals\b") and not has(r"\bconference finals\b"):
+            params["finals"] = True
+        if x["season"]:
+            params["season"] = x["season"]
+        return "playoff_campaigns", params
+
+    # schedules: "when do the Lakers play next", "Lakers schedule", "who do the Celtics play tonight"
+    if x["team"] and not player and len(x["teams"]) == 1 and has(
+            r"\b(schedule|next game|play next|playing next|next|upcoming|tonight|tomorrow|when do|when does|who do|who does)\b"):
+        return "team_schedule", {"team": x["team"]}
+    # two teams: the game between them if one is coming up, else their history:
+    # "Lakers vs Sixers", "Lakers vs Celtics all time record", "Mavs at Sixers preview"
+    if len(x["teams"]) >= 2 and not player and not has(r"\b(better|worse|greater|greatest)\b"):
+        params = {"teams": x["teams"][:2]}
+        factor = next((k for k, pattern in (
+            ("orb_pct", r"\b(offensive )?rebound(ing|s)?\b|\bsecond chances?\b|\bboards\b"),
+            ("tov_pct", r"\bball security\b|\bturnovers?\b"),
+            ("ft_rate", r"\bfree throws?\b|\bgetting to the line\b"),
+            ("efg", r"\bshooting\b")) if has(pattern)), None)
+        if factor:
+            # "Hawks offensive rebounding vs the Nuggets": the first team's offense
+            params.update(focus="factor", factor=factor)
+        elif has(r"\b(key stats?|stats|four factors|numbers|edge|edges|mismatch\w*|compare|comparison)\b"):
+            params["focus"] = "stats"
+        return "team_matchup", params
+
+    # team records: "best-ever regular season record", "worst record this season",
+    # "Lakers best record", "most wins in a season"
+    if not player and not has(r"\bcoach") and (
+            (has(r"\brecords?\b") and has(r"\b(best|worst|top|greatest|highest|lowest|better|worse)\b"))
+            or has(r"\b(most|fewest|least) (wins|losses)\b.*\bseason\b|\bseason\b.*\b(most|fewest|least) (wins|losses)\b")):
+        params = {"kind": "worst" if has(r"\b(worst|lowest|worse|fewest wins|least wins|most losses)\b")
+                  else "best"}
+        if x["team"]:
+            params["team"] = x["team"]
+        if x["season"]:
+            params["season"] = x["season"]
+        return "team_record", params
+    # one team's record in a season: "bulls 1996 record", "Lakers record this season"
+    if x["team"] and not player and not has(r"\bcoach") and has(r"\b(records?|win loss|standing)\b"):
+        return "team_record", {"kind": "season", "team": x["team"],
+                               "season": x["season"] or CURRENT_SEASON}
 
     # head coaches: "Popovich's record", "winningest coaches", "do mid-season firings work?"
     coach = _coach_params(x, has)
@@ -457,14 +625,39 @@ def parse(question):
 
     # age: "how old is LeBron", "when was Wemby born"
     if player and len(x["players"]) == 1 and has(r"\bhow old\b|\bborn\b|\bbirthday\b|\bage\b") \
-            and not stats:
+            and not stats and x["age"] is None and x["through_age"] is None:
         return "age", {"player": player}
 
 
+    # two players against each other: "LeBron vs Embiid head to head"
+    if len(x["players"]) == 2 and has(r"\bhead to head\b|\bh2h\b|\bagainst each other\b|"
+                                      r"\bvs each other\b|\bmatch ?ups?\b|\bfaced\b|\bmeetings?\b|\bwhen .* played\b"):
+        return "player_h2h", {"players": x["players"]}
+
     # compare: two or more players named
     if len(x["players"]) >= 2:
+        # a bare "shooting" ("Curry vs Klay shooting") or "where they shoot" is the
+        # shot charts side by side: where on the court, and how well from each spot
+        if (has(r"\bshot charts?\b|\bshot (zones?|locations?|selection|profiles?|diet)\b|\bwhere\b.*\bshoot")
+                or (stats == ["fg_pct"] and has(r"\bshooting\b")
+                    and not has(r"\bfield goals?\b|\bfg\b|\bpercent|\bpct\b"))):
+            params = {"players": x["players"][:2]}
+            if x["season"]:
+                params["season"] = x["season"]
+            return "compare_shots", params
         return "compare_players", add_filters({"players": x["players"],
                                                "stats": stats or ["pts", "reb", "ast"]})
+
+    # record against every team: "which team does LeBron lose the most to?",
+    # "who has Curry beaten the most?", "LeBron record by team"
+    if player and len(x["players"]) == 1 and not x["team"] and (
+            has(r"\b(which|what|who)\b.*\b(team|teams|opponent)?\b.*\b(lose|loses|lost|losing|beat|beats|beaten|wins? against|owns?|struggles?)\b")
+            or has(r"\b(record|losses|wins)\b.*\b(by|against|vs|versus) (each|every|all)? ?(team|teams|opponents?)\b")
+            or has(r"\b(toughest|worst|best|favorite) (opponent|matchup|team to face)\b")):
+        sort = ("wins" if has(r"\b(beat|beats|beaten|wins? against|owns?)\b") and not has(r"\blos") else
+                "worst" if has(r"\b(toughest|worst|struggles?)\b") else
+                "best" if has(r"\b(best|favorite)\b") else "losses")
+        return "record_by_opponent", {"player": player, "sort": sort}
 
     # win-loss record: "Luka's record when he scores 40+", "Curry's record vs the Lakers"
     if player and has(r"\b(record|win loss|win percentage|win pct|win %)\b|\bhow many (wins|games did \w+ win)\b"):
@@ -504,7 +697,11 @@ def parse(question):
 
     # career totals
     if player and has(r"\bcareer\b") and not has(r"\bseason\b"):
-        return "career_stat", {"player": player, "stats": stats or ["pts", "reb", "ast"]}
+        params = {"player": player, "stats": stats or ["pts", "reb", "ast"]}
+        for key in ("age", "through_age"):
+            if x[key] is not None:
+                params[key] = x[key]
+        return "career_stat", params
 
     # counting games: "how many 30 point games", "how many triple doubles", and the
     # short forms "SGA 40-point games", "Jokic triple doubles", "Luka games with 30+"
@@ -551,7 +748,14 @@ def parse(question):
         return "league_leaders", params
 
     # a player's numbers, optionally vs a team / in a season / home or away
-    if player and (stats or has(r"\b(averag\w*|numbers|stats|statline|line|doing)\b")):
+    # ("LeBron at age 20" or "Kawhi Leonard this season" with no stat named is
+    # his line then too)
+    # (a bare season only when nothing else in the question went unread: "LeBron's
+    # salary this season" isn't a stat line)
+    if player and (stats or has(r"\b(averag\w*|numbers|stats|statline|line|doing)\b")
+                   or (len(x["players"]) == 1 and (x["age"] is not None or x["through_age"] is not None))
+                   or (len(x["players"]) == 1 and x["seasons"]
+                       and not unread_words(question, "player_averages"))):
         params = add_filters({"player": player, "stats": stats or ["pts", "reb", "ast"]})
         if len(x["seasons"]) >= 2:
             params.pop("season", None)
@@ -584,15 +788,31 @@ def _coach_names():
     from engine.handlers import DB_PATH
     try:
         with sqlite3.connect(DB_PATH) as conn:
-            names = [r[0] for r in conn.execute("SELECT DISTINCT coach FROM coach_stints")]
+            wins = dict(conn.execute("SELECT coach, SUM(wins) FROM coach_stints GROUP BY coach"))
     except sqlite3.Error:
-        names = []
-    full = {normalize(n): n for n in names}
-    counts = Counter(k.split()[-1] for k in full)
-    last = {k.split()[-1]: v for k, v in full.items() if counts[k.split()[-1]] == 1 and len(k.split()) > 1}
+        wins = {}
+    COACH_WINS.clear()
+    COACH_WINS.update(wins)
+    full = {normalize(n): n for n in wins}
+    # a surname two coaches share goes to the one with far more wins ("Kerr" is
+    # Steve, 618, not Johnny, 93); otherwise it stays ambiguous
+    by_last = {}
+    for k, v in full.items():
+        words = [w for w in k.split() if w not in ("jr", "sr", "ii", "iii", "iv")]
+        if len(words) > 1:   # "Wes Unseld Jr." is "unseld", never "jr"
+            by_last.setdefault(words[-1], []).append(v)
+    last = {}
+    for key, names in by_last.items():
+        names.sort(key=lambda n: -(wins.get(n) or 0))
+        if len(names) == 1 or (wins.get(names[0]) or 0) >= 3 * (wins.get(names[1]) or 0):
+            last[key] = names[0]
     for word in NOT_NAMES | STOPWORDS:
         last.pop(word, None)
     return full, last
+
+
+COACH_WINS = {}       # coach -> career regular-season wins, filled by _coach_names
+FAMOUS_COACH_WINS = 300   # a coach this successful is who "Phil Jackson's record" means
 
 
 def _find_coaches(text, keyword):
@@ -616,13 +836,26 @@ def _coach_params(x, has):
     keyword = has(r"\bcoach\w*\b")
     firing = has(r"\bfir(e|ed|es|ing|ings)\b|\bmid ?season (coaching )?changes?\b|\bcoaching changes?\b"
                  r"|\bnew coach(es)?\b.*\b(mid ?season|during)\b")
-    names = _find_coaches(x["text"], keyword or firing)
     if not (keyword or firing):
-        # a bare name counts only for coaches who never played ("Popovich's record")
-        full, _ = _name_tables()
-        names = [n for n in names if normalize(n) not in full]
-        if not names or x["stats"]:
+        # without "coach", a name counts for a record question, never with a stat
+        # condition ("Kidd's record when he scores 20" is about his playing days):
+        # coaches who never played ("Popovich record", by surname too, unless a
+        # player has that surname), and coaches famous for coaching (300+ wins:
+        # "Phil Jackson record", "Kerr record") even though they played
+        if x["stats"] or x["pairs"] or not has(r"\b(records?|win loss|wins|winning)\b"):
             return None
+        full_players, last_players = _name_tables()
+        names = []
+        for n in _find_coaches(x["text"], True):
+            famous = (COACH_WINS.get(n) or 0) >= FAMOUS_COACH_WINS
+            surname_only = not re.search(rf"\b{re.escape(normalize(n))}\b", x["text"])
+            if famous or (normalize(n) not in full_players
+                          and not (surname_only and normalize(n).split()[-1] in last_players)):
+                names.append(n)
+        if not names:
+            return None
+    else:
+        names = _find_coaches(x["text"], True)
     params = {}
     if x["team"]:
         params["team"] = x["team"]
@@ -647,14 +880,47 @@ def _coach_params(x, has):
     return {"kind": "leaders", "sort": sort, **params}
 
 
+ADVANCED_WORDS = [
+    ("ws_48", r"\bws ?48\b|\bwin shares per 48\b"),
+    ("ows", r"\boffensive win shares\b|\bows\b"),
+    ("dws", r"\bdefensive win shares\b|\bdws\b"),
+    ("ws", r"\bwin shares?\b|\bws\b"),
+    ("obpm", r"\bobpm\b|\boffensive (box plus minus|bpm)\b"),
+    ("dbpm", r"\bdbpm\b|\bdefensive (box plus minus|bpm)\b"),
+    ("bpm", r"\bbpm\b|\bbox plus minus\b"),
+    ("vorp", r"\bvorp\b|\bvalue over replacement\b"),
+    ("ts_pct", r"\btrue shooting\b|\bts\b"),
+    ("usg_pct", r"\busage( rate)?\b|\busg\b"),
+    ("per", r"\bplayer efficiency( rating)?\b"),
+]
+
+
+def _advanced_stat(question, text):
+    """The advanced stat a question names, or None."""
+    for stat, pattern in ADVANCED_WORDS:
+        if re.search(pattern, text):
+            return stat
+    units = r"(?!\s*(game|games|minute|minutes|36|100|possession|possessions|shot|shots|night|48|cent))"
+    if re.search(r"\bPER\b" + units, question) or re.search(
+            r"\b(by|best|highest|top|lowest|worst|career|his|their|whose|in|the|a|and|average|avg)\s+per\b"
+            + units, text):
+        return "per"
+    return None
+
+
 def _projection_key(has):
     if has(r"\b82 0\b|\bundefeated\b|\bunbeaten\b|\bperfect (regular )?season\b|\bwin (all|every) 82\b"):
         return "team_perfect"
     if has(r"\b0 82\b|\bwinless\b|\blose (all|every) 82\b|\bwithout (a|winning a) (win|game)\b"):
         return "team_winless"
-    if has(r"\b9 73\b|\bworst record ever\b|\bworse than 9\b|\b[0-8] (wins|win)\b.*\bseason\b"):
+    # "best/worst record ever" alone is a look-up (team_record); it's a projection
+    # only when the question looks ahead ("will a team ever beat 73-9?")
+    ahead = has(r"\b(will|when|again|ever be|chance|chances|likely|until|could|would|beat|break)\b")
+    if has(r"\bworse than 9\b|\b[0-8] (wins|win)\b.*\bseason\b") or (
+            ahead and has(r"\b9 73\b|\bworst record\b")):
         return "team_worst"
-    if has(r"\b73 9\b|\b7[4-9] (wins|games)\b|\bwin 7[4-9]\b|\bbest record ever\b|\bbeat 73\b"):
+    if has(r"\b7[4-9] (wins|games)\b|\bwin 7[4-9]\b|\bbeat 73\b") or (
+            ahead and has(r"\b73 9\b|\bbest record\b")):
         return "team_wins74"
     if has(r"\b100 (points?|pts)\b|\b100 point\b") and has(r"\b(game|night|again|ever|anyone|someone|will)\b") \
             and not has(r"\bteams?\b"):
@@ -677,6 +943,50 @@ CATEGORY_WORDS = {
               "serving", "percentage", "pct", "winning", "among", "rate", "active", "current", "today", "now", "teams",
               "team", "nba", "when", "during", "really", "actually", "their", "his", "them", "it",
               "turn", "around", "transformed", "transform", "after", "before", "better", "worse"},
+    "advanced_stats": {"per", "player", "efficiency", "rating", "win", "shares", "share", "ws", "48",
+                       "offensive", "defensive", "ows", "dws", "bpm", "obpm", "dbpm", "box", "plus",
+                       "minus", "vorp", "value", "over", "replacement", "true", "shooting", "ts",
+                       "usage", "usg", "rate", "best", "top", "highest", "lowest", "worst", "greatest",
+                       "seasons", "season", "mvp", "mvps", "career", "by", "ever", "all", "time",
+                       "in", "the", "of", "what", "whats", "is", "was", "who", "has", "had", "a",
+                       "most", "leaders", "leader", "his"},
+    "playoff_campaigns": {"playoff", "playoffs", "postseason", "post", "season", "finals", "best",
+                          "greatest", "top", "most", "efficient", "highest", "dominant", "run",
+                          "runs", "campaign", "campaigns", "by", "per", "true", "shooting", "ts",
+                          "game", "score", "scoring", "points", "ppg", "ever", "all", "time",
+                          "stats", "numbers", "in", "the", "of", "what", "were", "was", "a",
+                          "efficiency", "history", "nba", "deep"},
+    "team_schedule": {"schedule", "next", "game", "games", "play", "plays", "playing", "upcoming",
+                      "tonight", "tomorrow", "when", "do", "does", "who", "the", "is", "are", "against",
+                      "what", "whats", "s"},
+    "team_matchup": {"vs", "versus", "against", "at", "and", "all", "time", "record", "records", "history",
+                     "key", "stats", "stat", "four", "factors", "numbers", "edge", "edges", "mismatch",
+                     "offensive", "rebounding", "rebounds", "rebound", "second", "chances", "chance",
+                     "boards", "ball", "security", "turnovers", "turnover", "free", "throws", "throw",
+                     "getting", "line", "shooting",
+                     "mismatches", "compare", "comparison",
+                     "head", "to", "preview", "matchup", "game", "tonight", "series", "the", "s",
+                     "who", "wins", "won", "win", "has", "more", "lead", "leads", "between", "of"},
+    "compare_shots": {"vs", "versus", "and", "shooting", "shot", "shots", "chart", "charts", "zones", "zone",
+                      "locations", "location", "selection", "profile", "profiles", "diet", "where", "do",
+                      "does", "they", "shoot", "from", "on", "the", "court", "compare", "comparison", "s"},
+    "defense": {"defense", "defence", "defensive", "defender", "defenders", "stats", "numbers", "best",
+                "top", "greatest", "who", "is", "are", "the", "this", "season", "seasons", "ever", "all",
+                "time", "of", "history", "career", "player", "players", "in", "nba", "league", "his", "s",
+                "how", "good", "what", "were", "was", "rating", "ratings", "team", "teams"},
+    "record_by_opponent": {"which", "what", "who", "team", "teams", "opponent", "opponents", "does", "do",
+                           "did", "has", "have", "lose", "loses", "lost", "losing", "beat", "beats", "beaten",
+                           "win", "wins", "against", "own", "owns", "struggle", "struggles", "most", "the",
+                           "to", "record", "losses", "by", "each", "every", "all", "vs", "versus",
+                           "toughest", "worst", "best", "favorite", "matchup", "face", "his", "s"},
+    "player_h2h": {"vs", "versus", "against", "head", "to", "h2h", "each", "other", "matchup", "matchups",
+                   "faced", "meeting", "meetings", "when", "played", "and", "record", "the", "s"},
+    "team_record": {"best", "worst", "top", "greatest", "highest", "lowest", "better", "worse",
+                    "record", "records", "ever", "all", "time", "regular", "season", "seasons",
+                    "nba", "history", "team", "teams", "franchise", "most", "fewest", "least",
+                    "wins", "losses", "in", "a", "the", "of", "what", "whats", "who", "which",
+                    "has", "had", "have", "is", "was", "single", "one", "win", "loss",
+                    "standing", "did", "do", "does", "go", "went", "finish", "finished"},
     "projection": {"how", "likely", "chance", "chances", "will", "would", "could", "can", "a", "an", "the",
                    "team", "teams", "ever", "go", "goes", "going", "finish", "finishes", "season",
                    "seasons", "when", "anyone", "someone", "somebody", "again", "score", "scores",
@@ -739,7 +1049,8 @@ CATEGORY_WORDS = {
                        "through", "before", "thru", "of", "championships", "championship",
                        "titles", "title", "rings", "ring", "won", "win", "how", "many",
                        "had", "have", "mvp", "mvps", "finals", "all", "nba", "star", "stars",
-                       "teams", "team", "selections", "awards", "honors", "and"},
+                       "teams", "team", "selections", "awards", "honors", "and", "defensive",
+                       "defense", "dpoy", "player", "year", "of", "the"},
     "player_averages": {"statline", "line", "doing", "triple", "double", "compared",
                         "compare", "versus", "last"},
 }
@@ -756,9 +1067,9 @@ def unread_words(question, category):
     """
     if category == "unknown":
         return []
-    text = normalize(question)
-    if SEASON_RE.search(question.lower()):
-        text = normalize(SEASON_RE.sub(" ", question.lower()))
+    named, cleaned = _season_mentions(question)
+    text = normalize(cleaned if named else question)
+    _, _, text = _ages(text)   # "at 20", "by age 25": read by _extract as age filters
     # "this season", "last year": read by _extract as the season filter
     text = re.sub(r"\b(this|current|last) (season|year)\b", " ", text)
     _, _, covered = _find_players(text)

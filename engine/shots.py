@@ -250,3 +250,154 @@ def splits(conn, player_id, season):
                            "WHERE player_id = ? AND season = ?", conn, params=(player_id, season))
     except Exception:
         return pd.DataFrame()
+
+
+# five broad zones for comparing where players shoot
+AREAS = [("At the rim", ["Restricted Area"]), ("Rest of the paint", ["In The Paint (Non-RA)"]),
+         ("Mid-range", ["Mid-Range"]), ("Corner 3", ["Left Corner 3", "Right Corner 3"]),
+         ("Above-the-break 3", ["Above the Break 3"])]
+
+
+def by_area(shots):
+    """One row per broad zone: share of shots, FG%, points per shot, and the
+    gap to a league-average shooter from the same spots."""
+    n = len(shots)
+    rows = []
+    for name, basics in AREAS:
+        s = shots[shots["zone_basic"].isin(basics)]
+        rows.append({"area": name, "fga": len(s), "share": len(s) / n if n else 0.0,
+                     "fg_pct": s["made"].mean() if len(s) else float("nan"),
+                     "pps": s["pts"].mean() if len(s) else float("nan"),
+                     "vs_league": (s["pts"] - s["xpts"]).mean() if len(s) else float("nan")})
+    return pd.DataFrame(rows)
+
+
+def career_seasons(conn, player_id):
+    """Seasons a player played since shot charts began (1996-97), from games."""
+    rows = conn.execute("SELECT DISTINCT season_id FROM games WHERE player_id = ?", (player_id,)).fetchall()
+    seasons = sorted(f"{int(str(r[0])[1:])}-{str(int(str(r[0])[1:]) + 1)[-2:]}" for r in rows)
+    return [s for s in seasons if s >= FIRST_SHOT_SEASON]
+
+
+def ensure_career(conn, player_id, pause=0.6):
+    """Every season's shots for a player: one nba_api call per season not
+    stored yet (past seasons are fetched once, ever; this one once a day)."""
+    import time
+    for season in career_seasons(conn, player_id):
+        key = f"shots:{player_id}:{season}"
+        if offline() or _fresh(conn, key, season):
+            continue
+        ensure_shots(conn, player_id, season)
+        time.sleep(pause)
+
+
+def load_career(conn, player_id):
+    """All of a player's stored seasons together; each shot keeps its own
+    season's league average, so 'vs league' stays era-fair."""
+    frames = []
+    for season in career_seasons(conn, player_id):
+        try:
+            shots, _ = load(conn, player_id, season)
+        except NoShots:
+            continue
+        frames.append(shots)
+    if not frames:
+        raise NoShots("career")
+    return pd.concat(frames, ignore_index=True)
+
+
+def hex_keys(shots, radius=HEX_RADIUS):
+    """Axial hex coordinates (q, r) for each shot, the same grid court_hexes uses."""
+    import math
+    x, y = shots["loc_x"].astype(float), shots["loc_y"].astype(float)
+    qs = (math.sqrt(3) / 3 * x - y / 3) / radius
+    rs = (2 / 3 * y) / radius
+    keys = []
+    for qf, rf in zip(qs, rs):
+        cy = -qf - rf
+        rx, ry, rz = round(qf), round(cy), round(rf)
+        dx, dy, dz = abs(rx - qf), abs(ry - cy), abs(rz - rf)
+        if dx > dy and dx > dz:
+            rx = -ry - rz
+        elif dy <= dz:
+            rz = -rx - ry
+        keys.append((rx, rz))
+    return keys
+
+
+def compare_hexes(a, b, radius=HEX_RADIUS, min_shots=20, prior=15):
+    """Two players' shots on one shared hex grid. Each hex: center (x, y), each
+    one's attempts, share of his own attempts, points per shot; "more" = share
+    gap (a minus b), "better" = points-per-shot gap (a minus b) when both took
+    min_shots there, shrunk toward even by prior shots' worth."""
+    import math
+    out = {}
+    for side, shots in (("a", a), ("b", b)):
+        s = shots[shots["loc_y"] <= COURT_MAX_Y]
+        total = len(s)
+        for key, pts in zip(hex_keys(s, radius), s["pts"]):
+            h = out.setdefault(key, {"a_fga": 0, "b_fga": 0, "a_pts": 0.0, "b_pts": 0.0})
+            h[f"{side}_fga"] += 1
+            h[f"{side}_pts"] += float(pts)
+        for h in out.values():
+            h[f"{side}_total"] = total
+    hexes = []
+    for (hq, hr), h in out.items():
+        sa = h["a_fga"] / h["a_total"] if h.get("a_total") else 0.0
+        sb = h["b_fga"] / h["b_total"] if h.get("b_total") else 0.0
+        if h["a_fga"] + h["b_fga"] < 3:
+            continue
+        ppa = h["a_pts"] / h["a_fga"] if h["a_fga"] else None
+        ppb = h["b_pts"] / h["b_fga"] if h["b_fga"] else None
+        better = None
+        n = min(h["a_fga"], h["b_fga"])
+        if n >= min_shots:
+            better = (ppa - ppb) * n / (n + prior)
+        hexes.append({"x": round(radius * math.sqrt(3) * (hq + hr / 2), 1),
+                      "y": round(radius * 1.5 * hr, 1),
+                      "a_fga": h["a_fga"], "b_fga": h["b_fga"],
+                      "a_share": round(sa, 4), "b_share": round(sb, 4),
+                      "a_pps": None if ppa is None else round(ppa, 2),
+                      "b_pps": None if ppb is None else round(ppb, 2),
+                      "more": round(sa - sb, 4),
+                      "better": None if better is None else round(better, 3)})
+    return hexes
+
+
+SPOT_SIDES = {"Left Side(L)": "left", "Left Side Center(LC)": "left wing", "Center(C)": "middle",
+              "Right Side Center(RC)": "right wing", "Right Side(R)": "right"}
+
+
+def spot_name(zone_basic, zone_area):
+    """'left wing three', 'right baseline mid-range', 'restricted area'..."""
+    side = SPOT_SIDES.get(zone_area, "")
+    if zone_basic == "Restricted Area":
+        return "the restricted area"
+    if zone_basic == "In The Paint (Non-RA)":
+        return "the paint" if side in ("middle", "") else f"the {side} side of the paint"
+    if zone_basic == "Mid-Range":
+        side = {"left": "left baseline", "right": "right baseline", "middle": "top of the key"}.get(side, side)
+        return f"the {side} mid-range"
+    if zone_basic in ("Left Corner 3", "Right Corner 3"):
+        return f"the {zone_basic.split()[0].lower()} corner three"
+    if zone_basic == "Above the Break 3":
+        return "the top of the key three" if side == "middle" else f"the {side} three"
+    return zone_basic.lower()
+
+
+def compare_spots(a, b, min_shots=40):
+    """Per court spot (zone x side): each one's share of shots and points per
+    shot, and the gaps (a minus b)."""
+    rows = []
+    for key, grp in pd.concat([a.assign(_who="a"), b.assign(_who="b")]).groupby(["zone_basic", "zone_area"]):
+        if key[0] == "Backcourt" or key[1] == "Back Court(BC)":
+            continue
+        ga, gb = grp[grp["_who"] == "a"], grp[grp["_who"] == "b"]
+        sa, sb = len(ga) / len(a), len(gb) / len(b)
+        ok = len(ga) >= min_shots and len(gb) >= min_shots
+        rows.append({"spot": spot_name(*key), "a_fga": len(ga), "b_fga": len(gb),
+                     "a_share": sa, "b_share": sb, "more": sa - sb,
+                     "a_pps": ga["pts"].mean() if len(ga) else None,
+                     "b_pps": gb["pts"].mean() if len(gb) else None,
+                     "better": (ga["pts"].mean() - gb["pts"].mean()) if ok else None})
+    return pd.DataFrame(rows)

@@ -57,8 +57,8 @@ STATS = {
             "shot blockers"],
     "tov": ["turnovers", "turnover", "tov", "giveaways"],
     "min": ["minutes", "minute", "mins", "mpg"],
-    "oreb": ["offensive rebounds", "offensive boards"],
-    "dreb": ["defensive rebounds", "defensive boards"],
+    "oreb": ["offensive rebounds", "offensive rebounding", "offensive boards", "offensive rebound"],
+    "dreb": ["defensive rebounds", "defensive boards", "defensive rebounding"],
     "fg3m": ["3 pointers", "3 pointer", "threes", "three pointers", "three pointer",
              "3s", "3pm", "made threes", "made 3s", "triples", "3pt", "3pt fg", "3pt fgs",
              "3 pt fg", "3 pt", "3pt field goals", "3 point field goals",
@@ -86,6 +86,7 @@ ATTEMPTS_FOR = {"fg3_pct": "fg3a", "fg_pct": "fga", "ft_pct": "fta"}
 # Short names fans use that aren't a unique last name.
 NICKNAMES = {
     "steph": "Stephen Curry",
+    "klay": "Klay Thompson",
     "luka": "Luka Dončić",
     "lebron": "LeBron James",
     "bron": "LeBron James",

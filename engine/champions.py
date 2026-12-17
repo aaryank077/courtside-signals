@@ -12,6 +12,9 @@ the whole roster, including players hurt for the playoffs, as rings usually are.
 
     venv/bin/python seed.py --champions            # uses archive.zip if present
 
+team_names(): what each team was called each season ("CHA" in 2011-12 is the
+Charlotte Bobcats), also from game.csv, for team-record answers.
+
 The server's daily refresh calls build() too: nothing to fetch most days, one
 call a day in June until this season's champion is in.
 """
@@ -120,6 +123,42 @@ def build(conn, archive=ARCHIVE, pause=1.0, say=print, current_only=False):
                      [(s, t, d) for s, (t, d) in found.items()])
     conn.commit()
     return len(found)
+
+
+def team_names(conn, archive=ARCHIVE):
+    """{(abbreviation, season): name} as the team was called that season, from
+    game.csv ("CHA" in 2011-12 is the Charlotte Bobcats). Stored in team_names
+    on first use; empty when neither the table nor the archive is there."""
+    try:
+        rows = conn.execute("SELECT team, season, name FROM team_names").fetchall()
+    except Exception:
+        rows = []
+    if not rows and archive and Path(archive).exists():
+        with zipfile.ZipFile(archive) as z:
+            with z.open("csv/game.csv") as f:
+                df = pd.read_csv(io.TextIOWrapper(f, encoding="utf-8"),
+                                 usecols=["season_id", "team_abbreviation_home", "team_name_home",
+                                          "team_abbreviation_away", "team_name_away", "season_type"])
+        df = df[df["season_type"] == "Regular Season"]
+        df["season"] = (df["season_id"] % 10000).map(_label)
+        pairs = pd.concat([
+            df[["team_abbreviation_home", "season", "team_name_home"]].set_axis(["team", "season", "name"], axis=1),
+            df[["team_abbreviation_away", "season", "team_name_away"]].set_axis(["team", "season", "name"], axis=1),
+        ]).drop_duplicates(["team", "season"])
+        conn.execute("CREATE TABLE IF NOT EXISTS team_names (team TEXT, season TEXT, name TEXT)")
+        conn.executemany("INSERT INTO team_names VALUES (?, ?, ?)", pairs.itertuples(index=False))
+        conn.commit()
+        rows = list(pairs.itertuples(index=False))
+    return {(t, s): n for t, s, n in rows}
+
+
+def team_name(names, team, season):
+    """The team's name that season; for a season the archive lacks, the latest
+    name under that abbreviation; else the abbreviation itself."""
+    if (team, season) in names:
+        return names[(team, season)]
+    later = sorted((s, n) for (t, s), n in names.items() if t == team)
+    return later[-1][1] if later else team
 
 
 def player_titles(conn, player_id):
