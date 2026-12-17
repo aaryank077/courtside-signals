@@ -403,6 +403,16 @@ def parse(question):
             params["through_age"] = x["through_age"]
         return params
 
+    # trades: the report itself ("the Nuggets are trading Aaron Gordon ... to the
+    # Clippers for Rui Hachimura ..."), or a trade read before ("grade the Aaron
+    # Gordon trade", "who won the Gordon trade")
+    if has(r"\btrad(e|es|ed|ing)\b|\bdeal\b|\bsend(s|ing)?\b"):
+        from engine import trades as T
+        if has(r"\bfor\b") and has(r"\bto\b") and T.parse(question):
+            return "trade", {"text": question}
+        if x["players"] and has(r"\b(grade|graded|who won|won|winner|winners|analy[sz]e|break ?down|breakdown|evaluate|thoughts on|how good)\b.*\btrade\b"):
+            return "trade", {"players": x["players"]}
+
     # long-run projections: "will a team go 82-0?", "when will a team beat 73-9?",
     # "will anyone score 100 in a game again?", "will anyone average 50 again?"
     proj = _projection_key(has)
@@ -727,7 +737,18 @@ def parse(question):
     # league leaders: no player named, a stat, and asks who leads / is top.
     # "most assists in a game" is a single-game question, which season totals
     # can't answer, so it's left unparsed rather than answered as a per-game average.
-    if not player and stats and not single_game and has(r"\b(who|leads?|leaders?|leading|top|most|highest|lowest|fewest|best)\b"):
+    # "best free throw shooters" / "best three point shooters" / "best shooters": percentages
+    if not player and has(r"\bshooters?\b") and has(r"\b(best|top|great\w*|most efficient)\b"):
+        stats = (["ft_pct"] if has(r"\bfree throw") else ["fg3_pct"] if has(r"\b(three|3)") else
+                 ["fg_pct"] if has(r"\bfield goal") else ["ts_pct"])
+        params = {"stat": stats[0]}
+        if stats[0] != "ts_pct":
+            params["min"] = {"fg3a" if stats[0] == "fg3_pct" else "fta" if stats[0] == "ft_pct" else "fga":
+                             100 if stats[0] == "fg3_pct" else 75 if stats[0] == "ft_pct" else 200}
+        if x["team"]:
+            params["team"] = x["team"]
+        return "league_leaders", params
+    if not player and stats and not single_game and has(r"\b(who|leads?|leaders?|leading|top|most|highest|lowest|fewest|best|leaderboards?|rankings?|ranked)\b"):
         stat = stats[0]
         conditions, extra = _thresholds(x["pairs"], stat)
         params = {"stat": stat, **extra}
@@ -970,6 +991,9 @@ CATEGORY_WORDS = {
     "compare_shots": {"vs", "versus", "and", "shooting", "shot", "shots", "chart", "charts", "zones", "zone",
                       "locations", "location", "selection", "profile", "profiles", "diet", "where", "do",
                       "does", "they", "shoot", "from", "on", "the", "court", "compare", "comparison", "s"},
+    "trade": {"trade", "trades", "traded", "trading", "deal", "grade", "graded", "who", "won", "winner",
+              "winners", "analyze", "analyse", "break", "down", "breakdown", "evaluate", "thoughts", "on",
+              "the", "how", "good", "was", "is", "a", "an", "of", "for", "to", "and"},
     "defense": {"defense", "defence", "defensive", "defender", "defenders", "stats", "numbers", "best",
                 "top", "greatest", "who", "is", "are", "the", "this", "season", "seasons", "ever", "all",
                 "time", "of", "history", "career", "player", "players", "in", "nba", "league", "his", "s",
@@ -1039,7 +1063,9 @@ CATEGORY_WORDS = {
     "game_count": {"times", "often", "ever", "number", "count", "triple", "double",
                    "doubles"},
     "best_season": {"greatest"},
-    "league_leaders": {"leading"},
+    "league_leaders": {"leading", "leaderboard", "leaderboards", "rankings", "ranking", "ranked",
+                       "shooters", "shooter", "best", "top", "free", "throw", "throws", "three",
+                       "point", "field", "goal", "efficient", "great", "greatest"},
     "discipline": {"technical", "technicals", "tech", "techs", "foul", "fouls", "flagrant",
                    "flagrants", "ejected", "ejection", "ejections", "eject", "thrown", "out",
                    "most", "leads", "lead", "leader", "leaders", "league", "who", "has", "have",

@@ -68,7 +68,7 @@ PCT_STATS = {"fg_pct": ("fgm", "fga"),
 STAT_LABELS = {"pts": "PPG", "reb": "RPG", "ast": "APG", "stl": "SPG",
                "blk": "BPG", "tov": "TOV", "min": "MPG", "fg_pct": "FG%",
                "fg3_pct": "3P%", "ft_pct": "FT%", "fg3m": "3PM", "fg3a": "3PA",
-               "plus_minus": "+/-"}
+               "plus_minus": "+/-", "ts_pct": "TS%"}
 
 
 class QueryError(ValueError):
@@ -210,7 +210,7 @@ def _describe_filters(params):
 def _fmt(stat, value):
     if pd.isna(value):
         return "n/a"
-    if stat in PCT_STATS:
+    if stat in PCT_STATS or stat == "ts_pct":
         return f"{value:.1%}"
     return f"{value:.1f}"
 
@@ -1049,8 +1049,66 @@ def record(params):
     answer = (f"{player['full_name']}'s teams are {wins}-{losses} "
               f"({f'{pct:.3f}'.lstrip('0')}){when}"
               f"{_describe_filters(params)}.")
+    if params.get("season") and not conditions and not params.get("opponent") and not params.get("home_away"):
+        without = _record_without(player, df, params["season"])
+        if without:
+            answer = without["answer"]
+            by_season = without["table"]
     return {"answer": answer, "table": by_season,
             "data": {"wins": wins, "losses": losses, "win_pct": pct}}
+
+
+def _record_without(player, df, season):
+    """His current team's record with him and in the games he missed that
+    season, with the average margin both ways (team_games, matched by date)."""
+    from engine import champions
+    team = df["matchup"].iloc[-1][:3]
+    mine = df[df["matchup"].str[:3] == team]
+    with _connect() as conn:
+        try:
+            tg = pd.read_sql("SELECT game_date, wl, plus_minus FROM team_games WHERE season = ? AND team = ?",
+                             conn, params=[season, team])
+        except pd.errors.DatabaseError:
+            return None
+        name = champions.team_name(champions.team_names(conn), team, season).split()[-1]
+    if tg.empty:
+        return None
+    tg["date"] = pd.to_datetime(tg["game_date"], format="mixed").dt.strftime("%Y-%m-%d")
+    played = set(mine["game_date"])
+    w_df, wo = tg[tg["date"].isin(played)], tg[~tg["date"].isin(played)]
+
+    def rec(d):
+        w, l = int((d["wl"] == "W").sum()), int((d["wl"] == "L").sum())
+        return w, l, (f"{w / (w + l):.3f}".lstrip("0") if w + l else "–")
+    w1, l1, p1 = rec(w_df)
+    so_far = season == CURRENT_SEASON
+    first = player["full_name"]
+    def edge_of(d):
+        m = d["plus_minus"].mean() if len(d) else 0
+        return f"outscoring opponents by {m:.1f} a game" if m >= 0 else f"outscored by {-m:.1f} a game"
+    edge = edge_of(w_df)
+    when = "this season" if so_far else f"in {season}"
+    rows = [{"split": f"With {player['full_name'].split()[-1]}", "gp": w1 + l1, "w": w1, "l": l1,
+             "win_pct": p1, "margin": round(float(w_df["plus_minus"].mean()), 1) if len(w_df) else None}]
+    if len(wo):
+        w2, l2, p2 = rec(wo)
+        # the headline carries both records; the margins follow
+        m2 = wo["plus_minus"].mean()
+        missed = (f"they outscored opponents by {m2:.1f} a game" if m2 >= 0
+                  else f"they were outscored by {-m2:.1f} a game")
+        answer = (f"The {name} are {w1}-{l1} with {first} {when} and {w2}-{l2} without him. "
+                  f"With him they're {edge}; in the {len(wo)} game{'s' if len(wo) != 1 else ''} he missed, "
+                  f"{missed}.")
+        rows.append({"split": f"Without {player['full_name'].split()[-1]}", "gp": w2 + l2, "w": w2, "l": l2,
+                     "win_pct": p2, "margin": round(float(wo["plus_minus"].mean()), 1)})
+        if len(wo) < 5:
+            answer += " A small sample."
+    else:
+        answer = (f"The {name} are {w1}-{l1} ({p1}) with {first} {when}, {edge}; "
+                  f"he hasn't missed a game{' yet' if so_far else ''}.")
+    if len(mine) < len(df):
+        answer += f" (He also played {len(df) - len(mine)} games for another team.)"
+    return {"answer": answer, "table": pd.DataFrame(rows)}
 
 
 def streak(params):
@@ -1132,7 +1190,7 @@ def league_leaders(params):
     team (abbreviation), limit (default 10).
     """
     stat = _check_stat(params.get("stat", "pts"),
-                       COUNTING_STATS + list(PCT_STATS) + ["plus_minus"])
+                       COUNTING_STATS + list(PCT_STATS) + ["plus_minus", "ts_pct"])
     per = params.get("per", "game")
     if per not in ("game", "total"):
         raise QueryError("per should be 'game' or 'total'.")
@@ -1166,7 +1224,12 @@ def league_leaders(params):
     if df.empty:
         raise QueryError("No players meet those filters.")
 
-    if stat in PCT_STATS or per == "total":
+    if stat == "ts_pct":
+        # true shooting: points / (2 x (FGA + 0.44 x FTA)); 10+ shots a game to rank
+        df = df[df["fga"] / df["gp"] >= 10].copy()
+        df["ts_pct"] = df["pts"] / (2 * (df["fga"] + 0.44 * df["fta"]))
+        value_col = "ts_pct"
+    elif stat in PCT_STATS or per == "total":
         value_col = stat
     else:
         value_col = f"{stat}_pg"
@@ -1177,7 +1240,7 @@ def league_leaders(params):
     table = df[["player_name", "team_abbreviation", "gp", "mpg", value_col]].copy()
     table.insert(0, "rank", range(1, len(table) + 1))
     table["mpg"] = table["mpg"].round(1)
-    table[value_col] = table[value_col].round(3 if stat in PCT_STATS else 1)
+    table[value_col] = table[value_col].round(3 if stat in PCT_STATS or stat == "ts_pct" else 1)
 
     top = table.iloc[0]
     season = df["season"].iloc[0] if "season" in df else "this season"
@@ -1185,8 +1248,14 @@ def league_leaders(params):
     answer = (f"{top['player_name']} ({top['team_abbreviation']}) leads in {label} "
               f"in {season} with {_fmt(stat, top[value_col])}")
     answer += f" (min {min_games} games)." if min_games else "."
+    if len(table) > 1:
+        answer += " Next: " + "; ".join(f"{r['player_name']} {_fmt(stat, r[value_col])}"
+                                         for _, r in table.iloc[1:4].iterrows()) + "."
+    board = stat if stat in ("pts", "reb", "ast", "stl", "blk", "fg3m", "oreb", "dreb", "tov", "min",
+                             "fg_pct", "fg3_pct", "ft_pct", "plus_minus", "ts_pct") else None
     return {"answer": answer, "table": table,
-            "data": {"leader": top["player_name"], "value": float(top[value_col])}}
+            "data": {"leader": top["player_name"], "value": float(top[value_col]),
+                     "leaders": {"stat": board, "scope": "season", "per": per} if board and not params.get("team") else None}}
 
 
 def _career_totals(player):
@@ -1496,8 +1565,10 @@ def all_time(params):
 
     if not params.get("chase") or is_pct:
         answer = (f"{holder['player_name']} is the all-time leader in {words} "
-                  f"with {fmt(holder['value'])}.")
-        return {"answer": answer, "table": table.head(int(params.get("limit", 10))), "data": {}}
+                  f"with {fmt(holder['value'])}. Next: "
+                  + "; ".join(f"{r['player_name']} {fmt(r['value'])}" for _, r in board.iloc[1:4].iterrows()) + ".")
+        return {"answer": answer, "table": table.head(int(params.get("limit", 10))),
+                "data": {"leaders": {"stat": stat, "scope": "career", "per": "total"}}}
 
     # a named challenger ("what are the odds Wemby beats LeBron's record?")
     for name in params.get("players") or []:
@@ -1931,6 +2002,11 @@ def rebounding(params):
                f"{b['top_rpg']:.1f}: minutes kept falling ({pct(eff2['top_mpg'])}), while more "
                f"available rebounds ({pct(eff2['available'])}) and a bigger share on the floor "
                f"({pct(eff2['share_on_floor'])}) made up for it.")
+    with _connect() as conn:
+        p36 = RB.per36_by_decade(conn, current=CURRENT_SEASON)
+    p36_text, _ = RB.per36_summary(p36)
+    if p36_text:
+        answer += " " + p36_text
     keep = df[df["season"] >= "1955-56"]
     def series(col, scale=1.0, digits=1):
         return [{"season": r["season"], "value": round(float(r[col]) * scale, digits)}
@@ -1951,6 +2027,13 @@ def rebounding(params):
     ]
     chart = {"type": "trends", "then_label": then, "now_label": f"last {RB.RECENT}", "groups": groups}
     table = pd.DataFrame([{"factor": g["label"], "then": g["then"], "now": g["now"]} for g in groups])
+    if len(p36):
+        table = pd.concat([table, pd.DataFrame([
+            {"factor": f"20-rebound games per 1,000 team games ({RB.THEN} → 2020s)",
+             "then": round(float(p36.iloc[0]["raw_rate"]), 1), "now": round(float(p36.iloc[-1]["raw_rate"]), 1)},
+            {"factor": f"20-per-36 games ({RB.P36_MIN}+ min) per 1,000 team games",
+             "then": round(float(p36.iloc[0]["per36_rate"]), 1), "now": round(float(p36.iloc[-1]["per36_rate"]), 1)}])],
+            ignore_index=True)
     return {"answer": answer, "table": table, "data": {"chart": chart, "effects": eff}}
 
 
@@ -3032,6 +3115,34 @@ def defense(params):
     return {"answer": answer, "table": out.reset_index(drop=True), "data": {}}
 
 
+def trade(params):
+    """A trade, broken down (engine/trades.py): what each team gets, each
+    team's weak spots and whether the deal helps, the main players straight
+    up, and the picks. Two- or three-team deals.
+
+    params: text (the trade as reported) or players (names in a deal read from
+    the news: "grade the Aaron Gordon trade"); a deal from the news has its
+    breakdown ready, built when the reports came in.
+    """
+    from engine import trades as T
+    with _connect() as conn:
+        deal = T.parse(params["text"]) if params.get("text") else None
+        ready = None
+        if deal:
+            deal = T.store(conn, deal)
+            _, ready = T.find(conn, [m["player"] for m in deal["moves"]][:1])
+        elif params.get("players"):
+            deal, ready = T.find(conn, params["players"])
+        if not deal:
+            raise QueryError("I couldn't read that trade. Try it the way it's reported: "
+                             "\"the Nuggets are trading Aaron Gordon to the Clippers for Rui Hachimura\".")
+        if ready:
+            return {"answer": ready["answer"], "table": pd.DataFrame(ready["table"]),
+                    "data": {"trade": deal, "chart": ready["chart"]}}
+        out = T.analyze(conn, deal)
+    return {"answer": out["answer"], "table": out["table"], "data": {"trade": deal, "chart": out["chart"]}}
+
+
 HANDLERS = {
     "coach": coach,
     "projection": projection,
@@ -3044,6 +3155,7 @@ HANDLERS = {
     "compare_shots": compare_shots,
     "record_by_opponent": record_by_opponent,
     "defense": defense,
+    "trade": trade,
     "rebounding": rebounding,
     "age": age,
     "big_game": big_game,

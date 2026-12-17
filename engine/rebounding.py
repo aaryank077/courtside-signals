@@ -75,3 +75,59 @@ def breakdown(df, then=THEN):
 def height_text(inches):
     feet, rest = divmod(inches, 12)
     return f"{int(feet)}-{rest:.1f}"
+
+
+P36_MIN = 27   # minutes for a per-36 game to count: at 27, a 20-per-36 pace is 15 rebounds,
+               # and every 15-rebound game is stored (league_games), so none are missed
+
+
+def per36_by_decade(conn, current=None):
+    """Per decade, per 1,000 team games: raw 20-rebound games, and games at a
+    20-rebounds-per-36-minutes pace in 27+ minutes, which takes minutes out of
+    it. Decades where minutes are missing for some games are scaled up by the
+    share that have them (the 1960s: about 4 in 5)."""
+    g = pd.read_sql("SELECT season, reb, min FROM league_games WHERE reb >= 15", conn)
+    seasons = pd.read_sql("SELECT season, team_games FROM league_seasons", conn)
+    if current:
+        g, seasons = g[g["season"] != current], seasons[seasons["season"] != current]
+    g["decade"] = g["season"].str[:3] + "0s"
+    seasons["decade"] = seasons["season"].str[:3] + "0s"
+    games = seasons.groupby("decade")["team_games"].sum()
+    rows = []
+    for decade, d in g.groupby("decade"):
+        if decade not in games.index or decade < "1960s":
+            continue       # the 1950s box scores mostly lack minutes
+        timed = d[d["min"] > 0]
+        coverage = len(timed[timed["reb"] >= 15]) / len(d) if len(d) else 0
+        raw = int((d["reb"] >= 20).sum())
+        p36 = int(((timed["reb"] * 36 / timed["min"] >= 20) & (timed["min"] >= P36_MIN)).sum())
+        p36_scaled = p36 / coverage if coverage else float("nan")
+        tg = float(games[decade])
+        rows.append({"decade": decade, "raw": raw, "per36": round(p36_scaled),
+                     "raw_rate": raw / tg * 1000, "per36_rate": p36_scaled / tg * 1000,
+                     "coverage": coverage,
+                     "avg_min": float(d.loc[d["reb"] >= 20, "min"][d["min"] > 0].mean())})
+    return pd.DataFrame(rows)
+
+
+def per36_summary(p36):
+    """(sentence, numbers) for how much of the drop is minutes, from per36_by_decade."""
+    import math
+    if p36 is None or len(p36) < 2:
+        return "", {}
+    first, last = p36.iloc[0], p36.iloc[-1]
+    mid = p36[p36["decade"] == "2000s"]
+    raw_drop = last["raw_rate"] / first["raw_rate"] - 1
+    p36_drop = last["per36_rate"] / first["per36_rate"] - 1
+    share = 1 - math.log(last["per36_rate"] / first["per36_rate"]) / math.log(last["raw_rate"] / first["raw_rate"])
+    text = (f"Count each game at its pace per 36 minutes instead (20 or more per 36, in {P36_MIN}+ minutes), "
+            f"and the drop since the {first['decade']} goes from {abs(raw_drop):.0%} to {abs(p36_drop):.0%}: "
+            f"fewer minutes account for about {share:.0%} of it.")
+    if len(mid):
+        m = mid.iloc[0]
+        text += (f" Since the 2000s it reverses: games at a 20-per-36 pace rose from {m['per36_rate']:.1f} to "
+                 f"{last['per36_rate']:.1f} per 1,000 team games while raw 20-rebound games went from "
+                 f"{m['raw_rate']:.1f} to {last['raw_rate']:.1f}. Today's big men still rebound at that rate; "
+                 f"they play about {m['avg_min'] - last['avg_min']:.0f} fewer minutes in those games "
+                 f"({m['avg_min']:.0f} then, {last['avg_min']:.0f} now).")
+    return text, {"share": share}

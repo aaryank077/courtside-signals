@@ -251,6 +251,26 @@ def _rebound_finding(conn):
                            {"label": "Share of rebounds while on floor (%)", "then": round(a["share_on_floor"] * 100, 1), "now": round(b["share_on_floor"] * 100, 1)}]},
              "caption": "Each season's top 10 in rebounds per game, averaged over the era."},
         ]
+        p36 = RB.per36_by_decade(conn, current=CURRENT_SEASON)
+        p36_text, p36_nums = RB.per36_summary(p36)
+        recent = p36[p36["decade"] >= "1980s"]
+        if p36_text:
+            why += [
+                {"type": "h", "text": "Account for minutes"},
+                {"type": "p", "text": p36_text},
+                {"type": "figure", "title": "20-rebound games per 1,000 team games, by decade since the 1980s",
+                 "chart": {"type": "lines", "unit": "per 1,000 team games",
+                           "x": recent["decade"].tolist(),
+                           "series": [
+                               {"label": "20+ rebounds", "values": recent["raw_rate"].round(1).tolist()},
+                               {"label": f"20+ per 36 minutes ({RB.P36_MIN}+ min)",
+                                "values": recent["per36_rate"].round(1).tolist()}]},
+                 "caption": f"Per-36 counts a game at its rate over 36 minutes, among games of {RB.P36_MIN}+ "
+                            f"minutes. The chart starts in the 1980s so the recent crossover shows; the 1960s ran "
+                            f"{p36.iloc[0]['raw_rate']:.0f} raw and {p36.iloc[0]['per36_rate']:.0f} per 36 "
+                            f"(scaled up for the {1 - p36.iloc[0]['coverage']:.0%} of games without minutes)."},
+            ]
+            f["detail"] += f" Per 36 minutes, about {p36_nums['share']:.0%} of the long drop is minutes."
         blocks = f["article"]["blocks"]
         at = next((i for i, x in enumerate(blocks) if x.get("text") == "Who is doing it"), len(blocks))
         blocks[at:at] = why

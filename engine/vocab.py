@@ -124,6 +124,7 @@ NICKNAMES = {
 # Words that are also active players' last names but usually aren't meant that
 # way in a question. Use the full name for these players.
 NOT_NAMES = {
+    "free",       # "free throws", not World B. Free
     # this season's last names that are also words, or belong to someone more famous
     "fall", "sharp", "graves", "sellers", "nickel", "potter", "dix", "peat", "ike", "kent",
     "carr", "austin", "nelson", "ryan",
