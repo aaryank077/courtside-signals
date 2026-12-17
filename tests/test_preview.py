@@ -120,9 +120,41 @@ def test_sunset():
     assert not h[3]["recent"] and h[4]["recent"] and h[5]["recent"]
 
 
+def test_trade_parse():
+    from engine import trades as T
+    d = T.parse("[Charania] BREAKING: The Denver Nuggets are trading Aaron Gordon, Zeke Nnaji, a 2031 "
+                "first-round pick via Cleveland and one second-round pick to the Los Angeles Clippers for "
+                "Rui Hachimura, Derrick Jones Jr. and Kris Dunn, sources tell ESPN.")
+    assert d["teams"] == ["DEN", "LAC"]
+    moves = {m["player"]: (m["from"], m["to"]) for m in d["moves"]}
+    assert moves["Aaron Gordon"] == ("DEN", "LAC") and moves["Kris Dunn"] == ("LAC", "DEN")
+    assert len(d["moves"]) == 5 and len(d["picks"]) == 2 and all(p["to"] == "LAC" for p in d["picks"])
+    # a misread with nothing on one side is rejected
+    assert T.parse("Clippers trade former Laker to Nuggets in blockbuster deal for Aaron Gordon, picks") is None
+
+
+def test_trade_merge():
+    from engine import trades as T
+    full = T._deal(["DEN", "LAC"], [{"player": "A", "from": "DEN", "to": "LAC"},
+                                    {"player": "B", "from": "LAC", "to": "DEN"}],
+                   [{"what": "a 2031 first-round pick", "to": "LAC"}], "report one")
+    more = T._deal(["DEN", "LAC"], [{"player": "B", "from": "LAC", "to": "DEN"},
+                                    {"player": "C", "from": "LAC", "to": "DEN"}],
+                   [{"what": "2031 first round pick", "to": "LAC"}, {"what": "a second-round pick", "to": "LAC"}],
+                   "report two")
+    assert T.same_deal(full, more)
+    m = T.merge(full, more)
+    assert {x["player"] for x in m["moves"]} == {"A", "B", "C"}          # union of players
+    assert len(m["picks"]) == 2                                        # the same first isn't doubled
+    assert len(m["sources"]) == 2
+    clash = T._deal(["DEN", "LAC"], [{"player": "A", "from": "LAC", "to": "DEN"}], [], "report three")
+    m2 = T.merge(m, clash)
+    assert "A" in m2["conflicts"] and "A" not in {x["player"] for x in m2["moves"]}
+
+
 if __name__ == "__main__":
     failed = 0
-    for test in (test_profiles_and_mismatch, test_player_vs_player, test_live_parse, test_stars, test_sunset):
+    for test in (test_profiles_and_mismatch, test_player_vs_player, test_live_parse, test_stars, test_sunset, test_trade_parse, test_trade_merge):
         try:
             test()
             print(f"PASS {test.__name__}")

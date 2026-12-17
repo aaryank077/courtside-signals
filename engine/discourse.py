@@ -309,6 +309,21 @@ def fetch_signals(sort="hot", limit=25):
             for question, cat in headlines.questions(frame):
                 if _playing(question):
                     candidates.append((question, cat, frame["kind"], post))
+            # a trade report: store the deal, and ask to grade it
+            deal = None
+            if re.search(r"\btrad(e|es|ed|ing)\b", f"{post['title']} {post['body']}", re.I):
+                from engine import trades as T
+                # every report of the deal is merged into one (title and body both read)
+                stored = None
+                for text in (post["title"], post.get("body", "")):
+                    deal = T.parse(text) if text else None
+                    if deal:
+                        try:
+                            stored = T.store(conn, deal)
+                        except sqlite3.Error:
+                            stored = deal
+                if stored and T.main_player(stored):
+                    candidates.append((f"Grade the {T.main_player(stored)} trade", "trade", "trade", post))
             if frame["main_player"]:
                 continue   # a story about one player: league-wide themes would be off topic
             combined = " ".join(t for t in (post["title"], post["body"]) if t)
