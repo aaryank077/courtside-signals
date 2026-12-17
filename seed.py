@@ -6,6 +6,8 @@
     venv/bin/python seed.py --careers   # every player's season totals since 1946-47 (~3 min once)
     venv/bin/python seed.py --teams     # every team's game results, for the Projections tab (~2 min once)
     venv/bin/python seed.py --coaches   # head coach of every game, from Wikipedia (needs --teams; ~2 min once)
+    venv/bin/python seed.py --advanced bballref.zip  # Basketball-Reference PER/WS/BPM (Kaggle download)
+    venv/bin/python seed.py --playoffs  # every player's playoff games (~80 nba_api calls once)
     venv/bin/python seed.py --champions # NBA champions by season (archive.zip + ~12 nba_api calls)
     venv/bin/python seed.py --awards    # award winners, top-10 scorers and their ages (~50 min once; after --history)
 
@@ -168,6 +170,23 @@ def seed_bios_espn():
     print(f"Added {added} birthdates from ESPN rosters.")
 
 
+def seed_advanced(path):
+    from engine import advanced
+    conn = sqlite3.connect(DB_PATH, timeout=60)
+    n = advanced.load(conn, path)
+    conn.close()
+    print(f"Loaded {n} player-seasons of advanced stats.")
+
+
+def seed_playoffs():
+    from engine import playoffs
+    conn = sqlite3.connect(DB_PATH, timeout=60)
+    print("Loading every player's playoff games, one season at a time...")
+    n = playoffs.backfill(conn)
+    conn.close()
+    print(f"Done: {n} seasons fetched.")
+
+
 def seed_champions():
     from engine import champions
     conn = sqlite3.connect(DB_PATH, timeout=60)
@@ -187,7 +206,11 @@ def seed_gamelogs():
 
 
 if __name__ == "__main__":
-    if "--champions" in sys.argv:
+    if "--advanced" in sys.argv:
+        seed_advanced(sys.argv[sys.argv.index("--advanced") + 1])
+    elif "--playoffs" in sys.argv:
+        seed_playoffs()
+    elif "--champions" in sys.argv:
         seed_champions()
     elif "--gamelogs" in sys.argv:
         seed_gamelogs()
