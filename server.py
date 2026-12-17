@@ -14,6 +14,8 @@ Routes:
     GET /api/ask?q=...     JSON: {question, category, source, answer, columns, rows,
                                   chart, sql, model, fallback}
     GET /api/popular       JSON: {questions}: the most-asked, for the search placeholder
+    GET /api/previews      JSON: previews of the next two days' games (engine/preview.py)
+    GET /api/live          JSON: today's live scores (ESPN, shared 30-second cache; engine/live.py)
 """
 
 import json
@@ -60,9 +62,14 @@ def _build_projections():
 def _refresh_games():
     """Daily: this season's games for every player (one nba_api call), so a
     question never fetches anything itself."""
-    from engine import champions, gamelogs
+    from engine import champions, gamelogs, schedule
     with _db() as conn:
         changed = gamelogs.refresh_current(conn)
+        try:
+            schedule.ensure(conn)
+            schedule.logos(say=lambda *_: None)   # 30 files, fetched once ever
+        except Exception:
+            traceback.print_exc()
         try:
             champions.build(conn, current_only=True)  # a call a day in June, else nothing
         except Exception:
@@ -75,6 +82,13 @@ def _new_day(saved_at):
     return date.fromtimestamp(saved_at) != date.today()
 
 
+def _build_previews():
+    """Previews of the games in the next two days (engine/preview.py)."""
+    from engine import preview
+    with _db() as conn:
+        return preview.previews(conn, days=2)
+
+
 # Everything the home page and Projections tab show is precomputed: served from
 # memory or cache/*.json at once and rebuilt in the background before it goes
 # stale (engine/snapshots.py). Requests never wait on the work.
@@ -83,6 +97,7 @@ SNAPSHOTS = {
     "findings": Snapshot("findings", _build_findings, ttl=30 * 60),
     "signals": Snapshot("signals", _build_signals, ttl=15 * 60),
     "projections": Snapshot("projections", _build_projections, ttl=24 * 3600, stale=_new_day),
+    "previews": Snapshot("previews", _build_previews, ttl=60 * 60),
 }
 
 
@@ -193,6 +208,7 @@ def rules_json(question, result):
         "chart": (result.get("data") or {}).get("chart"),
         "method": (result.get("data") or {}).get("method"),
         "story": (result.get("data") or {}).get("story"),
+        "game": (result.get("data") or {}).get("game"),
         "fallback": result.get("fallback"),
         "players": answer_players(result) if result.get("category") != "unknown" else [],
     }
@@ -241,6 +257,32 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 traceback.print_exc()
                 self._json(500, {"error": "Could not fetch Reddit signals."})
+            return
+
+        if url.path == "/api/live":
+            from engine import live
+            return self._json(200, {"games": live.scores()})
+
+        if url.path == "/api/preview":
+            gid = (parse_qs(url.query).get("id") or [""])[0].removeprefix("game-")
+            try:
+                from engine import preview, schedule
+                with _db() as conn:
+                    games = schedule.load(conn)
+                    row = games[games["game_id"].astype(str) == gid]
+                    if row.empty:
+                        return self._json(404, {"error": "No such game."})
+                    return self._json(200, preview.build(conn, row.iloc[0]))
+            except Exception:
+                traceback.print_exc()
+                return self._json(500, {"error": "Could not build that preview."})
+
+        if url.path == "/api/previews":
+            try:
+                self._json(200, SNAPSHOTS["previews"].get(wait=30) or [])
+            except Exception:
+                traceback.print_exc()
+                self._json(500, {"error": "Could not build game previews."})
             return
 
         if url.path == "/api/projections":

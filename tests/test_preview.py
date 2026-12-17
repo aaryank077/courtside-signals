@@ -1,0 +1,132 @@
+"""Game previews: four factors, mismatches and player head-to-heads
+(engine/preview.py), on a small synthetic database.
+
+    venv/bin/python tests/test_preview.py
+"""
+
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+os.environ["COURTSIDE_OFFLINE"] = "1"
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from engine import preview as P  # noqa: E402
+from engine.vocab import CURRENT_SEASON  # noqa: E402
+
+SID = f"2{CURRENT_SEASON[:4]}"
+
+
+def _db():
+    """30 teams; team T00 shoots far better than everyone, T29 defends worst."""
+    rows = []
+    teams = [f"T{i:02d}" for i in range(30)]
+    gid = 0
+    for i, a in enumerate(teams):
+        for b in teams[i + 1:i + 4]:
+            gid += 1
+            for team, opp in ((a, b), (b, a)):
+                good = team == "T00"
+                leaky = opp == "T29"
+                fgm = 50 if good or leaky else 40
+                rows.append({"game_id": str(gid), "player_id": hash(team) % 10**6, "player_name": team,
+                             "season_id": SID, "game_date": "2026-11-01", "matchup": f"{team} vs. {opp}",
+                             "wl": "W" if good else "L", "min": 240, "fgm": fgm, "fga": 90, "fg3m": 12,
+                             "fg3a": 35, "ftm": 15, "fta": 20, "oreb": 10, "dreb": 33, "reb": 43,
+                             "ast": 25, "stl": 7, "blk": 5, "tov": 14, "pf": 20, "pts": 2 * fgm + 12 + 15})
+    conn = sqlite3.connect(":memory:")
+    pd.DataFrame(rows).to_sql("games", conn, index=False)
+    return conn
+
+
+def test_profiles_and_mismatch():
+    conn = _db()
+    prof = P.team_profiles(conn)
+    assert len(prof) == 30
+    assert prof.loc["T00", "off_efg_rank"] == 1
+    assert prof.loc["T00", "off_efg"] > prof.loc["T05", "off_efg"]
+    assert prof.loc["T29", "def_efg_rank"] == 30          # allows the best shooting
+    found = P.key_factors(prof, "T00", "T29")
+    assert found and found[0][0] == "T00" and found[0][2] == "efg", found
+
+
+def test_player_vs_player():
+    conn = sqlite3.connect(":memory:")
+    games = pd.DataFrame([
+        {"game_id": "1", "game_date": "2026-01-01", "player_id": 1, "matchup": "AAA vs. BBB", "wl": "W", "pts": 30, "reb": 5, "ast": 5},
+        {"game_id": "1", "game_date": "2026-01-01", "player_id": 2, "matchup": "BBB @ AAA", "wl": "L", "pts": 20, "reb": 9, "ast": 2},
+        {"game_id": "2", "game_date": "2026-02-01", "player_id": 1, "matchup": "AAA vs. CCC", "wl": "W", "pts": 25, "reb": 5, "ast": 5},
+        # teammates in game 3: not a head-to-head
+        {"game_id": "3", "game_date": "2026-03-01", "player_id": 1, "matchup": "AAA vs. DDD", "wl": "L", "pts": 10, "reb": 5, "ast": 5},
+        {"game_id": "3", "game_date": "2026-03-01", "player_id": 2, "matchup": "AAA vs. DDD", "wl": "L", "pts": 12, "reb": 5, "ast": 5},
+    ])
+    games.to_sql("games", conn, index=False)
+    reg, po = P.player_vs_player(conn, 1, 2)
+    assert len(reg) == 1 and reg.iloc[0]["pts_a"] == 30 and reg.iloc[0]["wl_a"] == "W"
+    assert po.empty
+
+
+def test_live_parse():
+    from engine import live
+    payload = {"events": [{"date": "2026-12-17T01:00Z",
+                           "status": {"period": 4, "displayClock": "7:45",
+                                      "type": {"state": "in", "shortDetail": "7:45 - 4th"}},
+                           "competitions": [{"competitors": [
+                               {"homeAway": "home", "score": "109", "team": {"abbreviation": "CHI"}},
+                               {"homeAway": "away", "score": "76", "team": {"abbreviation": "UTAH"}}]}]}]}
+    g = live.parse(payload)[0]
+    assert g["key"] == "UTA@CHI"             # ESPN's UTAH -> NBA.com's UTA
+    assert (g["away_score"], g["home_score"], g["state"]) == (76, 109, "in")
+
+
+def test_stars():
+    players = pd.DataFrame([
+        {"player_id": 1, "player_name": "Scoring Rookie", "ppg": 25.7},
+        {"player_id": 2, "player_name": "Role Player", "ppg": 21.0},
+        {"player_id": 3, "player_name": "Old All-Star", "ppg": 14.0},
+        {"player_id": 4, "player_name": "MVP Center", "ppg": 24.1},
+        {"player_id": 5, "player_name": "Hot Guard", "ppg": 25.6},
+    ])
+    players.loc[len(players)] = {"player_id": 6, "player_name": "Faded All-NBA", "ppg": 12.0}
+    honors = {3: {"recent": True, "all_nba": 0}, 4: {"recent": True, "all_nba": 8},
+              5: {"recent": True, "all_nba": 1}, 6: {"recent": False, "all_nba": 4}}
+    s = P.stars(players, honors)
+    assert 2 not in set(s["player_id"])                       # 21 a game, no honors
+    assert 6 not in set(s["player_id"])                       # his honors have expired
+    assert {1, 3, 4, 5} == set(s["player_id"])                # 24+ a game, or recent honors
+    assert s.iloc[0]["player_id"] == 4                        # All-NBA résumé outranks a hot guard
+
+
+def test_sunset():
+    conn = sqlite3.connect(":memory:")
+    y = int(CURRENT_SEASON[:4])
+    label = lambda back: f"{y - back}-{str(y - back + 1)[-2:]}"
+    pd.DataFrame([
+        {"player_id": 1, "award": "all_star", "season": label(1)},   # two recent All-Star picks
+        {"player_id": 1, "award": "all_star", "season": label(2)},
+        {"player_id": 2, "award": "all_star", "season": label(1)},   # one isn't enough
+        {"player_id": 4, "award": "mvp", "season": label(6)},        # MVP lasts 6 seasons
+    ]).to_sql("player_awards", conn, index=False)
+    pd.DataFrame([
+        {"player_id": 3, "team": "3rd", "season": label(4)},         # 3rd team: 3 seasons, expired
+        {"player_id": 5, "team": "1st", "season": label(5)},         # 1st team: 5 seasons, still on
+    ]).to_sql("all_nba", conn, index=False)
+    h = P.honors_count(conn)
+    assert h[1]["recent"] and not h[2]["recent"]
+    assert not h[3]["recent"] and h[4]["recent"] and h[5]["recent"]
+
+
+if __name__ == "__main__":
+    failed = 0
+    for test in (test_profiles_and_mismatch, test_player_vs_player, test_live_parse, test_stars, test_sunset):
+        try:
+            test()
+            print(f"PASS {test.__name__}")
+        except Exception as e:
+            failed += 1
+            print(f"FAIL {test.__name__}: {e!r}")
+    sys.exit(1 if failed else 0)
