@@ -18,8 +18,22 @@ import numpy as np
 import pandas as pd
 
 TOP_N = 10
-THEN = "1960s"
+# The story starts at the ABA merger: from 1976-77 every top player is in one
+# league, and box scores carry the same stats (offensive and defensive
+# rebounds from 1973-74, turnovers from 1977-78). The 1960s, with twice the
+# rebounds per game, would make any later era look like a collapse.
+SINCE = "1976-77"
+THEN = "late 1970s"                      # the first post-merger seasons
+THEN_SEASONS = ("1976-77", "1979-80")
 RECENT = 5
+
+
+def period(season, since=SINCE):
+    """Decade label for a season, "late 1970s" for the partial first one."""
+    decade = f"{season[:3]}0s"
+    if since and season[:3] == since[:3] and since[3] != "0":
+        return f"late {decade}"
+    return decade
 
 
 def seasons_table(totals, league_seasons, sizes):
@@ -61,6 +75,9 @@ def seasons_table(totals, league_seasons, sizes):
 def _era(df, which):
     if which == "recent":
         return df.tail(RECENT).mean(numeric_only=True)
+    if which == THEN:
+        lo, hi = THEN_SEASONS
+        return df[(df["season"] >= lo) & (df["season"] <= hi)].mean(numeric_only=True)
     decade = df[df["season"].str[:3] == which[:3]]
     return decade.mean(numeric_only=True)
 
@@ -81,20 +98,22 @@ P36_MIN = 27   # minutes for a per-36 game to count: at 27, a 20-per-36 pace is 
                # and every 15-rebound game is stored (league_games), so none are missed
 
 
-def per36_by_decade(conn, current=None):
-    """Per decade, per 1,000 team games: raw 20-rebound games, and games at a
-    20-rebounds-per-36-minutes pace in 27+ minutes, which takes minutes out of
-    it. Decades where minutes are missing for some games are scaled up by the
-    share that have them (the 1960s: about 4 in 5)."""
+def per36_by_decade(conn, current=None, since=SINCE):
+    """Per decade (from `since`, the merger), per 1,000 team games: raw
+    20-rebound games, and games at a 20-rebounds-per-36-minutes pace in 27+
+    minutes, which takes minutes out of it. Periods where minutes are missing
+    for some games are scaled up by the share that have them."""
     g = pd.read_sql("SELECT season, reb, min FROM league_games WHERE reb >= 15", conn)
     seasons = pd.read_sql("SELECT season, team_games FROM league_seasons", conn)
     if current:
         g, seasons = g[g["season"] != current], seasons[seasons["season"] != current]
-    g["decade"] = g["season"].str[:3] + "0s"
-    seasons["decade"] = seasons["season"].str[:3] + "0s"
+    if since:
+        g, seasons = g[g["season"] >= since], seasons[seasons["season"] >= since]
+    g["decade"] = g["season"].map(lambda s: period(s, since))
+    seasons["decade"] = seasons["season"].map(lambda s: period(s, since))
     games = seasons.groupby("decade")["team_games"].sum()
     rows = []
-    for decade, d in g.groupby("decade"):
+    for decade, d in sorted(g.groupby("decade"), key=lambda kv: kv[0].split()[-1]):
         if decade not in games.index or decade < "1960s":
             continue       # the 1950s box scores mostly lack minutes
         timed = d[d["min"] > 0]

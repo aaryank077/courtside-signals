@@ -64,16 +64,21 @@ class NoShots(Exception):
 
 # ---------------------------------------------------------------- fetching
 
-def _fresh(conn, key, season):
-    """Past seasons are fetched once; the current season once a day."""
+def _fresh(conn, key, season, max_age_days=0):
+    """Past seasons are fetched once; the current season once a day, or once
+    every max_age_days (the Projections tab's comparisons: weekly)."""
     last = _last_refresh(conn, key)
-    return last is not None and (season != CURRENT_SEASON or last == date.today().isoformat())
+    if last is None:
+        return False
+    if season != CURRENT_SEASON:
+        return True
+    return (date.today() - date.fromisoformat(last)).days <= max_age_days
 
 
-def ensure_shots(conn, player_id, season):
+def ensure_shots(conn, player_id, season, max_age_days=0):
     """Store a player's shots and that season's league zone averages."""
     key = f"shots:{player_id}:{season}"
-    if offline() or _fresh(conn, key, season):
+    if offline() or _fresh(conn, key, season, max_age_days):
         return
     from nba_api.stats.endpoints import shotchartdetail
     frames = with_retries(lambda: shotchartdetail.ShotChartDetail(

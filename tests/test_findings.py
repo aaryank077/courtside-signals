@@ -112,7 +112,7 @@ def test_rebound_breakdown():
     import pandas as pd
     from engine import rebounding as RB
     rows = [{"season": f"{y}-{str(y + 1)[-2:]}", "top_rpg": 16.0, "available": 120.0, "top_mpg": 40.0,
-             "share_on_floor": 0.16} for y in range(1960, 1970)]
+             "share_on_floor": 0.16} for y in range(1976, 1980)]   # the late 1970s, post-merger
     rows += [{"season": f"{y}-{str(y + 1)[-2:]}", "top_rpg": 12.0, "available": 90.0, "top_mpg": 32.0,
               "share_on_floor": 0.20} for y in range(2020, 2026)]
     a, b, eff = RB.breakdown(pd.DataFrame(rows))
@@ -122,6 +122,7 @@ def test_rebound_breakdown():
     product = (1 + eff["available"]) * (1 + eff["top_mpg"]) * (1 + eff["share_on_floor"])
     assert abs(product - 0.75) < 1e-9, product
     assert RB.height_text(83.5) == "6-11.5"
+    assert RB.period("1977-78") == "late 1970s" and RB.period("1985-86") == "1980s"
 
 
 def test_missing_data_skips():

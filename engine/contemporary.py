@@ -156,7 +156,7 @@ def _ages(conn, df):
     return ((feb1 - df["born"]).dt.days / 365.25)
 
 
-def trajectories(conn, limit=6):
+def trajectories(conn, limit=8, shots=True):
     """[{player, id, age, seasons, line, comps: [{player, age, line, career, honors}]}]"""
     from engine import champions
     df = _seasons(conn)
@@ -188,7 +188,13 @@ def trajectories(conn, limit=6):
         sd = X.std(axis=0)
         sd[sd == 0] = 1
         dist = np.sqrt((((X - x) / sd) ** 2).sum(axis=1))
-        cands = cands.assign(dist=dist).sort_values("dist").head(3)
+        # the closest dozen, then lean toward names people know: a close match
+        # who became an All-Star or MVP is a more telling comparison than an
+        # equally close one nobody remembers
+        cands = cands.assign(dist=dist).sort_values("dist").head(12)
+        cands = cands[cands["dist"] <= max(2 * cands["dist"].iloc[0], 0.6)]
+        fame = cands["player_id"].map(lambda i: _fame(awards, i))
+        cands = cands.assign(score=cands["dist"] - FAME_WEIGHT * np.log1p(fame)).sort_values("score").head(3)
         comps = []
         for c in cands.itertuples():
             car = career.loc[c.player_id] if c.player_id in career.index else None
@@ -201,8 +207,102 @@ def trajectories(conn, limit=6):
                                                               round(float(car["ast"] / car["gp"]), 1), int(car["gp"])],
                           "all_star": int((mine == "all_star").sum()), "all_nba": int((mine == "all_nba").sum()),
                           "mvp": int((mine == "mvp").sum()),
-                          "titles": 0 if titles is None else len(titles)})
+                          "titles": 0 if titles is None else len(titles),
+                          "mpg": round(float(c.pg_min), 1)})
+        mine_now = season_shooting(conn, int(p.player_id), CURRENT_SEASON)
+        for comp in comps:
+            comp["shooting"] = season_shooting(conn, comp["id"], comp["season"])
+            if shots:
+                comp["shots"] = shot_compare(conn, int(p.player_id), p.player_name, comp)
         out.append({"player": p.player_name, "id": int(p.player_id), "age": int(p.age), "seasons": int(p.n),
                     "team": p.team, "line": [round(float(getattr(p, f"pg_{f}")), 1) for f in FEATURES[:3]],
+                    "mpg": round(float(p.pg_min), 1), "season": CURRENT_SEASON, "shooting": mine_now,
                     "comps": comps})
     return out
+
+
+FAME_WEIGHT = 0.35
+SHOTS_MAX_AGE = 7          # this season's shot charts for these cards: refreshed weekly
+
+
+def _fame(awards, player_id):
+    mine = awards[awards["player_id"] == player_id]["award"]
+    return (int((mine == "all_star").sum()) + 2 * int((mine == "all_nba").sum())
+            + 4 * int((mine == "mvp").sum()))
+
+
+def season_shooting(conn, player_id, season):
+    """One season's shooting from his game logs: attempts a game (FGA, 3PA,
+    FTA) and splits (FG%, 3P%, FT%, true shooting). Three-point attempts are
+    in the logs from 1979-80; before that 3PA and 3P% are None."""
+    sid = int("2" + season[:4])
+    row = conn.execute("SELECT COUNT(*), SUM(fgm), SUM(fga), SUM(fg3m), SUM(fg3a), SUM(ftm), SUM(fta), SUM(pts) "
+                       "FROM games WHERE player_id = ? AND season_id = ?", (player_id, sid)).fetchone()
+    gp, fgm, fga, fg3m, fg3a, ftm, fta, pts = row
+    if not gp or not fga:
+        return None
+    three = season >= "1979-80" and fg3a is not None
+    ratio = lambda a, b: round(a / b, 3) if b else None
+    return {"gp": gp, "fga": round(fga / gp, 1), "fg3a": round(fg3a / gp, 1) if three else None,
+            "fta": round((fta or 0) / gp, 1),
+            "fg_pct": ratio(fgm, fga), "fg3_pct": ratio(fg3m, fg3a) if three else None,
+            "ft_pct": ratio(ftm, fta), "ts_pct": ratio(pts, 2 * (fga + 0.44 * (fta or 0)))}
+
+
+AREA_PHRASE = {"At the rim": "shots at the rim", "Rest of the paint": "short paint shots",
+               "Mid-range": "mid-range shots", "Corner 3": "corner threes",
+               "Above-the-break 3": "above-the-break threes"}
+
+
+def _last(name):
+    """Surname without a suffix: "Jr." / "III" don't make a name."""
+    parts = [w for w in name.split() if w.rstrip(".") not in ("Jr", "Sr", "II", "III", "IV")]
+    return parts[-1] if parts else name
+
+
+def shot_compare(conn, player_id, name, comp):
+    """Where the young player shoots this season against where the comparison
+    shot in the same season of his career: five zones (share of shots, points
+    per shot), the two-color hex map, and one sentence. None before 1996-97
+    (no shot charts) or when either chart can't be had. This season's chart is
+    fetched at most weekly; the old one once, ever."""
+    from engine import shots as S
+    season = comp["season"]
+    if season < S.FIRST_SHOT_SEASON:
+        return None
+    import time
+    from engine.fetch import offline
+    try:
+        for pid, ssn, age in ((player_id, CURRENT_SEASON, SHOTS_MAX_AGE), (comp["id"], season, 0)):
+            if not offline() and not S._fresh(conn, f"shots:{pid}:{ssn}", ssn, age):
+                S.ensure_shots(conn, pid, ssn, max_age_days=age)
+                time.sleep(0.6)      # gentle on NBA.com when several are new
+        conn.commit()
+        a, _ = S.load(conn, player_id, CURRENT_SEASON)
+        b, _ = S.load(conn, comp["id"], season)
+    except Exception:
+        return None
+    if len(a) < 100 or len(b) < 100:
+        return None
+    aa, bb = S.by_area(a), S.by_area(b)
+    areas = [{"area": x.area, "a_share": round(float(x.share), 3), "b_share": round(float(y.share), 3),
+              "a_fg": None if x.fga < 10 else round(float(x.fg_pct), 3),
+              "b_fg": None if y.fga < 10 else round(float(y.fg_pct), 3)}
+             for x, y in zip(aa.itertuples(), bb.itertuples())]
+    la, lb = _last(name), _last(comp["player"])
+    # the two biggest differences in where they shoot
+    diffs = sorted(areas, key=lambda r: -abs(r["a_share"] - r["b_share"]))[:2]
+    bits = []
+    for r in diffs:
+        if abs(r["a_share"] - r["b_share"]) < 0.03:
+            continue
+        more, less = (la, lb) if r["a_share"] > r["b_share"] else (lb, la)
+        hi, lo = max(r["a_share"], r["b_share"]), min(r["a_share"], r["b_share"])
+        bits.append(f"{more} takes more {AREA_PHRASE.get(r['area'], r['area'].lower())} ({hi:.0%} of his shots to {lo:.0%})")
+    pa, pb = float(a["pts"].mean()), float(b["pts"].mean())
+    text = ("; ".join(bits) + ". " if bits else "They pick their spots alike. ") + \
+           f"Points per shot: {la} {pa:.2f}, {lb} {pb:.2f}."
+    text = text[0].upper() + text[1:]
+    return {"season": season, "a_shots": len(a), "b_shots": len(b),
+            "a_pps": round(pa, 2), "b_pps": round(pb, 2), "areas": areas, "text": text,
+            "radius": S.HEX_RADIUS, "hexes": S.compare_hexes(a, b, min_shots=8)}

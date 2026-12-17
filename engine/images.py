@@ -20,16 +20,6 @@ IMAGES = {
         "source": COMMONS + "Dennis_Rodman-Jackson_Citizen_Patriot-3_February_1989.jpg",
         "position": "50% 25%",
     },
-    "forty_point_games": {
-        "src": "/img/pts40.jpg",
-        "alt": "Wilt Chamberlain in a Philadelphia Warriors jersey holding a sign reading 100",
-        "caption": "Wilt Chamberlain after his 100-point game, March 2, 1962",
-        "author": "Paul Vathis, Associated Press",
-        "license": "Public domain (published in the US in 1962 without the formalities then required)",
-        "license_url": "https://commons.wikimedia.org/wiki/Template:PD-US-no_notice",
-        "source": COMMONS + "Wilt_Chamberlain_100_Point_Game_1962.jpg",
-        "position": "45% 30%",
-    },
     "eight_three_games": {
         "src": "/img/fg3m8.jpg",
         "alt": "Stephen Curry in a Team USA uniform, number 4, on court at the 2024 Olympics",

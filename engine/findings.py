@@ -76,12 +76,14 @@ def _age_groups(conn):
     return groups
 
 
-def _rate_finding(conn, line, fid, kicker, title, ask, noun):
+def _rate_finding(conn, line, fid, kicker, title, ask, noun, since=None):
+    """since: first season to count (the rebound story starts at the merger)."""
     from engine import history as H
     games, seasons = H.load(conn)
     if games.empty or len(seasons) < 50:
         return None
-    rows = [r for r in H.season_rates(games, seasons, line) if r["recorded"]]
+    rows = [r for r in H.season_rates(games, seasons, line) if r["recorded"]
+            and (not since or r["season"] >= since)]
     full = [r for r in rows if r["season"] != CURRENT_SEASON]
     if len(full) < 30:
         return None
@@ -90,7 +92,10 @@ def _rate_finding(conn, line, fid, kicker, title, ask, noun):
     recent = sum(r["rate"] for r in last3) / len(last3)
     by_decade = {}
     for r in full:
-        by_decade.setdefault(f"{_season_year(r['season']) // 10 * 10}s", []).append(r["rate"])
+        d = f"{_season_year(r['season']) // 10 * 10}s"
+        if since and r["season"][:3] == since[:3] and since[3] != "0":
+            d = f"late {d}"          # a partial first decade
+        by_decade.setdefault(d, []).append(r["rate"])
     decades = [{"decade": d, "rate": round(sum(v) / len(v), 1)} for d, v in by_decade.items()]
     peak = max(decades, key=lambda d: d["rate"])
     low = min(decades, key=lambda d: d["rate"])
@@ -106,7 +111,7 @@ def _rate_finding(conn, line, fid, kicker, title, ask, noun):
                     f"down from {ref:.0f} in the {REFERENCE_DECADE}.")
     else:
         headline = f"About steady: {recent:.0f} {noun.lower()} a season lately, {ref:.0f} in the {REFERENCE_DECADE}."
-    detail = (f"Games with {text}, per season at today's league size (30 teams × 82 games). "
+    detail = (f"Games with {text}{f' since {since}' if since else ''}, per season at today's league size (30 teams × 82 games). "
               f"Peak decade: the {peak['decade']} ({peak['rate']} a season); "
               f"lowest: the {low['decade']} ({low['rate']}).")
     if current and current["games"]:
@@ -143,7 +148,7 @@ def _rate_article(H, games, line, noun, text, full, current, decades, ref, recen
 
     Hd("Start with the raw count")
     raw_recent = sum(r["games"] for r in full[-3:]) / 3
-    peak_rows = [r for r in full if r["season"].startswith(peak["decade"][:3])]
+    peak_rows = [r for r in full if r["season"].startswith(peak["decade"].split()[-1][:3])]
     raw_peak = sum(r["games"] for r in peak_rows) / len(peak_rows)
     teams_peak = sum(r["team_games"] for r in peak_rows) / len(peak_rows) / 82
     P(f"The simplest number is how many happened: {raw_recent:.0f} a season over the last three "
@@ -210,68 +215,92 @@ def _rate_article(H, games, line, noun, text, full, current, decades, ref, recen
 
 
 def _rebound_finding(conn):
-    """The 20-rebound rate, plus why (engine/rebounding.py)."""
+    """The 20-rebound rate since the ABA merger, plus why (engine/rebounding.py).
+    Starting in 1976-77 keeps one league with all its best players and the
+    same box-score stats; the 1960s ran at twice today's rebounds a game."""
+    from engine import rebounding as RB
     f = _rate_finding(conn, {"reb": 20}, "twenty_rebound_games", "Rebounding",
                       "Did the 20-rebound game disappear?",
-                      "Why did 20-rebound games disappear?", "20-rebound games")
+                      "Why did 20-rebound games disappear?", "20-rebound games", since=RB.SINCE)
     if not f:
         return None
+    blocks = f["article"]["blocks"]
+    blocks.insert(1, {"type": "p", "text": f"Everything here starts in {RB.SINCE}, the first season after the "
+                      "ABA merger: one league with all the best players, and box scores that record the same "
+                      "things from then on. Earlier eras, when a game had far more missed shots to chase, "
+                      "would make any later decade look like a collapse."})
+    f["article"]["method"].insert(0, {"title": "Period", "text": f"From {RB.SINCE}, the first post-merger "
+        f"season. The {RB.THEN} are {RB.THEN_SEASONS[0]} to {RB.THEN_SEASONS[1]}."})
     try:
-        from engine import careers, history, rebounding as RB
+        from engine import careers, history
         df = RB.seasons_table(careers.load(conn), history.load(conn)[1],
                               pd.read_sql("SELECT * FROM player_size", conn))
-        _, _, eff = RB.breakdown(df)
-        f["detail"] = (f"Since the {RB.THEN}: fewer rebounds to grab ({eff['available']:+.0%}) and "
-                       f"fewer minutes for the top rebounders ({eff['top_mpg']:+.0%}), partly offset by "
-                       f"a bigger share while they play ({eff['share_on_floor']:+.0%}). Not size: "
-                       f"they're taller than ever. " + f["detail"])
-        a, b, _ = RB.breakdown(df)
-        why = [
-            {"type": "h", "text": "Why: fewer rebounds to go around"},
-            {"type": "p", "text": f"A 20-rebound game needs rebounds to exist. In the {RB.THEN} a game "
-                                  f"had about {a['available']:.0f} available; over the last {RB.RECENT} "
-                                  f"seasons it's {b['available']:.0f} ({eff['available']:+.0%}). Teams "
-                                  f"shoot better ({a['fg_pct']:.1%} then, {b['fg_pct']:.1%} now), so "
-                                  f"fewer shots come off the rim."},
-            {"type": "p", "text": f"The best rebounders also play less: {a['top_mpg']:.0f} minutes a "
-                                  f"game for the top 10 then, {b['top_mpg']:.0f} now ({eff['top_mpg']:+.0%})."},
-            {"type": "p", "text": f"While they're on the floor they actually grab more: "
-                                  f"{a['share_on_floor']:.1%} of available rebounds then, "
-                                  f"{b['share_on_floor']:.1%} now ({eff['share_on_floor']:+.0%}). That "
-                                  f"offsets part of the drop, not all of it."},
-            {"type": "p", "text": f"It isn't size. The top rebounders average "
-                                  f"{RB.height_text(b['height_top'])} now against "
-                                  f"{RB.height_text(a['height_top'])} in the {RB.THEN}."},
-            {"type": "figure", "title": "Top-10 rebounders: then vs now",
+        df = df[df["season"] >= RB.SINCE]
+        a, b, eff = RB.breakdown(df)
+        # lead with whichever change is biggest, so the story follows the numbers
+        named = {"available": "fewer rebounds to grab", "top_mpg": "fewer minutes for the top rebounders"}
+        drops = sorted(((eff[k], k) for k in named if eff[k] < 0))
+        parts = [f"{named[k]} ({v:+.0%})" for v, k in drops]
+        lead = (f"From the {RB.THEN} to now: " + " and ".join(parts) if parts else f"From the {RB.THEN} to now")
+        offset = (f", partly offset by a bigger share while they play ({eff['share_on_floor']:+.0%})"
+                  if eff["share_on_floor"] > 0.02 else "")
+        taller = b["height_top"] >= a["height_top"]
+        f["detail"] = (lead + offset + "." + (" Not size: they're taller than ever." if taller else "")
+                       + " " + f["detail"])
+        main = drops[0][1] if drops else None
+        why = [{"type": "h", "text": "Why: the best rebounders play less" if main == "top_mpg"
+                else "Why: fewer rebounds to go around"}]
+        mins = {"type": "p", "text": f"The top 10 rebounders played {a['top_mpg']:.1f} minutes a game in the "
+                                     f"{RB.THEN}; over the last {RB.RECENT} seasons it's {b['top_mpg']:.1f} "
+                                     f"({eff['top_mpg']:+.0%}). A 20-rebound night is much harder in 32 minutes "
+                                     f"than in 36." if b["top_mpg"] < 33 else
+                                     f"The top 10 rebounders played {a['top_mpg']:.1f} minutes a game in the "
+                                     f"{RB.THEN}; over the last {RB.RECENT} seasons it's {b['top_mpg']:.1f} "
+                                     f"({eff['top_mpg']:+.0%})."}
+        shot = abs(b["fg_pct"] - a["fg_pct"]) < 0.01
+        avail = {"type": "p", "text": f"There are also fewer rebounds in a game: about {a['available']:.0f} then, "
+                                      f"{b['available']:.0f} now ({eff['available']:+.0%})."
+                                      + (f" It isn't better shooting: field-goal percentage is "
+                                         f"{a['fg_pct']:.1%} then, {b['fg_pct']:.1%} now." if shot else
+                                         f" Teams shoot {'better' if b['fg_pct'] > a['fg_pct'] else 'worse'} "
+                                         f"({a['fg_pct']:.1%} then, {b['fg_pct']:.1%} now).")}
+        why += [mins, avail] if main == "top_mpg" else [avail, mins]
+        if eff["share_on_floor"] > 0.02:
+            why.append({"type": "p", "text": f"While they're on the floor they actually grab more: "
+                                             f"{a['share_on_floor']:.1%} of available rebounds then, "
+                                             f"{b['share_on_floor']:.1%} now ({eff['share_on_floor']:+.0%}). "
+                                             f"That offsets part of the drop, not all of it."})
+        why.append({"type": "p", "text": (f"It isn't size. The top rebounders average "
+                                          f"{RB.height_text(b['height_top'])} now against "
+                                          f"{RB.height_text(a['height_top'])} in the {RB.THEN}.") if taller else
+                    f"They are a little shorter: {RB.height_text(b['height_top'])} now against "
+                    f"{RB.height_text(a['height_top'])} in the {RB.THEN}."})
+        why.append({"type": "figure", "title": "Top-10 rebounders: then vs now",
              "chart": {"type": "pairs", "then": RB.THEN, "now": f"last {RB.RECENT} seasons",
                        "items": [
                            {"label": "Rebounds per game", "then": round(a["top_rpg"], 1), "now": round(b["top_rpg"], 1)},
-                           {"label": "Rebounds available per game", "then": round(a["available"]), "now": round(b["available"])},
                            {"label": "Minutes per game", "then": round(a["top_mpg"], 1), "now": round(b["top_mpg"], 1)},
+                           {"label": "Rebounds available per game", "then": round(a["available"]), "now": round(b["available"])},
                            {"label": "Share of rebounds while on floor (%)", "then": round(a["share_on_floor"] * 100, 1), "now": round(b["share_on_floor"] * 100, 1)}]},
-             "caption": "Each season's top 10 in rebounds per game, averaged over the era."},
-        ]
+             "caption": f"Each season's top 10 in rebounds per game, averaged over {RB.THEN_SEASONS[0]} to "
+                        f"{RB.THEN_SEASONS[1]} and the last {RB.RECENT} seasons."})
         p36 = RB.per36_by_decade(conn, current=CURRENT_SEASON)
         p36_text, p36_nums = RB.per36_summary(p36)
-        recent = p36[p36["decade"] >= "1980s"]
         if p36_text:
             why += [
                 {"type": "h", "text": "Account for minutes"},
                 {"type": "p", "text": p36_text},
-                {"type": "figure", "title": "20-rebound games per 1,000 team games, by decade since the 1980s",
+                {"type": "figure", "title": f"20-rebound games per 1,000 team games since {RB.SINCE}",
                  "chart": {"type": "lines", "unit": "per 1,000 team games",
-                           "x": recent["decade"].tolist(),
+                           "x": p36["decade"].tolist(),
                            "series": [
-                               {"label": "20+ rebounds", "values": recent["raw_rate"].round(1).tolist()},
+                               {"label": "20+ rebounds", "values": p36["raw_rate"].round(1).tolist()},
                                {"label": f"20+ per 36 minutes ({RB.P36_MIN}+ min)",
-                                "values": recent["per36_rate"].round(1).tolist()}]},
+                                "values": p36["per36_rate"].round(1).tolist()}]},
                  "caption": f"Per-36 counts a game at its rate over 36 minutes, among games of {RB.P36_MIN}+ "
-                            f"minutes. The chart starts in the 1980s so the recent crossover shows; the 1960s ran "
-                            f"{p36.iloc[0]['raw_rate']:.0f} raw and {p36.iloc[0]['per36_rate']:.0f} per 36 "
-                            f"(scaled up for the {1 - p36.iloc[0]['coverage']:.0%} of games without minutes)."},
+                            f"minutes. The {RB.THEN} are {RB.THEN_SEASONS[0]} to {RB.THEN_SEASONS[1]}."},
             ]
-            f["detail"] += f" Per 36 minutes, about {p36_nums['share']:.0%} of the long drop is minutes."
-        blocks = f["article"]["blocks"]
+            f["detail"] += f" Per 36 minutes, about {p36_nums['share']:.0%} of the drop is minutes."
         at = next((i for i, x in enumerate(blocks) if x.get("text") == "Who is doing it"), len(blocks))
         blocks[at:at] = why
         f["article"]["method"].append({"title": "Why", "text": "Top rebounders' per-game total is "
@@ -282,13 +311,112 @@ def _rebound_finding(conn):
     return f
 
 
+FORTY_SINCE = "1976-77"     # the merger, as in the rebound story
+
+
+def _forty_finding(conn):
+    """Not "40-point games are back" (everyone knows): who scores them. Since
+    the merger, how many different players and teams had one each season,
+    and how much of the total the top three scorers took. Win rate alongside,
+    so it's clear these aren't empty numbers on bad teams."""
+    from engine import rebounding as RB
+    g = pd.read_sql("SELECT season, player_name, team, wl FROM league_games "
+                    "WHERE pts >= 40 AND season >= ?", conn, params=[FORTY_SINCE])
+    if g.empty:
+        return None
+    done = g[g["season"] != CURRENT_SEASON]
+    by = done.groupby("season")
+    s = pd.DataFrame({"games": by.size(), "players": by["player_name"].nunique(),
+                      "teams": by["team"].nunique(),
+                      "top3": by["player_name"].agg(lambda x: x.value_counts().head(3).sum() / len(x)),
+                      "win": by["wl"].agg(lambda x: (x == "W").mean())}).reset_index()
+    if len(s) < 30:
+        return None
+    # the league's size each season (22 teams in 1976-77, 30 since 2004-05)
+    league = pd.read_sql("SELECT season, COUNT(DISTINCT team) AS n FROM league_games WHERE season >= ? "
+                         "GROUP BY season", conn, params=[FORTY_SINCE]).set_index("season")["n"]
+    s["team_share"] = s["teams"] / s["season"].map(league)
+    s["period"] = s["season"].map(lambda x: RB.period(x, FORTY_SINCE))
+    per = s.groupby("period", sort=False)[["players", "teams", "top3", "win"]].mean().reset_index()
+    recent = s.tail(5)
+    before = s[s["season"] < "2020-21"]
+    last = s.iloc[-1]
+    peak_before = before.loc[before["players"].idxmax()]
+    r_players, b_players = recent["players"].mean(), before["players"].mean()
+    r_top3, b_top3 = recent["top3"].mean(), before["top3"].mean()
+    r_teams = recent["teams"].mean()
+    r_tshare, b_tshare = recent["team_share"].mean(), before["team_share"].mean()
+    r_win, b_win = recent["win"].mean(), before["win"].mean()
+    span = f"{recent['season'].iloc[0]} to {recent['season'].iloc[-1]}"
+    lately = done[done["season"].isin(recent["season"])]
+    who = lately["player_name"].value_counts()
+    cur = g[g["season"] == CURRENT_SEASON]
+
+    headline = (f"Scoring 40 isn't a star's trademark anymore: {r_players:.0f} different players a season "
+                f"lately, against {b_players:.0f} from the merger to 2020.")
+    same_win = abs(r_win - b_win) < 0.02
+    win_text = (f"Their teams still win {r_win:.0%} of those games, the same as before." if same_win else
+                f"Their teams win {r_win:.0%} of those games ({b_win:.0%} before).")
+    detail = (f"Over the last five seasons ({span}), {r_teams:.0f} of 30 teams a season had someone score 40, "
+              f"and the three players with the most took {r_top3:.0%} of them, against {b_top3:.0%} before. "
+              + win_text)
+    chart = {"type": "series", "unit": "different players with a 40-point game", "label": "Players per season",
+             "points": [{"season": r.season, "value": int(r.players)} for r in s.itertuples()],
+             "current": None}
+    blocks = []
+    P = lambda t: blocks.append({"type": "p", "text": t})
+    Hd = lambda t: blocks.append({"type": "h", "text": t})
+    P(f"{int(last['players'])} different players scored 40 in {last['season']}, on {int(last['teams'])} different teams. "
+      f"Before 2020 the most in a season was {int(peak_before['players'])}, in {peak_before['season']}.")
+    Hd("More players, not just more games")
+    P(f"The usual story is that there are more 40-point games. The bigger change is who has them. From the merger "
+      f"to 2020, a season averaged {b_players:.0f} different players with one; over the last five it's "
+      f"{r_players:.0f}.")
+    blocks.append({"type": "figure", "title": f"Different players with a 40-point game, {FORTY_SINCE[:4]} to now",
+                   "chart": chart,
+                   "caption": f"Regular season, from box scores, {FORTY_SINCE} on. Shortened seasons "
+                              "(1998-99, 2011-12, 2019-20, 2020-21) dip partly because there were fewer games."})
+    Hd("The stars' share fell")
+    P(f"Each season, the three players with the most 40-point games used to account for {b_top3:.0%} of them. "
+      f"Lately it's {r_top3:.0%}. And {r_tshare:.0%} of teams have a 40-point scorer in a season ({r_teams:.0f} of 30), "
+      f"against {b_tshare:.0%} of the league before.")
+    blocks.append({"type": "figure", "title": "Share of 40-point games by each season's top three, by period",
+                   "chart": {"type": "bars", "unit": "% of the season's 40-point games",
+                             "highlight": len(per) - 1,
+                             "items": [{"label": r.period, "tick": r.period, "value": round(r.top3 * 100)}
+                                       for r in per.itertuples()]},
+                   "caption": "Each season's three players with the most 40-point games, their share of the "
+                              "season's total, averaged over the period."})
+    Hd("Not empty numbers")
+    P(f"It isn't a story of scorers piling up points on losing teams: their teams have won {r_win:.0%} of 40-point "
+      f"games over the last five seasons" + (", the same as from the merger to 2020." if same_win else
+                                             f", against {b_win:.0%} from the merger to 2020."))
+    if len(who):
+        Hd("Who is doing it")
+        top = who.head(3)
+        P(f"{who.size} different players had at least one over {span}. The most: "
+          + ", ".join(f"{n} ({c})" for n, c in top.items()) + f", together {top.sum() / who.sum():.0%} of them.")
+    if len(cur):
+        Hd("This season")
+        P(f"{cur['player_name'].nunique()} different players so far, on {cur['team'].nunique()} teams, in "
+          f"{len(cur)} games.")
+    method = [{"title": "Period", "text": f"Regular seasons from {FORTY_SINCE}, the first after the ABA merger."},
+              {"title": "Counting", "text": "Every regular-season game with 40 or more points, from box scores. "
+                                            "Top three = each season's three players with the most."},
+              {"title": "Before and lately", "text": f"\"Before\" is {FORTY_SINCE} to 2019-20; \"lately\" the last "
+                                                     f"five complete seasons ({span})."}]
+    dek = (f"{r_players:.0f} different players a season lately, against {b_players:.0f} before 2020, and the top "
+           f"three's share down from {b_top3:.0%} to {r_top3:.0%}.")
+    return {"id": "forty_point_games", "kicker": "Scoring", "title": "Who gets to score 40?",
+            "headline": headline, "detail": detail, "ask": "Who has the most 40-point games this season?",
+            "chart": chart, "article": {"dek": dek, "blocks": blocks, "method": method}}
+
+
 def findings(conn):
     out = []
     builders = [
         _age_finding,
-        lambda c: _rate_finding(c, {"pts": 40}, "forty_point_games", "Scoring",
-                                "Are 40-point games back?", "How rare is a 40-point game?",
-                                "40-point games"),
+        _forty_finding,
         _rebound_finding,
         lambda c: _rate_finding(c, {"fg3m": 8}, "eight_three_games", "Shooting",
                                 "How normal is an 8-three night now?",
