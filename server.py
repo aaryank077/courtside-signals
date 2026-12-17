@@ -15,6 +15,9 @@ Routes:
                                   chart, sql, model, fallback}
     GET /api/popular       JSON: {questions}: the most-asked, for the search placeholder
     GET /api/previews      JSON: previews of the next two days' games (engine/preview.py)
+    GET /api/leaders       JSON: one leaderboard (?stat=&who=players|teams&scope=season|career&per=game|total)
+    GET /api/leaders/catalog  JSON: the stats a leaderboard can show (for the searchable picker)
+    GET /api/standings     JSON: East and West standings (record, games back, last 10, streak, margin)
     GET /api/live          JSON: today's live scores (ESPN, shared 30-second cache; engine/live.py)
 """
 
@@ -80,6 +83,9 @@ def _refresh_games():
 def _new_day(saved_at):
     from datetime import date
     return date.fromtimestamp(saved_at) != date.today()
+
+
+_LEADERS_CACHE = {}   # (stat, who, scope, per) -> (built at, board); boards are rebuilt after 10 minutes
 
 
 def _build_previews():
@@ -209,6 +215,7 @@ def rules_json(question, result):
         "method": (result.get("data") or {}).get("method"),
         "story": (result.get("data") or {}).get("story"),
         "game": (result.get("data") or {}).get("game"),
+        "leaders": (result.get("data") or {}).get("leaders"),
         "fallback": result.get("fallback"),
         "players": answer_players(result) if result.get("category") != "unknown" else [],
     }
@@ -258,6 +265,39 @@ class Handler(SimpleHTTPRequestHandler):
                 traceback.print_exc()
                 self._json(500, {"error": "Could not fetch Reddit signals."})
             return
+
+        if url.path == "/api/standings":
+            hit = _LEADERS_CACHE.get("standings")
+            if hit and time.time() - hit[0] < 600:
+                return self._json(200, hit[1])
+            from engine import leaders
+            with _db() as conn:
+                body = leaders.standings(conn)
+            _LEADERS_CACHE["standings"] = (time.time(), body)
+            return self._json(200, body)
+
+        if url.path == "/api/leaders/catalog":
+            from engine import leaders
+            return self._json(200, leaders.catalog())
+
+        if url.path == "/api/leaders":
+            qs = parse_qs(url.query)
+            arg = lambda k, d: (qs.get(k) or [d])[0]
+            key = (arg("stat", "pts"), arg("who", "players"), arg("scope", "season"), arg("per", "game"))
+            hit = _LEADERS_CACHE.get(key)
+            if hit and time.time() - hit[0] < 600:
+                return self._json(200, hit[1])
+            try:
+                from engine import leaders
+                with _db() as conn:
+                    body = leaders.board(conn, *key)
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            except Exception:
+                traceback.print_exc()
+                return self._json(500, {"error": "Could not build that leaderboard."})
+            _LEADERS_CACHE[key] = (time.time(), body)
+            return self._json(200, body)
 
         if url.path == "/api/live":
             from engine import live

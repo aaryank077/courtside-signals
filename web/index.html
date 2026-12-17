@@ -445,7 +445,94 @@
   .tabs a:hover { color: var(--text); background: var(--accent-soft); }
   .tabs a[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
   body.on-proj .hero, body.on-proj .findings, body.on-proj .signals, body.on-proj .result,
-  body.on-proj .explore, body.on-proj .history { display: none !important; }
+  body.on-proj .explore, body.on-proj .history, body.on-proj .games { display: none !important; }
+  /* leaders tab */
+  /* trade breakdown */
+  .tr-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+  .tr-col h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font: 600 16px var(--display); }
+  .tr-col h4 img { object-fit: contain; }
+  .tr-k { margin: 10px 0 4px; font: 600 11px var(--label); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .tr-list, .tr-needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .tr-list li { display: grid; font: 500 13px var(--label); border-top: 1px solid var(--border); padding-top: 4px; }
+  .tr-list li span { color: var(--muted); font-size: 12px; }
+  .tr-list.dim b { color: var(--muted); }
+  .tr-list li.pick b { color: var(--accent-2); }
+  .tr-needs li { font: 500 13px var(--label); border-top: 1px solid var(--border); padding-top: 4px; }
+  .tr-needs small { display: block; color: var(--muted); font-size: 12px; }
+  .tr-needs .yes, .tr-needs .no { font: 700 10px var(--label); text-transform: uppercase; letter-spacing: .06em;
+                                  padding: 1px 6px; border-radius: 4px; margin-right: 6px; }
+  .tr-needs .yes { background: var(--accent-soft); color: var(--accent); }
+  .tr-needs .no { background: var(--raised); color: var(--muted); }
+  .tr-none { font: 500 13px var(--label); color: var(--muted); margin: 0; }
+  /* projections: this season */
+  .chase-grid, .young-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .chase, .young { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .chase-label { margin: 0 0 8px; font: 600 11px var(--label); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .chase-who { display: flex; gap: 10px; align-items: center; }
+  .chase-who img { width: 48px; height: 36px; object-fit: cover; object-position: top; border-radius: 6px; background: var(--raised); }
+  .chase-who b { display: block; font: 600 15px var(--display); }
+  .chase-who span { font: 500 12px var(--label); color: var(--muted); }
+  .chase-bar { height: 8px; border-radius: 4px; background: var(--raised); margin: 10px 0 4px; overflow: hidden; }
+  .chase-bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+  .chase-rec { margin: 0; font: 500 11px var(--label); color: var(--muted); }
+  .chase-text { margin: 8px 0 0; font: 400 13px/1.45 var(--body); }
+  .young-sub { margin: 10px 0 4px; font: 600 11px var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .comps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .comps li { font: 500 13px var(--label); border-top: 1px solid var(--border); padding-top: 6px; }
+  .comps .then { color: var(--muted); }
+  .comps .went { display: block; font-size: 12px; color: var(--text); margin-top: 2px; }
+  .lb-top { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
+  @media (max-width: 760px) { .lb-top { grid-template-columns: 1fr; } }
+  .lb-conf, .lb-points { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }
+  .lb-conf h3, .lb-points h3 { margin: 0 0 6px; font: 600 15px var(--display); }
+  .lb-conf .lb-table td, .lb-points .lb-table td { padding: 5px 4px; font-size: 13px; }
+  .lb-conf .lb-table th, .lb-points .lb-table th { padding: 6px 4px; }
+  .lb-conf tr.cut td { border-bottom: 2px solid var(--muted); }
+  .lb-conf .pos { color: var(--accent); } .lb-conf .neg { color: var(--div-hi); }
+  .lb-points { margin-bottom: 26px; }
+  .lb-points ol { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 28px; }
+  @media (max-width: 640px) { .lb-points ol { columns: 1; } }
+  .lb-points li { break-inside: avoid; }
+  .lb-points li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border);
+                  font: 500 13px var(--label); cursor: pointer; }
+  .lb-points li:hover { color: var(--accent); }
+  .lb-points li .r { width: 18px; color: var(--muted); text-align: right; }
+  .lb-points li img { width: 28px; height: 21px; object-fit: cover; object-position: top; border-radius: 4px; background: var(--raised); }
+  .lb-points li b { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .lb-explore { margin-top: 6px; }
+  .lb-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 6px 0 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 2px; background: var(--surface); }
+  .seg button { font: 600 13px var(--label); border: 0; background: none; color: var(--muted); padding: 6px 12px;
+                border-radius: 999px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .seg button:disabled { opacity: .35; cursor: default; }
+  .lb-search { position: relative; flex: 1 1 260px; }
+  .lb-search input { width: 100%; font: 500 14px var(--body); padding: 9px 14px; border-radius: 999px;
+                     border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+  .lb-search ul { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px;
+                  list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+                  box-shadow: var(--shadow); max-height: 320px; overflow: auto; }
+  .lb-search li { padding: 8px 10px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between;
+                  gap: 10px; font: 500 14px var(--label); }
+  .lb-search li small { color: var(--muted); }
+  .lb-search li[aria-selected="true"], .lb-search li:hover { background: var(--raised); }
+  .lb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .lb-chips button { font: 500 12px var(--label); border: 1px solid var(--border); background: var(--surface);
+                     color: var(--text); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+  .lb-chips button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .lb-title { font: 600 20px var(--display); margin: 0 0 2px; }
+  .lb-note { font: 500 12px var(--label); color: var(--muted); margin: 0 0 10px; }
+  .lb-table { width: 100%; border-collapse: collapse; }
+  .lb-table th { font: 600 11px var(--label); text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+                 text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+  .lb-table td { padding: 7px 6px; border-bottom: 1px solid var(--border); font: 500 14px var(--label); }
+  .lb-table td.num, .lb-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .lb-table td.val { font-weight: 700; }
+  .lb-table tr.click { cursor: pointer; }
+  .lb-table tr.click:hover td { background: var(--raised); }
+  .lb-table .who { display: flex; align-items: center; gap: 8px; }
+  .lb-table .who img { width: 32px; height: 24px; object-fit: cover; object-position: top; border-radius: 5px; background: var(--raised); }
+  .lb-table .who img.logo { object-fit: contain; width: 24px; height: 24px; background: none; }
 
   /* projections */
   .proj-head { padding: 36px 0 8px; max-width: 680px; }
@@ -573,6 +660,7 @@
     </a>
     <nav class="tabs" aria-label="Sections">
       <a href="/" data-tab="ask" aria-current="page">Ask</a>
+      <a href="#leaders" data-tab="leaders">Leaders</a>
       <a href="#projections" data-tab="projections">Projections</a>
     </nav>
     <span class="live"><i></i><span id="season-badge">Live stats</span></span>
@@ -586,6 +674,40 @@
          against what actually happened, and explained step by step: open any card to see how it was made.</p>
     </header>
     <div id="proj-body"><p class="status">Running the models: this takes about a minute the first time each day…</p></div>
+  </section>
+
+  <section class="leaders" id="leaders" hidden>
+    <header class="proj-head">
+      <h1>Leaders</h1>
+      <p>The standings and the scoring race, then any stat you want to rank.</p>
+    </header>
+    <div class="lb-top">
+      <div class="lb-conf" id="lb-east"></div>
+      <div class="lb-conf" id="lb-west"></div>
+    </div>
+    <div class="lb-points" id="lb-points"></div>
+    <h2 class="kicker lb-explore"><span class="dot"></span>Explore any stat</h2>
+    <div class="lb-controls">
+      <div class="seg" role="group" aria-label="Players or teams" id="lb-who">
+        <button type="button" data-v="players" aria-pressed="true">Players</button>
+        <button type="button" data-v="teams" aria-pressed="false">Teams</button>
+      </div>
+      <div class="seg" role="group" aria-label="This season or career" id="lb-scope">
+        <button type="button" data-v="season" aria-pressed="true">This season</button>
+        <button type="button" data-v="career" aria-pressed="false">Career</button>
+      </div>
+      <div class="seg" role="group" aria-label="Per game or totals" id="lb-per">
+        <button type="button" data-v="game" aria-pressed="true">Per game</button>
+        <button type="button" data-v="total" aria-pressed="false">Totals</button>
+      </div>
+      <div class="lb-search">
+        <input id="lb-q" type="search" autocomplete="off" placeholder="Search stats: offensive rebounds, plus-minus, true shooting…"
+               role="combobox" aria-expanded="false" aria-controls="lb-options" aria-label="Search stats">
+        <ul id="lb-options" role="listbox" hidden></ul>
+      </div>
+    </div>
+    <div class="lb-chips" id="lb-chips"></div>
+    <div id="lb-body"><p class="status">Loading…</p></div>
   </section>
 
   <article class="reader" id="story" hidden aria-live="polite"></article>
@@ -687,7 +809,7 @@ const LABELS = {
   per: "PER", ts_pct: "TS%", usg_pct: "USG%", ws: "WS", ws_48: "WS/48", ows: "OWS", dws: "DWS",
   bpm: "BPM", obpm: "OBPM", dbpm: "DBPM", vorp: "VORP", game_score: "Game Score", pts_pg: "PPG",
   result: "Result", mp: "MIN", g: "G", league_rank: "League rank",
-  playoff_w: "Playoff W", playoff_l: "Playoff L", total_losses: "Total L", total_wins: "Total W", opponent: "Opponent",
+  split: "", margin: "Avg margin", playoff_w: "Playoff W", playoff_l: "Playoff L", total_losses: "Total L", total_wins: "Total W", opponent: "Opponent",
   area: "Zone", share: "Share of shots", pps: "Points per shot", league_pps: "League avg", vs_league: "vs league",
   zone_basic: "Zone", zone_area: "Side",
 };
@@ -711,6 +833,7 @@ function format(col, v) {
   // points per shot reads in hundredths; the gap to the league gets a sign
   if (col === "pps" || col === "league_pps" || col === "xpps") return v.toFixed(2);
   if (col === "vs_league") return (v > 0 ? "+" : v < 0 ? "−" : "±") + Math.abs(v).toFixed(2);
+  if (col === "margin" || col === "net" || col === "plus_minus") return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
   return Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1);
 }
 
@@ -949,6 +1072,26 @@ function renderShotDiff(chart) {
           chart.better.hexes, chart.better.radius)));
 }
 
+// A trade, one column per team: what it gets and gives, and its weak spots
+// with whether the incoming players help there.
+function renderTrade(chart) {
+  const person = (p) => el("li", {}, el("b", {}, p.player),
+    el("span", {}, `${p.line} pts/reb/ast${p.mpg != null ? ` · ${p.mpg} min` : ""}${p.bpm != null ? ` · BPM ${p.bpm > 0 ? "+" : ""}${p.bpm}` : ""}`));
+  const col = (t) => el("div", { class: "tr-col" },
+    el("h4", {}, el("img", { src: t.logo, alt: "", width: 28, height: 28 }), t.name),
+    el("p", { class: "tr-k" }, "Gets"),
+    el("ul", { class: "tr-list" }, ...t.gets.map(person), ...t.picks.map((p) => el("li", { class: "pick" }, el("b", {}, p)))),
+    el("p", { class: "tr-k" }, "Gives"),
+    el("ul", { class: "tr-list dim" }, ...t.gives.map(person)),
+    el("p", { class: "tr-k" }, "Weak spots"),
+    t.needs.length ? el("ul", { class: "tr-needs" }, ...t.needs.map((n) => el("li", {},
+      el("span", { class: n.helps ? "yes" : "no" }, n.helps ? "Helps" : "No help"),
+      el("b", {}, `${n.label} `), el("small", {}, `${n.rank} · ${n.stat}: ${n.in} in, ${n.out} out`))))
+      : el("p", { class: "tr-none" }, "Nothing in the bottom 12 this season."));
+  return el("div", { class: "trade" }, el("div", { class: "tr-cols" }, ...chart.teams.map(col)),
+            el("p", { class: "sc-note" }, chart.note));
+}
+
 // How often a stat line happens, season by season since 1946-47, scaled to
 // today's league size; plus what the line is worth in each decade.
 function renderRarity(chart) {
@@ -1074,7 +1217,7 @@ function render(data) {
   scoreboard.append(body);
 
   const card = el("article", { class: "card" }, scoreboard);
-  const renderers = { court: renderCourt, rarity: renderRarity, multiples: renderMultiples, horizon: renderHorizon, trends: renderTrends, honors: renderHonors, pairs: renderPairs, courts: renderCourts, shot_diff: renderShotDiff };
+  const renderers = { court: renderCourt, rarity: renderRarity, multiples: renderMultiples, horizon: renderHorizon, trends: renderTrends, honors: renderHonors, pairs: renderPairs, courts: renderCourts, shot_diff: renderShotDiff, trade: renderTrade };
   if (data.chart) card.append(el("div", { class: "panel" }, (renderers[data.chart.type] || renderChart)(data.chart)));
   if (data.rows.length) card.append(el("div", { class: "panel" }, renderTable(data)));
   if (data.method && data.method.length) card.append(el("div", { class: "panel" }, renderMethod(data.method)));
@@ -1082,6 +1225,8 @@ function render(data) {
                                  "Read the full story →"));
   if (data.game) body.append(el("button", { type: "button", class: "explore-btn story-link", onclick: () => openGame(data.game) },
                                 "Open the game preview →"));
+  if (data.leaders && data.leaders.stat) body.append(el("button", { type: "button", class: "explore-btn story-link",
+    onclick: () => openLeaders(data.leaders.stat, data.leaders.scope, data.leaders.per) }, "See the full leaderboard →"));
   result.replaceChildren(card);
 }
 
@@ -1906,6 +2051,46 @@ function renderUpcoming(up) {
 }
 
 let projLoaded = false;
+// This season's record chases: the leader, the record, how close, what it would take
+function renderChases(chases) {
+  if (!chases || !chases.length) return null;
+  const fmt = (c, v) => (c.total ? String(v) : v.toFixed(1));
+  return el("section", { class: "proj-group" },
+    el("h2", { class: "kicker" }, el("span", { class: "dot" }), "This season's record chases"),
+    el("p", {}, "Each single-season record against this season's leader: how close he is, and the average he'd need over the games he's likely to play."),
+    el("div", { class: "chase-grid" }, ...chases.map((c) => el("div", { class: "chase" },
+      el("p", { class: "chase-label" }, c.label),
+      el("div", { class: "chase-who" },
+        el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${c.leader.id}.png`, alt: "", loading: "lazy" }),
+        el("div", {}, el("b", {}, c.leader.player), el("span", {}, `${fmt(c, c.leader.value)} now · record ${fmt(c, c.record.value)}`))),
+      el("div", { class: "chase-bar", role: "img", "aria-label": `${Math.round(c.closeness * 100)}% of the record` },
+        el("span", { style: `width: ${Math.min(100, c.closeness * 100).toFixed(1)}%` })),
+      el("p", { class: "chase-rec" }, `Record: ${c.record.player}, ${c.record.season}`),
+      el("p", { class: "chase-text" }, c.text)))));
+}
+
+// Young players against everyone who played at the same age over as many seasons
+function renderYoung(young) {
+  if (!young || !young.length) return null;
+  const line = (l) => `${l[0]} / ${l[1]} / ${l[2]}`;
+  return el("section", { class: "proj-group" },
+    el("h2", { class: "kicker" }, el("span", { class: "dot" }), "Young players: who they're tracking like"),
+    el("p", {}, "This season's best young players against everyone who played at the same age over as many seasons: the three closest by points, rebounds, assists and minutes a game, and how their careers went."),
+    el("div", { class: "young-grid" }, ...young.map((y) => el("div", { class: "young" },
+      el("div", { class: "chase-who" },
+        el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${y.id}.png`, alt: "", loading: "lazy" }),
+        el("div", {}, el("b", {}, y.player),
+          el("span", {}, `${y.age} · ${y.seasons === 1 ? "rookie season" : `first ${y.seasons} seasons`} · ${line(y.line)} pts/reb/ast`))),
+      el("p", { class: "young-sub" }, "Closest at the same point:"),
+      el("ul", { class: "comps" }, ...y.comps.map((c) => {
+        const honors = [c.mvp ? `${c.mvp}× MVP` : "", c.all_nba ? `${c.all_nba}× All-NBA` : "",
+                        c.all_star ? `${c.all_star}× All-Star` : "", c.titles ? `${c.titles}× champ` : ""].filter(Boolean).join(" · ");
+        return el("li", {},
+          el("b", {}, c.player), el("span", { class: "then" }, ` ${c.season} (${c.age}): ${line(c.line)}`),
+          el("span", { class: "went" }, c.career ? `Career: ${line(c.career)} over ${c.career[3].toLocaleString()} games${honors ? " · " + honors : ""}` : honors));
+      }))))));
+}
+
 async function loadProjections() {
   if (projLoaded) return;
   try {
@@ -1919,7 +2104,7 @@ async function loadProjections() {
     if (data.status === "building") { setTimeout(loadProjections, 4000); return; }
     if (!res.ok || !data.items) throw new Error();
     projLoaded = true;
-    $("proj-body").replaceChildren(...[renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
+    $("proj-body").replaceChildren(...[renderChases(data.chases), renderYoung(data.young), renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
       const items = data.items.filter((it) => it.group === g.id);
       if (!items.length) return null;
       return el("section", { class: "proj-group" },
@@ -1934,13 +2119,171 @@ async function loadProjections() {
 
 function showTab(name) {
   closeStory(false);
-  const proj = name === "projections";
-  document.body.classList.toggle("on-proj", proj);
-  $("projections").hidden = !proj;
+  const away = name === "projections" || name === "leaders";   // any tab other than Ask
+  document.body.classList.toggle("on-proj", away);
+  $("projections").hidden = name !== "projections";
+  $("leaders").hidden = name !== "leaders";
   document.querySelectorAll(".tabs a").forEach((a) =>
     a.dataset.tab === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  if (proj) { loadProjections(); if (location.hash !== "#projections") window.history.pushState(null, "", "#projections"); }
-  else if (location.hash === "#projections") window.history.pushState(null, "", location.pathname + location.search);
+  if (name === "projections") loadProjections();
+  if (name === "leaders") loadLeaders();
+  if (away) { if (location.hash !== `#${name}`) window.history.pushState(null, "", `#${name}`); }
+  else if (location.hash === "#projections" || location.hash === "#leaders")
+    window.history.pushState(null, "", location.pathname + location.search);
+}
+
+// ---------------------------------------------------------------- leaders tab
+// One leaderboard: players or teams, this season or career, per game or totals,
+// and any stat from a searchable list (/api/leaders/catalog).
+const LB = { who: "players", scope: "season", per: "game", stat: "reb", catalog: null };   // points are shown above
+const LB_CHIPS = { players: ["pts", "reb", "ast", "oreb", "stl", "blk", "fg3m", "ts_pct", "plus_minus", "per"],
+                   teams: ["t_pct", "t_margin", "t_net", "t_ortg", "t_drtg", "t_pace", "t_orb"] };
+function lbFits(item) {
+  if (LB.who === "teams") return item.kinds.includes("t");
+  return LB.scope === "career" ? item.kinds.includes("c") : item.kinds.includes("p");
+}
+function lbFormat(v, per, stat) {
+  if (v == null) return "–";
+  if (per === "pct") return stat === "t_ftr" ? v.toFixed(3) : (v * 100).toFixed(1) + "%";
+  if (stat === "plus_minus" || stat === "t_margin" || stat === "t_net" || stat === "bpm")
+    return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
+  if (per === "total" && Number.isInteger(v)) return v.toLocaleString();
+  return v.toFixed(v >= 100 ? 0 : 1);
+}
+function lbSet(key, value) {
+  LB[key] = value;
+  document.querySelectorAll(`#lb-${key} button`).forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === value ? "true" : "false"));
+}
+// Standings (East and West) and the scoring race, at the top of the tab
+let lbTopLoaded = false;
+async function loadLeaderTop() {
+  if (lbTopLoaded) return;
+  lbTopLoaded = true;
+  const [st, pts] = await Promise.all([
+    fetch("/api/standings").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch("/api/leaders?stat=pts&who=players&scope=season&per=game").then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
+  if (st) {
+    for (const [conf, title] of [["east", "Eastern Conference"], ["west", "Western Conference"]]) {
+      const rows = (st[conf] || []).map((r) => el("tr", { class: "click" + (r.rank === 6 || r.rank === 10 ? " cut" : ""), tabindex: "0",
+          title: `Ask: ${r.name} record this season`, onclick: () => { showTab("ask"); askQuestion(`${r.name} record this season`); } },
+        el("td", { class: "num" }, String(r.rank)),
+        el("td", {}, el("span", { class: "who" }, el("img", { class: "logo", src: r.logo, alt: "", loading: "lazy" }), r.name.split(" ").pop())),
+        el("td", { class: "num" }, `${r.w}-${r.l}`), el("td", { class: "num" }, r.gb),
+        el("td", { class: "num" }, r.l10), el("td", { class: "num" }, r.streak),
+        el("td", { class: "num " + (r.margin > 0 ? "pos" : r.margin < 0 ? "neg" : "") }, (r.margin > 0 ? "+" : r.margin < 0 ? "−" : "") + Math.abs(r.margin).toFixed(1))));
+      $(`lb-${conf}`).replaceChildren(el("h3", {}, title),
+        el("table", { class: "lb-table" },
+          el("thead", {}, el("tr", {}, el("th", { class: "num" }, "#"), el("th", {}, "Team"), el("th", { class: "num" }, "W-L"),
+            el("th", { class: "num" }, "GB"), el("th", { class: "num" }, "L10"), el("th", { class: "num" }, "Strk"),
+            el("th", { class: "num", title: "Average point differential a game" }, "Diff"))),
+          el("tbody", {}, ...rows)));
+    }
+  }
+  if (pts) {
+    $("lb-points").replaceChildren(el("h3", {}, `Points per game, ${st ? st.season : ""}`),
+      el("ol", {}, ...pts.rows.slice(0, 10).map((r) => el("li", { title: `Ask: ${r.name} stats this season`,
+          onclick: () => { showTab("ask"); askQuestion(`${r.name} stats this season`); } },
+        el("span", { class: "r" }, String(r.rank)),
+        el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${r.player_id}.png`, alt: "", loading: "lazy" }),
+        el("span", {}, r.name), el("b", {}, r.value.toFixed(1))))));
+  }
+}
+async function loadLeaders() {
+  loadLeaderTop();
+  if (!LB.catalog) {
+    LB.catalog = await fetch("/api/leaders/catalog").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    ["who", "scope", "per"].forEach((key) => document.querySelectorAll(`#lb-${key} button`).forEach((b) =>
+      b.addEventListener("click", () => { if (!b.disabled) { lbSet(key, b.dataset.v); lbRefresh(); } })));
+    lbWireSearch();
+  }
+  lbRefresh();
+}
+function lbRefresh() {
+  // keep the stat valid for the current view
+  const fits = LB.catalog.filter(lbFits);
+  if (!fits.some((c) => c.key === LB.stat)) LB.stat = LB.who === "teams" ? "t_pct" : "pts";
+  const item = LB.catalog.find((c) => c.key === LB.stat);
+  const counting = LB.who === "players" && !["fg_pct", "fg3_pct", "ft_pct", "ts_pct", "per", "ws", "bpm", "vorp", "usg_pct", "dd2", "td3"].includes(LB.stat);
+  document.querySelectorAll("#lb-scope button").forEach((b) => { b.disabled = LB.who === "teams"; });
+  document.querySelectorAll("#lb-per button").forEach((b) => { b.disabled = !counting; });
+  $("lb-q").value = "";
+  $("lb-q").placeholder = `${item ? item.label : "Search"} · search stats: offensive rebounds, plus-minus, true shooting…`;
+  $("lb-chips").replaceChildren(...LB_CHIPS[LB.who].filter((k) => fits.some((c) => c.key === k)).map((k) => {
+    const c = LB.catalog.find((x) => x.key === k);
+    return el("button", { type: "button", "aria-pressed": k === LB.stat ? "true" : "false",
+                          onclick: () => { LB.stat = k; lbRefresh(); } }, c.label);
+  }));
+  lbDraw();
+}
+async function lbDraw() {
+  const q = new URLSearchParams({ stat: LB.stat, who: LB.who, scope: LB.scope, per: LB.per });
+  $("lb-body").replaceChildren(el("p", { class: "status" }, "Loading…"));
+  const b = await fetch(`/api/leaders?${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!b) { $("lb-body").replaceChildren(el("p", { class: "status" }, "Couldn't load that board.")); return; }
+  const teams = b.kind === "teams";
+  const head = el("tr", {}, el("th", { class: "num" }, "#"), el("th", {}, teams ? "Team" : "Player"),
+    teams ? el("th", {}, "Record") : el("th", {}, "Team"), teams ? "" : el("th", { class: "num" }, "GP"),
+    el("th", { class: "num" }, b.title.split(",")[0]));
+  const rows = b.rows.map((r) => {
+    const who = el("span", { class: "who" },
+      teams ? el("img", { class: "logo", src: r.logo, alt: "", loading: "lazy" })
+            : r.player_id ? el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${r.player_id}.png`, alt: "", loading: "lazy" }) : "",
+      r.name);
+    const ask = teams ? `${r.name} record this season`
+                      : LB.scope === "career" ? `${r.name} career stats` : `${r.name} stats this season`;
+    return el("tr", { class: "click", tabindex: "0", title: `Ask: ${ask}`,
+                      onclick: () => { showTab("ask"); askQuestion(ask); },
+                      onkeydown: (e) => { if (e.key === "Enter") { showTab("ask"); askQuestion(ask); } } },
+      el("td", { class: "num" }, String(r.rank)), el("td", {}, who),
+      el("td", {}, teams ? r.record : r.team || ""), teams ? "" : el("td", { class: "num" }, String(r.gp)),
+      el("td", { class: "num val" }, lbFormat(r.value, b.per, b.stat)));
+  });
+  $("lb-body").replaceChildren(el("h2", { class: "lb-title" }, b.title), b.note ? el("p", { class: "lb-note" }, b.note) : "",
+    el("table", { class: "lb-table" }, el("thead", {}, head), el("tbody", {}, ...rows)));
+}
+function lbWireSearch() {
+  const input = $("lb-q"), list = $("lb-options");
+  let active = 0, shown = [];
+  const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); };
+  const pick = (c) => {
+    if (c.kinds === "t") lbSet("who", "teams");
+    else if (LB.who === "teams") lbSet("who", "players");
+    if (LB.who === "players" && !c.kinds.includes(LB.scope === "career" ? "c" : "p")) lbSet("scope", c.kinds.includes("p") ? "season" : "career");
+    LB.stat = c.key; close(); lbRefresh();
+  };
+  const render = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = LB.catalog.filter((c) => words.every((w) => `${c.label} ${c.words} ${c.group}`.toLowerCase().includes(w)));
+    // the current view's stats first
+    shown.sort((a, b) => Number(lbFits(b)) - Number(lbFits(a)));
+    active = 0;
+    list.replaceChildren(...shown.slice(0, 12).map((c, i) => el("li", { role: "option", "aria-selected": i === active ? "true" : "false",
+      onmousedown: (e) => { e.preventDefault(); pick(c); } }, c.label, el("small", {}, c.kinds === "t" ? "Teams" : c.group))));
+    list.hidden = !shown.length;
+    input.setAttribute("aria-expanded", shown.length ? "true" : "false");
+  };
+  input.addEventListener("input", render);
+  input.addEventListener("focus", render);
+  input.addEventListener("blur", () => setTimeout(close, 100));
+  input.addEventListener("keydown", (e) => {
+    const items = [...list.children];
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % Math.max(1, items.length);
+      items.forEach((li, i) => li.setAttribute("aria-selected", i === active ? "true" : "false"));
+    } else if (e.key === "Enter" && shown[active]) { e.preventDefault(); pick(shown[active]); }
+    else if (e.key === "Escape") close();
+  });
+}
+function openLeaders(stat, scope, per) {
+  LB.stat = stat;
+  if (stat && stat.startsWith("t_")) LB.who = "teams"; else { LB.who = "players"; LB.scope = scope || "season"; }
+  if (per === "total" || per === "game") LB.per = per;
+  ["who", "scope", "per"].forEach((k) => document.querySelectorAll(`#lb-${k} button`).forEach((b) =>
+    b.setAttribute("aria-pressed", b.dataset.v === LB[k] ? "true" : "false")));
+  showTab("leaders");
+  // from an answer, land on that board rather than the standings above it
+  setTimeout(() => document.querySelector(".lb-explore").scrollIntoView({ block: "start" }), 50);
 }
 document.querySelectorAll(".tabs a").forEach((a) => a.addEventListener("click", (e) => {
   if (a.dataset.tab === "ask" && !document.body.classList.contains("on-proj")) return;  // normal home link
@@ -1951,9 +2294,10 @@ document.querySelectorAll(".tabs a").forEach((a) => a.addEventListener("click", 
 window.addEventListener("popstate", () => {
   if (location.hash.startsWith("#story/")) openStory(location.hash.slice(7), false);
   else if (location.hash.startsWith("#game/")) openGame(location.hash.slice(6), false);
-  else showTab(location.hash === "#projections" ? "projections" : "ask");
+  else showTab(location.hash === "#projections" ? "projections" : location.hash === "#leaders" ? "leaders" : "ask");
 });
 if (location.hash === "#projections") showTab("projections");
+else if (location.hash === "#leaders") showTab("leaders");
 else if (location.hash.startsWith("#story/")) openStory(location.hash.slice(7), false);
 else if (location.hash.startsWith("#game/")) openGame(location.hash.slice(6), false);
 </script>

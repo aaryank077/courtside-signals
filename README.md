@@ -81,6 +81,7 @@ load, the first question about a player fetches his career on demand
 | `compare_players` | Curry vs Luka points per game · Scottie Pippen vs Kawhi Leonard (with career honors) |
 | `record_by_opponent` | Which team does LeBron lose the most to? · Which team has LeBron beaten the most · Curry toughest opponent |
 | `defense` | LeBron defensive stats · Wemby defense · Best defenders this season · Best defensive seasons ever · Best defensive player of all time · Lakers defensive rating |
+| `trade` | The Nuggets are trading Aaron Gordon … to the Clippers for Rui Hachimura … · Grade the Aaron Gordon trade · Who won the Hachimura trade |
 | `compare_shots` | Curry vs Klay shooting · Where do Curry and Klay shoot · Curry vs Klay shooting 2015-16 |
 | `advanced_stats` | Best MVP seasons by PER · LeBron career win shares · Highest BPM season · Jokic VORP 2023 · Best PER this season |
 | `playoff_campaigns` | Best playoff campaigns · Best Finals runs · Best playoff runs by true shooting · LeBron best playoff run |
@@ -150,7 +151,10 @@ rosters for recent players:
 
 The other findings track how often 40-point, 20-rebound and 8-three games
 happen: raw counts, then scaled to today's league size, by decade, who is doing
-it, and this season's pace (20-rebound games also explain why they faded).
+it, and this season's pace (20-rebound games also explain why they faded, and
+count games at a 20-rebounds-per-36-minutes pace in 27+ minutes, which takes
+falling minutes out of it: about a third of the drop since the 1960s, and all
+of it since the 2000s; `engine/rebounding.py`).
 
 Nothing on the home page or the Projections tab is computed while a visitor
 waits. The server builds findings, headlines and projections in the
@@ -171,6 +175,44 @@ Each finding has a photo from Wikimedia Commons (`web/img/`, credits in
 `engine/images.py`), shown with its caption, author, license and source link.
 Only public-domain or Creative Commons files are used; NBA game photography
 from Getty, NBAE or ESPN isn't licensed for reuse.
+
+**Trades.** Every headline refresh (every 15 minutes) reads trade reports from
+the news, in either shape: "the Nuggets are trading Aaron Gordon, Zeke Nnaji
+and a 2031 first to the Clippers for Rui Hachimura, Derrick Jones Jr. and Kris
+Dunn", or "the Kings get A; the Lakers get B and a second; the Nuggets get C"
+(three-team deals). A deal is a list of moves (player, from, to) and picks.
+Reports of the same trade (two teams in common and a shared player) merge into
+one deal: every player and pick any report names, a player the reports send to
+different places dropped until it's clear, the reports listed. Bare surnames
+are matched against the trade teams' rosters, so a report still reads after
+NBA.com has moved the players. Each deal's breakdown is built when it's first
+seen or changes (`trade_deals`), so "Grade the Aaron Gordon trade" opens at
+once: what each team gets (the best player, rotation minutes, value over
+replacement, picks), the main players straight up in a two-team deal, and each
+team's weak spots this season (four factors and three-point shooting, ranked)
+with whether its incoming players help there. Value is Basketball-Reference's
+BPM and VORP over this season and last; picks aren't valued
+(`engine/trades.py`).
+
+**Projections: this season.** Two sections lead the Projections tab (no game
+odds, no projected standings). Record chases: for each single-season record
+(points, rebounds, assists, blocks and steals per game; threes and
+triple-doubles in a season), this season's leader, how close he is, and the
+average he'd need over the games he's likely to play (his team's games left
+times how often he's played). Young players: this season's best players 22 and
+under (or rookies) against everyone who played at the same age over as many
+seasons, the three closest by points, rebounds, assists and minutes a game, and
+how their careers went (`engine/contemporary.py`).
+
+**Leaders tab.** East and West standings (record, games back, last 10,
+streak, average point differential; lines under 6th and 10th for the playoff
+and play-in spots) and the scoring race at the top; below, one leaderboard for
+any stat: players or teams, this season or career, per game or totals, picked
+from a searchable list ("offensive rebounds", "plus-minus", "point
+differential", "true shooting", PER, Win Shares...). Per-game boards need half
+the season's games (400 for careers); percentages need minimum attempts; each
+board says its rule (`engine/leaders.py`). Leaderboard answers in search name
+the next three and link to the full board.
 
 **Next games.** The home page shows the next two days' games with each
 franchise's logo and its questions right on the card.
