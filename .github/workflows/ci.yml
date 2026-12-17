@@ -41,3 +41,7 @@ jobs:
         run: python tests/test_discipline.py
       - name: Most-asked questions (search placeholder)
         run: python tests/test_popular.py
+      - name: Advanced stats (Basketball-Reference import, playoff PER)
+        run: python tests/test_advanced.py
+      - name: Game previews (four factors, head-to-heads)
+        run: python tests/test_preview.py

@@ -78,7 +78,16 @@ load, the first question about a player fetches his career on demand
 | `best_games` | Most points in a game Steph Curry |
 | `career_stat` | Shai Gilgeous-Alexander career points |
 | `league_leaders` | Who leads the league in assists among players averaging 30+ minutes? |
-| `compare_players` | Curry vs Luka points per game |
+| `compare_players` | Curry vs Luka points per game · Scottie Pippen vs Kawhi Leonard (with career honors) |
+| `record_by_opponent` | Which team does LeBron lose the most to? · Which team has LeBron beaten the most · Curry toughest opponent |
+| `defense` | LeBron defensive stats · Wemby defense · Best defenders this season · Best defensive seasons ever · Best defensive player of all time · Lakers defensive rating |
+| `compare_shots` | Curry vs Klay shooting · Where do Curry and Klay shoot · Curry vs Klay shooting 2015-16 |
+| `advanced_stats` | Best MVP seasons by PER · LeBron career win shares · Highest BPM season · Jokic VORP 2023 · Best PER this season |
+| `playoff_campaigns` | Best playoff campaigns · Best Finals runs · Best playoff runs by true shooting · LeBron best playoff run |
+| `team_matchup` | Lakers vs Sixers · Lakers vs Celtics all time record · Mavericks vs 76ers key stats · Hawks offensive rebounding vs the Nuggets |
+| `team_schedule` | When do the Lakers play next · Lakers schedule |
+| `player_h2h` | LeBron vs Embiid head to head · LeBron vs Curry h2h |
+| `team_record` | Best-ever regular season record · Worst record ever · Best record this season · Lakers best record · Bulls 1996 record |
 | `compare_at_age` | Wemby vs Wilt at the same age · LeBron vs Kobe championships at 25 · Jordan vs LeBron MVPs and All-NBA by 30 |
 | `record` | What's Luka's record when he scores 40+? |
 | `streak` | Jokic's longest streak of triple-doubles |
@@ -100,7 +109,10 @@ player, stored in the `discipline` table and refreshed at most once a day.
 This season only.
 
 Filters work across most of these: an opponent ("vs the Lakers", "LAL"), a
-season ("2023-24", "this season", "last season"), and "at home" / "on the road".
+season ("2023-24", "26-27", "this season", "last season", or a bare year:
+"1996" is the season that ended in 1996, 1995-96), an age ("LeBron stats at 20" is the year
+from his 20th birthday to his 21st; "career points by 25" is everything before
+he turned 26; "before 25" stops at 25), and "at home" / "on the road".
 **Big games** need the league history loaded once
 (`venv/bin/python seed.py --history`, a few minutes): every player-game since
 1946-47 with 25+ points, 15+ rebounds, 10+ assists, 5+ steals, 5+ blocks or
@@ -160,11 +172,73 @@ Each finding has a photo from Wikimedia Commons (`web/img/`, credits in
 Only public-domain or Creative Commons files are used; NBA game photography
 from Getty, NBAE or ESPN isn't licensed for reuse.
 
-**Players at the same age** ("Wemby vs Wilt at the same age", "LeBron vs Kobe
-championships at 25") compare each player's games up to the same age (or
-through a given one: "at 25" means before turning 26), with championships won
-by then, plus MVPs, Finals MVPs, All-NBA teams and All-Star selections
-("Jordan vs LeBron MVPs at 30"; awards from nba_api's PlayerAwards, refreshed
+**Next games.** The home page shows the next two days' games with each
+franchise's logo and its questions right on the card.
+Every question is a normal query.
+The first names the one thing to watch ("Hawks offensive rebounding vs the
+Nuggets"): of Dean Oliver's four factors (shooting, ball security, offensive
+rebounding, free throws), the biggest gap between one team's offense and the
+other's defense this season, with both numbers and their ranks; a top-10
+strength meeting a bottom-10 weakness is called the clearest mismatch. Then
+the star matchups head to head, each star's record against the other team,
+recent form. This season's meetings show as W/L chips by the team names.
+Player questions are only about stars: a recent enough honor (an MVP in the
+last 6 seasons, All-NBA 1st team in the last 5, 2nd in the last 4, 3rd in the
+last 3, or two All-Star picks in the last 3) or 24+ points a game this season (a team with neither gets team questions), led by
+this season's scoring plus 1.5 per career All-NBA team. Questions are only
+shown if the parser reads them as intended. The schedule is
+one nba_api call a day (ScheduleLeagueV2); logos are NBA.com's SVGs,
+downloaded once into `web/img/teams/` (`engine/schedule.py`,
+`engine/preview.py`). Cards are precomputed hourly like the rest of the page.
+The row sits above the search bar; live games come first with the score and
+clock, then games still to come, then finals. Each card shows one of its
+questions at a time; every 10 seconds all cards move to their next one together (held while hovered
+or focused; still for people who ask for reduced motion; dots pick one). Scores come from ESPN's public
+scoreboard (NBA.com's refuses scripted requests): one request covers every
+game, cached on the server for 30 seconds while a game is on and 5 minutes
+otherwise, fetched only when someone has the page open; the page polls only
+while a game it shows is live or about to start (`engine/live.py`).
+
+**Advanced stats.** Regular-season PER, true shooting, usage, Win Shares,
+BPM and VORP are Basketball-Reference's numbers, from Sumitro Datta's [NBA
+Stats (1947-present)](https://www.kaggle.com/datasets/sumitrodatta/nba-aba-baa-stats)
+on Kaggle (`venv/bin/python seed.py --advanced bballref.zip`; `engine/advanced.py`).
+All-time season lists rank seasons with about 1,500+ minutes and leave out the
+unfinished season; this season's numbers are as of the download. That dataset
+has no playoffs, so **playoff campaigns** are computed here from every playoff
+box score since 1946-47 (`venv/bin/python seed.py --playoffs`, ~80 calls once;
+`engine/playoffs.py`): PER from Hollinger's published formula, scaled so each
+year's playoff average is 15 (within about a point of Basketball-Reference's
+playoff PER), plus true shooting and Game Score (`engine/playoff_stats.py`).
+"Best playoff campaigns" ranks players on teams that reached the conference
+finals or later, 8+ games at 25+ minutes, from 1977-78, when turnovers were
+first counted. Each run says how it ended.
+
+**Defense** combines the box score (steals, blocks, defensive rebounds a
+game), Basketball-Reference's defensive Win Shares and defensive Box
+Plus/Minus, and DPOY and All-Defensive honors for a player; the best defenders
+this season or in any season rank by defensive Box Plus/Minus (from 1973-74,
+when steals and blocks were first counted), all-time by career defensive Win
+Shares; a team's defense is points allowed per 100 possessions and the four
+factors on defense, each ranked 1-30.
+
+**Shooting comparisons** ("Curry vs Klay shooting") put both players on the
+same court twice: where each shoots more (each hex colored by who takes a
+bigger share of his own shots there) and where each scores more per shot (only
+spots where both took enough shots, on bigger hexes), in blue and gold, a pair
+that passes color-blind checks; hovering a hex reads out both players' numbers.
+The text names the spots ("the right corner three", "the left baseline
+mid-range"). Without a season it's each career since 1996-97: one NBA.com
+request per season the first time (about 30 for Curry and Klay), kept after
+(`engine/shots.py`).
+
+**Players at the same age** ("Wemby vs Wilt at the same age", "Curry vs
+LeBron at 36", "LeBron vs Kobe championships at 25"): "at 36" is the year each
+was 36, birthday to birthday; "by / through 36" is everything up to then; with
+no age, it's everything up to the youngest one's current age. Honors at an age
+("championships at 25") count what each had won by then. Championships, MVPs, Finals MVPs, All-NBA teams and All-Star selections show as one aligned line per player
+(All-Defensive teams and Defensive Player of the Year too, when every player
+compared has an All-Defensive selection or the question asks) ("Jordan vs LeBron MVPs at 30"; awards from nba_api's PlayerAwards, refreshed
 at most daily for active players when asked). When one of them hadn't debuted yet (Wilt started at 23), the answer
 compares their Nth seasons instead. Headlines that measure a current player
 against a retired one ("nearing Wilt territory") ask this question, but only
@@ -455,6 +529,8 @@ venv/bin/python tests/test_snapshots.py
 venv/bin/python tests/test_ratelimit.py
 venv/bin/python tests/test_discipline.py
 venv/bin/python tests/test_popular.py
+venv/bin/python tests/test_advanced.py
+venv/bin/python tests/test_preview.py
 ```
 
 Tests never call nba_api (`COURTSIDE_OFFLINE=1`) or the Anthropic API (the
