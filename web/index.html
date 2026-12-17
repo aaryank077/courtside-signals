@@ -144,6 +144,9 @@
            transition: opacity .45s ease, transform .45s ease, visibility 0s .45s; position: relative; overflow: hidden; }
   .slide::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--accent); }
   .slide.has-photo { grid-template-columns: 250px minmax(0, 1fr); padding: 0; gap: 0; }
+  /* a story without a photo: text on top, the chart across the full width below */
+  .slide:not(.has-photo) { grid-template-columns: 1fr; align-content: start; }
+  .slide:not(.has-photo) .series svg { max-height: 230px; }
   .slide-main { display: grid; gap: 22px; padding: 26px 28px 28px; align-content: start; }
   .photo { margin: 0; display: flex; flex-direction: column; background: var(--raised); border-right: 1px solid var(--border); }
   .photo img { display: block; width: 100%; flex: 1; min-height: 300px; object-fit: cover; filter: saturate(.92); }
@@ -210,11 +213,11 @@
   .hicon.trophy { color: var(--accent-2); }
   .hicon.select { color: var(--accent); }
   .games { margin-top: 28px; }
-  .series { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: 2px; }
-  .series i { font: 700 9px/1 var(--label); font-style: normal; width: 14px; height: 14px; border-radius: 3px;
+  .wl-chips { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: 2px; }
+  .wl-chips i { font: 700 9px/1 var(--label); font-style: normal; width: 14px; height: 14px; border-radius: 3px;
               display: inline-grid; place-items: center; color: var(--on-accent); }
-  .series i.w { background: var(--accent); }
-  .series i.l { background: var(--div-hi); }
+  .wl-chips i.w { background: var(--accent); }
+  .wl-chips i.l { background: var(--div-hi); }
   .game .side.lead b, .game .side.lead .score { color: var(--text); }
   .game.is-final .side:not(.lead) b, .game.is-final .side:not(.lead) .score { color: var(--muted); }
   .game.is-live .when::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
@@ -476,6 +479,85 @@
   .chase-bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
   .chase-rec { margin: 0; font: 500 11px var(--label); color: var(--muted); }
   .chase-text { margin: 8px 0 0; font: 400 13px/1.45 var(--body); }
+  /* young players: one comparison at a time, in a carousel */
+  .yc { margin-top: 8px; }
+  .yc-picks { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: none; }
+  .yc-picks::-webkit-scrollbar { display: none; }
+  .yc-picks button { display: flex; align-items: center; gap: 6px; flex: none; border: 1px solid var(--border); background: var(--surface);
+                     color: var(--muted); border-radius: 999px; padding: 3px 12px 3px 3px; font: 600 12px var(--label); cursor: pointer;
+                     transition: border-color .18s ease, color .18s ease, background-color .18s ease; }
+  .yc-picks button img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--raised); }
+  .yc-picks button[aria-pressed="true"] { border-color: var(--p1); color: var(--text); }
+  .yc-frame { position: relative; }
+  .yc-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; gap: 16px; scrollbar-width: none; }
+  .yc-track::-webkit-scrollbar { display: none; }
+  .yc-slide { flex: 0 0 100%; scroll-snap-align: start; background: var(--surface); border: 1px solid var(--border);
+              border-radius: 18px; padding: 22px; box-sizing: border-box; }
+  .yc-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border-radius: 50%;
+            border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 18px; cursor: pointer; z-index: 2;
+            box-shadow: 0 2px 8px rgb(0 0 0 / .15); transition: opacity .18s ease; }
+  .yc-nav:disabled { opacity: 0; pointer-events: none; }
+  .yc-nav.prev { left: -14px; } .yc-nav.next { right: -14px; }
+  @media (max-width: 760px) { .yc-nav { display: none; } .yc-slide { padding: 16px; } }
+  .yc-face { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+  .yc-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .yc-who.right { flex-direction: row-reverse; text-align: right; }
+  .yc-who img { width: 88px; height: 66px; object-fit: cover; object-position: top; border-radius: 10px; background: var(--raised);
+                border-bottom: 3px solid var(--p1); flex: none; }
+  .yc-who.right img { border-bottom-color: var(--p2); }
+  .yc-who b { display: block; font: 600 20px/1.15 var(--display); }
+  .yc-who span { font: 500 12px var(--label); color: var(--muted); }
+  .yc-vs { font: 600 11px var(--label); letter-spacing: .12em; color: var(--muted); }
+  .yc-comps { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; margin: 12px 0 0; }
+  .yc-comps span { font: 600 11px var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); align-self: center; margin-right: 2px; }
+  .yc-comps button { border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 999px; padding: 4px 10px;
+                     font: 600 12px var(--label); cursor: pointer; transition: border-color .18s ease, color .18s ease; }
+  .yc-comps button[aria-pressed="true"] { border-color: var(--p2); color: var(--text); }
+  .yc-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; margin-top: 18px; }
+  @media (max-width: 760px) {
+    .yc-body { grid-template-columns: 1fr; }
+    .yc-face { align-items: start; gap: 8px; }
+    .yc-who, .yc-who.right { flex-direction: column; align-items: flex-start; gap: 6px; }
+    .yc-who.right { align-items: flex-end; }
+    .yc-who img { width: 64px; height: 48px; }
+    .yc-who b { font-size: 16px; }
+    .yc-who span { font-size: 11px; }
+    .yc-vs { margin-top: 18px; }
+    .yc-comps { justify-content: flex-start; }
+  }
+  .yc-h { font: 600 11px var(--label); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+  .yc-vt { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-variant-numeric: tabular-nums; }
+  .yc-vt td { padding: 5px 4px; border-bottom: 1px solid var(--border); font: 500 14px var(--label); }
+  .yc-vt td.l { text-align: right; width: 34%; } .yc-vt td.r { text-align: left; width: 34%; }
+  .yc-vt td.m { text-align: center; color: var(--muted); font-size: 12px; }
+  .yc-vt td.win { font-weight: 700; }
+  .yc-vt td.l.win { color: var(--p1); } .yc-vt td.r.win { color: var(--p2); }
+  .yc-zones { display: grid; gap: 7px; margin: 10px 0 8px; }
+  .yc-zone { display: grid; grid-template-columns: 112px 1fr; gap: 8px; align-items: center; font: 500 12px var(--label); }
+  .yc-zone .bars { display: grid; gap: 2px; }
+  .yc-zone .bar { height: 7px; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .yc-zone .bar.a { background: var(--p1); } .yc-zone .bar.b { background: var(--p2); }
+  .yc-zone .n { font: 500 11px var(--label); color: var(--muted); }
+  .yc-text { font: 400 14px/1.5 var(--body); margin: 8px 0 0; }
+  .yc-went { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font: 500 13px/1.5 var(--label); }
+  .yc-went b { font-weight: 700; }
+  .yc-none { font: 500 13px var(--label); color: var(--muted); }
+  .yc .court { max-width: 340px; }
+  .yc-key { display: flex; gap: 14px; justify-content: center; font: 500 12px var(--label); color: var(--muted); margin-top: 2px; }
+  .yc-key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .yc-dots { display: flex; gap: 6px; justify-content: center; margin-top: 12px; }
+  .yc-dots button { width: 7px; height: 7px; border-radius: 50%; border: 0; padding: 0; background: var(--border); cursor: pointer;
+                    transition: background-color .18s ease, width .18s ease; }
+  .yc-dots button[aria-current="true"] { background: var(--p1); width: 18px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { .yc-track { scroll-behavior: auto; } }
+  /* record chases: a quiet list at the bottom */
+  .chases-quiet { margin-top: 40px; border-top: 1px solid var(--border); padding-top: 10px; }
+  .chases-quiet summary { cursor: pointer; font: 600 13px var(--label); color: var(--muted); list-style: none; }
+  .chases-quiet summary::-webkit-details-marker { display: none; }
+  .chases-quiet summary::before { content: "▸ "; } .chases-quiet[open] summary::before { content: "▾ "; }
+  .chases-quiet ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+  .chases-quiet li { font: 500 13px var(--label); color: var(--muted); }
+  .chases-quiet li b { color: var(--text); font-weight: 600; }
   .young-sub { margin: 10px 0 4px; font: 600 11px var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   .comps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .comps li { font: 500 13px var(--label); border-top: 1px solid var(--border); padding-top: 6px; }
@@ -506,6 +588,22 @@
                 border-radius: 999px; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
   .seg button:disabled { opacity: .35; cursor: default; }
+  /* Leaders: toggles ease between states, the board dims while the next one
+     loads instead of blanking (no jump), and tabs fade in */
+  .seg button, .lb-chips button { transition: background-color .18s ease, color .18s ease, border-color .18s ease, opacity .18s ease; }
+  #lb-body { min-height: 420px; transition: opacity .16s ease; }
+  #lb-body.busy { opacity: .5; }
+  #lb-body.swap { animation: lbin .2s ease; }
+  @keyframes lbin { from { opacity: .5; } to { opacity: 1; } }
+  .lb-conf:empty { min-height: 500px; } .lb-points:empty { min-height: 190px; }
+  .view-in { animation: viewin .2s ease; }
+  @keyframes viewin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .lb-table img, .lb-points img { transition: opacity .2s ease; }
+  .lb-table img.wait, .lb-points img.wait { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) {
+    .seg button, .lb-chips button, #lb-body, .lb-table img, .lb-points img { transition: none; }
+    #lb-body.swap, .view-in { animation: none; }
+  }
   .lb-search { position: relative; flex: 1 1 260px; }
   .lb-search input { width: 100%; font: 500 14px var(--body); padding: 9px 14px; border-radius: 999px;
                      border: 1px solid var(--border); background: var(--surface); color: var(--text); }
@@ -523,6 +621,8 @@
   .lb-title { font: 600 20px var(--display); margin: 0 0 2px; }
   .lb-note { font: 500 12px var(--label); color: var(--muted); margin: 0 0 10px; }
   .lb-table { width: 100%; border-collapse: collapse; }
+  .table-note { font: 500 12px var(--label); color: var(--muted); margin: 8px 4px 0; }
+  .table-wrap td b { font-weight: 700; color: var(--text); }
   .lb-table th { font: 600 11px var(--label); text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
                  text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
   .lb-table td { padding: 7px 6px; border-bottom: 1px solid var(--border); font: 500 14px var(--label); }
@@ -809,11 +909,13 @@ const LABELS = {
   per: "PER", ts_pct: "TS%", usg_pct: "USG%", ws: "WS", ws_48: "WS/48", ows: "OWS", dws: "DWS",
   bpm: "BPM", obpm: "OBPM", dbpm: "DBPM", vorp: "VORP", game_score: "Game Score", pts_pg: "PPG",
   result: "Result", mp: "MIN", g: "G", league_rank: "League rank",
+  battle: "Battle", when_won: "When they win it", when_lost: "When they lose it", win_pct_won: "Win % when won",
+  league: "League win % when won",
   split: "", margin: "Avg margin", playoff_w: "Playoff W", playoff_l: "Playoff L", total_losses: "Total L", total_wins: "Total W", opponent: "Opponent",
   area: "Zone", share: "Share of shots", pps: "Points per shot", league_pps: "League avg", vs_league: "vs league",
   zone_basic: "Zone", zone_area: "Side",
 };
-const PCT = new Set(["fg_pct", "fg3_pct", "ft_pct", "pct", "chance", "ts_pct", "share"]);
+const PCT = new Set(["fg_pct", "fg3_pct", "ft_pct", "pct", "chance", "ts_pct", "share", "win_pct_won", "league"]);
 const ROWS_SHOWN = 15;
 
 const $ = (id) => document.getElementById(id);
@@ -855,20 +957,32 @@ function keyColumn(data) {
 }
 
 function renderTable(data) {
+  // an "active" column isn't shown: active players' names are bold instead
+  const activeAt = data.columns.indexOf("active");
+  const nameAt = data.columns.findIndex((c) => ["player_name", "player", "name", "coach"].includes(c));
+  if (activeAt >= 0 && nameAt >= 0) {
+    const marked = data.rows.some((r) => r[activeAt] === true);
+    data = { ...data, columns: data.columns.filter((_, i) => i !== activeAt),
+             rows: data.rows.map((r) => r.map((v, i) => (i === nameAt && r[activeAt] === true ? { bold: v } : v))
+                                        .filter((_, i) => i !== activeAt)),
+             activeNote: marked };
+  }
   const key = keyColumn(data);
   const numeric = data.columns.map((_, i) => data.rows.some((r) => typeof r[i] === "number"));
   const cls = (i, c) => [numeric[i] ? "num" : "", c === key ? "key" : ""].join(" ").trim();
 
   const tbody = el("tbody");
+  const cell = (c, v) => (v && typeof v === "object" && "bold" in v ? el("b", {}, format(c, v.bold)) : format(c, v));
   const addRows = (rows) => rows.forEach((row) =>
     tbody.append(el("tr", {}, ...row.map((v, i) =>
-      el("td", { class: cls(i, data.columns[i]) }, format(data.columns[i], v))))));
+      el("td", { class: cls(i, data.columns[i]) }, cell(data.columns[i], v))))));
   addRows(data.rows.slice(0, ROWS_SHOWN));
 
   const wrap = el("div", { class: "table-wrap" },
     el("table", {},
       el("thead", {}, el("tr", {}, ...data.columns.map((c, i) => el("th", { class: cls(i, c) }, label(c))))),
       tbody));
+  if (data.activeNote) wrap.append(el("p", { class: "table-note" }, el("b", {}, "Bold"), ": still playing"));
 
   if (data.rows.length > ROWS_SHOWN) {
     const more = el("div", { class: "more" },
@@ -1086,7 +1200,8 @@ function renderTrade(chart) {
     el("p", { class: "tr-k" }, "Weak spots"),
     t.needs.length ? el("ul", { class: "tr-needs" }, ...t.needs.map((n) => el("li", {},
       el("span", { class: n.helps ? "yes" : "no" }, n.helps ? "Helps" : "No help"),
-      el("b", {}, `${n.label} `), el("small", {}, `${n.rank} · ${n.stat}: ${n.in} in, ${n.out} out`))))
+      el("b", {}, `${n.label} `), el("small", {}, `${n.rank} · ${n.stat}: ${n.in} in, ${n.out} out`
+        + (n.cost ? ` · they're ${n.cost}` : "")))))
       : el("p", { class: "tr-none" }, "Nothing in the bottom 12 this season."));
   return el("div", { class: "trade" }, el("div", { class: "tr-cols" }, ...chart.teams.map(col)),
             el("p", { class: "sc-note" }, chart.note));
@@ -1360,10 +1475,14 @@ async function loadSignals() {
     $("signals").querySelector(".signals-label").textContent =
       signals[0].source === "reddit" ? "Trending on r/nba" : "Today's headlines, as questions";
     // one card per story, with the questions it became
-    const stories = new Map();
+    // (each question on one card only, so one trade reported by three outlets is one card)
+    const stories = new Map(), asked = new Set();
     for (const sig of signals) {
-      const key = sig.source_title || sig.question;
-      if (!stories.has(key)) stories.set(key, { title: sig.source_title || "", url: sig.source_url || "",
+      if (asked.has(sig.question)) continue;
+      asked.add(sig.question);
+      const key = sig.short_title || sig.source_title || sig.question;   // one card per story, however many outlets
+      if (!stories.has(key)) stories.set(key, { title: sig.short_title || sig.source_title || "", full: sig.source_title || "",
+                                                url: sig.source_url || "",
                                                 outlet: sig.outlet || (sig.source === "reddit" ? "r/nba" : "ESPN"),
                                                 questions: [] });
       stories.get(key).questions.push(sig.question);
@@ -1380,8 +1499,8 @@ async function loadSignals() {
         // the whole headline, linked to the story (opens in a new tab)
         /^https?:\/\//.test(st.url)
           ? el("a", { class: "headline", href: st.url, target: "_blank", rel: "noopener noreferrer",
-                      title: `Read on ${st.outlet} (new tab)` }, st.title)
-          : el("span", { class: "headline" }, st.title),
+                      title: `${st.full} · Read on ${st.outlet} (new tab)` }, st.title)
+          : el("span", { class: "headline", title: st.full }, st.title),
         el("div", { class: "qs" }, ...st.questions.slice(0, 2).map((q) =>
           el("button", { type: "button", class: "q", onclick: () => askQuestion(q) }, q))))));
     // arrows page the headline row (it also scrolls by touch or trackpad)
@@ -1492,7 +1611,7 @@ function renderSeries(chart) {
     dot.append(svg("title", {}, `${chart.current.season} pace: ${chart.current.value}`));
     root.append(dot, svg("text", { class: "pace-label", x: cx - 8, y: cy - 10, "text-anchor": "end" }, `this season's pace: ${Math.round(chart.current.value)}`));
   }
-  return el("div", { class: "series" }, el("p", { class: "series-unit" }, `Games per season at today's league size, ${pts[0].season.slice(0, 4)} to now`), root);
+  return el("div", { class: "series" }, el("p", { class: "series-unit" }, chart.label || `Games per season at today's league size, ${pts[0].season.slice(0, 4)} to now`), root);
 }
 
 // "when will the record fall?": chance it has fallen by each year
@@ -1906,7 +2025,7 @@ loadGames();
 function seriesChips(series) {
   if (!series || !series.length) return null;
   const w = series.filter((r) => r === "W").length;
-  return el("span", { class: "series", title: `${w}-${series.length - w} against them this season`,
+  return el("span", { class: "wl-chips", title: `${w}-${series.length - w} against them this season`,
                       "aria-label": `${w}-${series.length - w} against them this season` },
     ...series.map((r) => el("i", { class: r === "W" ? "w" : "l", "aria-hidden": "true" }, r)));
 }
@@ -2051,44 +2170,153 @@ function renderUpcoming(up) {
 }
 
 let projLoaded = false;
-// This season's record chases: the leader, the record, how close, what it would take
+// This season's record chases, kept quiet: none is likely, so a collapsed list
 function renderChases(chases) {
   if (!chases || !chases.length) return null;
   const fmt = (c, v) => (c.total ? String(v) : v.toFixed(1));
-  return el("section", { class: "proj-group" },
-    el("h2", { class: "kicker" }, el("span", { class: "dot" }), "This season's record chases"),
-    el("p", {}, "Each single-season record against this season's leader: how close he is, and the average he'd need over the games he's likely to play."),
-    el("div", { class: "chase-grid" }, ...chases.map((c) => el("div", { class: "chase" },
-      el("p", { class: "chase-label" }, c.label),
-      el("div", { class: "chase-who" },
-        el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${c.leader.id}.png`, alt: "", loading: "lazy" }),
-        el("div", {}, el("b", {}, c.leader.player), el("span", {}, `${fmt(c, c.leader.value)} now · record ${fmt(c, c.record.value)}`))),
-      el("div", { class: "chase-bar", role: "img", "aria-label": `${Math.round(c.closeness * 100)}% of the record` },
-        el("span", { style: `width: ${Math.min(100, c.closeness * 100).toFixed(1)}%` })),
-      el("p", { class: "chase-rec" }, `Record: ${c.record.player}, ${c.record.season}`),
-      el("p", { class: "chase-text" }, c.text)))));
+  return el("details", { class: "chases-quiet" },
+    el("summary", {}, `Single-season record chases · ${chases.length} long shots`),
+    el("ul", {}, ...chases.map((c) => el("li", { title: c.text },
+      el("b", {}, c.label), ` · ${c.leader.player} ${fmt(c, c.leader.value)} · record ${fmt(c, c.record.value)} `,
+      `(${c.record.player}, ${c.record.season}) · ${Math.round(c.closeness * 100)}% of the way`))));
 }
 
-// Young players against everyone who played at the same age over as many seasons
+// Young players against who they're tracking like: one slide per player, a
+// switch between his three closest comparisons, and for each the line through
+// the same number of seasons, this season's shooting against the comparison's
+// same season, where each shoots on the court, and how the comparison's career went.
+const ycPhoto = (id) => `https://cdn.nba.com/headshots/nba/latest/260x190/${id}.png`;
+const ycSurname = (n) => n.split(" ").filter((w) => !/^(Jr\.?|Sr\.?|II|III|IV)$/.test(w)).pop();
+function ycOrdinal(n) { return n === 1 ? "rookie season" : `${n}${n === 2 ? "nd" : n === 3 ? "rd" : "th"} season`; }
+
+// one court: each hex colored by who takes a bigger share of his shots there
+function ycCourt(sh, A, B) {
+  const r = sh.radius;
+  const corners = (cx, cy, rad) => [0, 1, 2, 3, 4, 5].map((i) => {
+    const a = Math.PI / 180 * (60 * i - 30);
+    return `${(cx + rad * Math.cos(a)).toFixed(1)},${(cy + rad * Math.sin(a)).toFixed(1)}`;
+  }).join(" ");
+  const vol = sh.hexes.map((h) => h.a_fga + h.b_fga).sort((x, y) => y - x);
+  const ref = Math.max(6, vol[Math.floor(vol.length * 0.1)] || 1);
+  const limit = Math.max(0.004, ...sh.hexes.map((h) => Math.abs(h.more))) * 0.6;
+  const root = svg("svg", { viewBox: "-252 -52 504 402", role: "img", "aria-label": `Where ${A} and ${B} shoot` });
+  const readout = el("div", { class: "court-readout" }, "Hover a spot for both players' shares");
+  const layer = svg("g", {});
+  [...sh.hexes].sort((x, y) => (y.a_fga + y.b_fga) - (x.a_fga + x.b_fga)).forEach((h) => {
+    const scale = 0.45 + 0.55 * Math.min(1, Math.sqrt((h.a_fga + h.b_fga) / ref));
+    const t = Math.round(30 + 70 * Math.min(1, Math.abs(h.more) / limit));
+    const poly = svg("polygon", { class: "hex", points: corners(h.x, h.y, r * scale),
+      style: `fill: color-mix(in oklab, var(${h.more >= 0 ? "--p1" : "--p2"}) ${t}%, var(--surface))` });
+    const text = `${A}: ${(h.a_share * 100).toFixed(1)}% of his shots · ${B}: ${(h.b_share * 100).toFixed(1)}%`;
+    poly.append(svg("title", {}, text));
+    poly.addEventListener("mouseenter", () => { readout.textContent = text; });
+    layer.append(poly);
+  });
+  root.append(courtLines(), layer, svg("circle", { class: "rim", cx: 0, cy: 0, r: 7.5 }));
+  return el("div", { class: "chart court" }, root, readout,
+    el("div", { class: "yc-key" }, el("span", {}, el("i", { style: "background: var(--p1)" }), `${A} shoots more`),
+      el("span", {}, el("i", { style: "background: var(--p2)" }), `${B} shoots more`)));
+}
+
+function ycCompare(y, c) {
+  const A = ycSurname(y.player), B = ycSurname(c.player);
+  // a row of the face-off table; the better side is bold in its color
+  const row = (label, a, b, fmt, higher = true) => {
+    const ok = higher != null && a != null && b != null && a !== b;   // volume rows (null) pick no winner
+    const aWin = ok && (higher ? a > b : a < b), bWin = ok && !aWin;
+    return el("tr", {}, el("td", { class: "l" + (aWin ? " win" : "") }, a == null ? "–" : fmt(a)),
+      el("td", { class: "m" }, label), el("td", { class: "r" + (bWin ? " win" : "") }, b == null ? "–" : fmt(b)));
+  };
+  const one = (v) => v.toFixed(1), pct = (v) => (v * 100).toFixed(1) + "%";
+  const ys = y.shooting || {}, cs = c.shooting || {};
+  const left = el("div", {},
+    el("p", { class: "yc-h" }, `Through ${y.seasons === 1 ? "a rookie season" : `${y.seasons} seasons`}, per game`),
+    el("table", { class: "yc-vt" }, el("tbody", {},
+      row("Points", y.line[0], c.line[0], one), row("Rebounds", y.line[1], c.line[1], one),
+      row("Assists", y.line[2], c.line[2], one), row("Minutes", y.mpg, c.mpg, one, null))),
+    el("p", { class: "yc-h" }, `${y.season} against his ${c.season}: shooting`),
+    el("table", { class: "yc-vt" }, el("tbody", {},
+      row("FGA", ys.fga, cs.fga, one, null), row("3PA", ys.fg3a, cs.fg3a, one, null), row("FTA", ys.fta, cs.fta, one, null),
+      row("FG%", ys.fg_pct, cs.fg_pct, pct), row("3P%", ys.fg3_pct, cs.fg3_pct, pct),
+      row("FT%", ys.ft_pct, cs.ft_pct, pct), row("True shooting", ys.ts_pct, cs.ts_pct, pct))));
+  const sh = c.shots;
+  const right = el("div", {}, el("p", { class: "yc-h" }, `Where they shoot · ${y.season} against his ${c.season}`));
+  if (sh) {
+    right.append(ycCourt(sh, A, B),
+      el("div", { class: "yc-zones" }, ...sh.areas.map((z) => el("div", { class: "yc-zone" },
+        el("span", {}, z.area),
+        el("div", { class: "bars" },
+          el("div", { class: "bar a", style: `width: ${(z.a_share * 100 / 0.6).toFixed(1)}%`, title: `${A}: ${pct(z.a_share)} of his shots` }),
+          el("div", { class: "bar b", style: `width: ${(z.b_share * 100 / 0.6).toFixed(1)}%`, title: `${B}: ${pct(z.b_share)} of his shots` }),
+          el("span", { class: "n" }, `${A} ${(z.a_share * 100).toFixed(0)}% · ${B} ${(z.b_share * 100).toFixed(0)}% of shots`))))),
+      el("p", { class: "yc-text" }, sh.text));
+  } else {
+    right.append(el("p", { class: "yc-none" }, c.season < "1996-97"
+      ? `Shot locations start in 1996-97, so ${B}'s ${c.season} has none.` : "No shot chart for this pair yet."));
+  }
+  const honors = [c.mvp ? `${c.mvp}× MVP` : "", c.all_nba ? `${c.all_nba}× All-NBA` : "",
+                  c.all_star ? `${c.all_star}× All-Star` : "", c.titles ? `${c.titles}× champion` : ""].filter(Boolean).join(" · ");
+  right.append(el("p", { class: "yc-went" }, el("b", {}, `How ${B}'s career went: `),
+    c.career ? `${c.career[0]} / ${c.career[1]} / ${c.career[2]} over ${c.career[3].toLocaleString()} games` : "",
+    honors ? `${c.career ? " · " : ""}${honors}` : ""));
+  return el("div", { class: "yc-body" }, left, right);
+}
+
+function ycSlide(y) {
+  const slide = el("article", { class: "yc-slide", "aria-label": y.player });
+  let on = Math.max(0, y.comps.findIndex((c) => c.shots));   // open on one with a shot chart
+  const face = el("div", { class: "yc-face" });
+  const comps = el("div", { class: "yc-comps" }, el("span", {}, "Tracking like"));
+  const body = el("div", {});
+  const draw = () => {
+    const c = y.comps[on];
+    face.replaceChildren(
+      el("div", { class: "yc-who" }, el("img", { src: ycPhoto(y.id), alt: "" }),
+        el("div", {}, el("b", {}, y.player), el("span", {}, `${y.season} · age ${y.age} · ${ycOrdinal(y.seasons)}`))),
+      el("span", { class: "yc-vs" }, "VS"),
+      el("div", { class: "yc-who right" }, el("img", { src: ycPhoto(c.id), alt: "" }),
+        el("div", {}, el("b", {}, c.player), el("span", {}, `${c.season} · age ${c.age} · ${ycOrdinal(y.seasons)}`))));
+    comps.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", i === on ? "true" : "false"));
+    body.replaceChildren(ycCompare(y, c));
+  };
+  y.comps.forEach((c, i) => comps.append(el("button", { type: "button", onclick: () => { on = i; draw(); } }, c.player)));
+  draw();
+  slide.append(face, comps, body);
+  return slide;
+}
+
 function renderYoung(young) {
-  if (!young || !young.length) return null;
-  const line = (l) => `${l[0]} / ${l[1]} / ${l[2]}`;
-  return el("section", { class: "proj-group" },
+  young = (young || []).filter((y) => y.comps && y.comps.length);
+  if (!young.length) return null;
+  const track = el("div", { class: "yc-track" }, ...young.map(ycSlide));
+  const picks = el("div", { class: "yc-picks", role: "tablist" });
+  const dots = el("div", { class: "yc-dots" });
+  const prev = el("button", { type: "button", class: "yc-nav prev", "aria-label": "Previous player" }, "‹");
+  const next = el("button", { type: "button", class: "yc-nav next", "aria-label": "Next player" }, "›");
+  const go = (i) => track.scrollTo({ left: track.children[i].offsetLeft - track.offsetLeft });
+  young.forEach((y, i) => {
+    picks.append(el("button", { type: "button", onclick: () => go(i) }, el("img", { src: ycPhoto(y.id), alt: "", loading: "lazy" }), y.player));
+    dots.append(el("button", { type: "button", "aria-label": y.player, onclick: () => go(i) }));
+  });
+  let current = -1;
+  const mark = () => {
+    const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth + 16));
+    if (i === current) return;
+    current = i;
+    picks.querySelectorAll("button").forEach((b, j) => b.setAttribute("aria-pressed", j === i ? "true" : "false"));
+    dots.querySelectorAll("button").forEach((b, j) => b.setAttribute("aria-current", j === i ? "true" : "false"));
+    prev.disabled = i <= 0; next.disabled = i >= young.length - 1;
+    const pick = picks.children[i];
+    if (pick) picks.scrollTo({ left: pick.offsetLeft - picks.clientWidth / 2 + pick.clientWidth / 2, behavior: "smooth" });
+  };
+  prev.addEventListener("click", () => go(Math.max(0, current - 1)));
+  next.addEventListener("click", () => go(Math.min(young.length - 1, current + 1)));
+  track.addEventListener("scroll", () => requestAnimationFrame(mark), { passive: true });
+  requestAnimationFrame(mark);
+  return el("section", { class: "proj-group yc" },
     el("h2", { class: "kicker" }, el("span", { class: "dot" }), "Young players: who they're tracking like"),
-    el("p", {}, "This season's best young players against everyone who played at the same age over as many seasons: the three closest by points, rebounds, assists and minutes a game, and how their careers went."),
-    el("div", { class: "young-grid" }, ...young.map((y) => el("div", { class: "young" },
-      el("div", { class: "chase-who" },
-        el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${y.id}.png`, alt: "", loading: "lazy" }),
-        el("div", {}, el("b", {}, y.player),
-          el("span", {}, `${y.age} · ${y.seasons === 1 ? "rookie season" : `first ${y.seasons} seasons`} · ${line(y.line)} pts/reb/ast`))),
-      el("p", { class: "young-sub" }, "Closest at the same point:"),
-      el("ul", { class: "comps" }, ...y.comps.map((c) => {
-        const honors = [c.mvp ? `${c.mvp}× MVP` : "", c.all_nba ? `${c.all_nba}× All-NBA` : "",
-                        c.all_star ? `${c.all_star}× All-Star` : "", c.titles ? `${c.titles}× champ` : ""].filter(Boolean).join(" · ");
-        return el("li", {},
-          el("b", {}, c.player), el("span", { class: "then" }, ` ${c.season} (${c.age}): ${line(c.line)}`),
-          el("span", { class: "went" }, c.career ? `Career: ${line(c.career)} over ${c.career[3].toLocaleString()} games${honors ? " · " + honors : ""}` : honors));
-      }))))));
+    el("p", {}, "This season's best young players against everyone who played at the same age over as many seasons, closest by points, rebounds, assists and minutes. Each slide compares the line, the shooting and where on the court each one shoots."),
+    picks, el("div", { class: "yc-frame" }, prev, track, next), dots);
 }
 
 async function loadProjections() {
@@ -2104,14 +2332,14 @@ async function loadProjections() {
     if (data.status === "building") { setTimeout(loadProjections, 4000); return; }
     if (!res.ok || !data.items) throw new Error();
     projLoaded = true;
-    $("proj-body").replaceChildren(...[renderChases(data.chases), renderYoung(data.young), renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
+    $("proj-body").replaceChildren(...[renderYoung(data.young), renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
       const items = data.items.filter((it) => it.group === g.id);
       if (!items.length) return null;
       return el("section", { class: "proj-group" },
         el("h2", { class: "kicker" }, el("span", { class: "dot" }), g.title),
         el("p", {}, g.blurb),
         el("div", { class: "proj-grid" }, ...items.map(projCard)));
-    }).filter(Boolean));
+    }).filter(Boolean), ...[renderChases(data.chases)].filter(Boolean));
   } catch {
     $("proj-body").replaceChildren(el("p", { class: "status" }, "Couldn't load projections. Is server.py still running?"));
   }
@@ -2121,8 +2349,11 @@ function showTab(name) {
   closeStory(false);
   const away = name === "projections" || name === "leaders";   // any tab other than Ask
   document.body.classList.toggle("on-proj", away);
-  $("projections").hidden = name !== "projections";
-  $("leaders").hidden = name !== "leaders";
+  for (const id of ["projections", "leaders"]) {
+    const sec = $(id), show = name === id;
+    if (show && sec.hidden) { sec.classList.remove("view-in"); void sec.offsetWidth; sec.classList.add("view-in"); }
+    sec.hidden = !show;
+  }
   document.querySelectorAll(".tabs a").forEach((a) =>
     a.dataset.tab === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   if (name === "projections") loadProjections();
@@ -2196,10 +2427,15 @@ async function loadLeaders() {
       b.addEventListener("click", () => { if (!b.disabled) { lbSet(key, b.dataset.v); lbRefresh(); } })));
     lbWireSearch();
   }
-  lbRefresh();
+  // boards are kept 10 minutes; coming back sooner, the board on screen is still right
+  if (Date.now() - lbCacheAt > 10 * 60 * 1000) { lbCache.clear(); lbCacheAt = Date.now(); LB.drawn = null; }
+  if (LB.drawn !== lbKey()) lbRefresh();
 }
 function lbRefresh() {
-  // keep the stat valid for the current view
+  // keep the stat valid for the current view; a season-only stat (true shooting,
+  // PER) opened on Career switches to this season rather than to another stat
+  const cur = LB.catalog.find((c) => c.key === LB.stat);
+  if (cur && LB.who === "players" && LB.scope === "career" && !cur.kinds.includes("c") && cur.kinds.includes("p")) lbSet("scope", "season");
   const fits = LB.catalog.filter(lbFits);
   if (!fits.some((c) => c.key === LB.stat)) LB.stat = LB.who === "teams" ? "t_pct" : "pts";
   const item = LB.catalog.find((c) => c.key === LB.stat);
@@ -2208,26 +2444,61 @@ function lbRefresh() {
   document.querySelectorAll("#lb-per button").forEach((b) => { b.disabled = !counting; });
   $("lb-q").value = "";
   $("lb-q").placeholder = `${item ? item.label : "Search"} · search stats: offensive rebounds, plus-minus, true shooting…`;
-  $("lb-chips").replaceChildren(...LB_CHIPS[LB.who].filter((k) => fits.some((c) => c.key === k)).map((k) => {
-    const c = LB.catalog.find((x) => x.key === k);
-    return el("button", { type: "button", "aria-pressed": k === LB.stat ? "true" : "false",
-                          onclick: () => { LB.stat = k; lbRefresh(); } }, c.label);
-  }));
+  const chips = LB_CHIPS[LB.who].filter((k) => fits.some((c) => c.key === k));
+  if ($("lb-chips").dataset.set !== chips.join()) {
+    $("lb-chips").dataset.set = chips.join();
+    $("lb-chips").replaceChildren(...chips.map((k) => {
+      const c = LB.catalog.find((x) => x.key === k);
+      return el("button", { type: "button", "data-k": k, onclick: () => { LB.stat = k; lbRefresh(); } }, c.label);
+    }));
+  }
+  // pressed state changes in place, so the color eases instead of the chip being rebuilt
+  $("lb-chips").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === LB.stat ? "true" : "false"));
   lbDraw();
 }
+const lbCache = new Map();   // query -> promise of a board (local database, cheap)
+let lbSeq = 0, lbCacheAt = Date.now();
+function lbKey(o = LB) { return new URLSearchParams({ stat: o.stat, who: o.who, scope: o.scope, per: o.per }).toString(); }
+function lbFetch(key) {
+  if (!lbCache.has(key)) {
+    const p = fetch(`/api/leaders?${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    p.then((b) => { if (!b) lbCache.delete(key); });   // retry a failed board next time
+    lbCache.set(key, p);
+  }
+  return lbCache.get(key);
+}
+// a photo fades in once loaded rather than popping in
+function lbImg(attrs) {
+  const img = el("img", { ...attrs, class: ((attrs.class || "") + " wait").trim() });
+  const done = () => img.classList.remove("wait");
+  img.addEventListener("load", done); img.addEventListener("error", done);
+  if (img.complete) done();
+  return img;
+}
 async function lbDraw() {
-  const q = new URLSearchParams({ stat: LB.stat, who: LB.who, scope: LB.scope, per: LB.per });
-  $("lb-body").replaceChildren(el("p", { class: "status" }, "Loading…"));
-  const b = await fetch(`/api/leaders?${q}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (!b) { $("lb-body").replaceChildren(el("p", { class: "status" }, "Couldn't load that board.")); return; }
+  const key = lbKey(), seq = ++lbSeq, body = $("lb-body");
+  // keep the current board on screen, dimmed, until the next one is ready
+  const slow = setTimeout(() => { if (seq === lbSeq) body.classList.add("busy"); }, 60);
+  const b = await lbFetch(key);
+  clearTimeout(slow);
+  if (seq !== lbSeq) return;   // a newer toggle already took over
+  body.classList.remove("busy");
+  if (!b) { body.replaceChildren(el("p", { class: "status" }, "Couldn't load that board.")); return; }
+  LB.drawn = key;
+  // warm the boards one click away so the next toggle is instant
+  setTimeout(() => {
+    const flips = [{ per: LB.per === "game" ? "total" : "game" }, { scope: LB.scope === "season" ? "career" : "season" }];
+    if (LB.who === "players") flips.forEach((f) => lbFetch(lbKey({ ...LB, ...f })));
+    LB_CHIPS[LB.who].forEach((k) => lbFetch(lbKey({ ...LB, stat: k })));
+  }, 150);
   const teams = b.kind === "teams";
   const head = el("tr", {}, el("th", { class: "num" }, "#"), el("th", {}, teams ? "Team" : "Player"),
     teams ? el("th", {}, "Record") : el("th", {}, "Team"), teams ? "" : el("th", { class: "num" }, "GP"),
     el("th", { class: "num" }, b.title.split(",")[0]));
   const rows = b.rows.map((r) => {
     const who = el("span", { class: "who" },
-      teams ? el("img", { class: "logo", src: r.logo, alt: "", loading: "lazy" })
-            : r.player_id ? el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${r.player_id}.png`, alt: "", loading: "lazy" }) : "",
+      teams ? lbImg({ class: "logo", src: r.logo, alt: "", loading: "lazy" })
+            : r.player_id ? lbImg({ src: `https://cdn.nba.com/headshots/nba/latest/260x190/${r.player_id}.png`, alt: "", loading: "lazy" }) : "",
       r.name);
     const ask = teams ? `${r.name} record this season`
                       : LB.scope === "career" ? `${r.name} career stats` : `${r.name} stats this season`;
@@ -2238,8 +2509,9 @@ async function lbDraw() {
       el("td", {}, teams ? r.record : r.team || ""), teams ? "" : el("td", { class: "num" }, String(r.gp)),
       el("td", { class: "num val" }, lbFormat(r.value, b.per, b.stat)));
   });
-  $("lb-body").replaceChildren(el("h2", { class: "lb-title" }, b.title), b.note ? el("p", { class: "lb-note" }, b.note) : "",
+  body.replaceChildren(el("h2", { class: "lb-title" }, b.title), b.note ? el("p", { class: "lb-note" }, b.note) : "",
     el("table", { class: "lb-table" }, el("thead", {}, head), el("tbody", {}, ...rows)));
+  body.classList.remove("swap"); void body.offsetWidth; body.classList.add("swap");
 }
 function lbWireSearch() {
   const input = $("lb-q"), list = $("lb-options");

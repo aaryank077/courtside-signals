@@ -82,6 +82,7 @@ load, the first question about a player fetches his career on demand
 | `record_by_opponent` | Which team does LeBron lose the most to? · Which team has LeBron beaten the most · Curry toughest opponent |
 | `defense` | LeBron defensive stats · Wemby defense · Best defenders this season · Best defensive seasons ever · Best defensive player of all time · Lakers defensive rating |
 | `trade` | The Nuggets are trading Aaron Gordon … to the Clippers for Rui Hachimura … · Grade the Aaron Gordon trade · Who won the Hachimura trade |
+| `team_profile` | What do the Lakers struggle with · Why do the Bucks lose · Nuggets strengths and weaknesses |
 | `compare_shots` | Curry vs Klay shooting · Where do Curry and Klay shoot · Curry vs Klay shooting 2015-16 |
 | `advanced_stats` | Best MVP seasons by PER · LeBron career win shares · Highest BPM season · Jokic VORP 2023 · Best PER this season |
 | `playoff_campaigns` | Best playoff campaigns · Best Finals runs · Best playoff runs by true shooting · LeBron best playoff run |
@@ -90,7 +91,7 @@ load, the first question about a player fetches his career on demand
 | `player_h2h` | LeBron vs Embiid head to head · LeBron vs Curry h2h |
 | `team_record` | Best-ever regular season record · Worst record ever · Best record this season · Lakers best record · Bulls 1996 record |
 | `compare_at_age` | Wemby vs Wilt at the same age · LeBron vs Kobe championships at 25 · Jordan vs LeBron MVPs and All-NBA by 30 |
-| `record` | What's Luka's record when he scores 40+? |
+| `record` | What's Luka's record when he scores 40+? How much do the Warriors win when Curry takes 10 threes? (his own team named: its record when he does it and when he doesn't) |
 | `streak` | Jokic's longest streak of triple-doubles |
 | `recent_games` | How has Wembanyama played lately? · Jokic stats in his last game |
 | `all_time` | Will anyone beat Curry's 3-point record? · Who has the most career points? · Where does LeBron rank all-time in assists? |
@@ -149,12 +150,16 @@ rosters for recent players:
     venv/bin/python seed.py --bios path/to/common_player_info.csv
     venv/bin/python seed.py --bios-espn
 
-The other findings track how often 40-point, 20-rebound and 8-three games
-happen: raw counts, then scaled to today's league size, by decade, who is doing
-it, and this season's pace (20-rebound games also explain why they faded, and
-count games at a 20-rebounds-per-36-minutes pace in 27+ minutes, which takes
-falling minutes out of it: about a third of the drop since the 1960s, and all
-of it since the 2000s; `engine/rebounding.py`).
+The 40-point story is about who scores them, not how many: since the merger,
+how many different players and teams had one each season and the top three
+scorers' share of them (about twice as many players lately, the top three's
+share halved, win rate unchanged). The other findings track how often
+20-rebound and 8-three games happen: raw counts, then scaled to today's league size, by decade, who is doing
+it, and this season's pace. The 20-rebound story starts at the ABA merger
+(1976-77: one league, the same box-score stats) and explains why they faded,
+counting games at a 20-rebounds-per-36-minutes pace in 27+ minutes, which takes
+falling minutes out of it: about four-fifths of the drop since the late 1970s,
+and all of it since the 2000s (`engine/rebounding.py`).
 
 Nothing on the home page or the Projections tab is computed while a visitor
 waits. The server builds findings, headlines and projections in the
@@ -163,6 +168,12 @@ background at startup, saves them in `cache/`, serves the latest copy at once
 30 minutes, headlines every 15, projections daily. A restarted server serves
 the saved copies immediately; only a brand-new checkout waits once for the
 first build (`engine/snapshots.py`; `--no-warm` turns it off).
+
+Headlines on the cards are trimmed to about 70 characters (no "Sources:"
+prefix, quote tails, asides or final scores; trade stories use the deal
+itself: "Nuggets trade Gordon, Nnaji to Clippers for Hachimura, Jones Jr.,
+Dunn"); the full title is the link's tooltip, and each question shows on one
+card only, so a trade three outlets report is one card.
 
 **Today's headlines, as questions** come from ESPN, The Athletic, CBS Sports
 and Yahoo Sports (public news API and RSS feeds, stories from the last day and a
@@ -176,11 +187,24 @@ Each finding has a photo from Wikimedia Commons (`web/img/`, credits in
 Only public-domain or Creative Commons files are used; NBA game photography
 from Getty, NBAE or ESPN isn't licensed for reuse.
 
+**Team background** (`engine/team_profile.py`): each team's four factors on
+both ends and three-point shooting, game by game this season; where it ranks
+(strengths: top 6, struggles: bottom 6), its record when it wins or loses each
+battle in a game, and what its losses come down to: like most teams, usually
+shooting, plus whatever matters more for it than for the league ("Rebounding
+matters more for them: 4-7 when they win the glass, 1-15 when they don't") and
+what hasn't hurt it ("they're 12-2 even when they lose the glass"). Asked
+directly ("what do the Lakers struggle with?", "why do the Bucks lose?"), and
+used in the game previews' edge line, the key-stats answers and the trade
+breakdowns (each weak spot says the team's record when it loses that battle).
+
 **Trades.** Every headline refresh (every 15 minutes) reads trade reports from
-the news, in either shape: "the Nuggets are trading Aaron Gordon, Zeke Nnaji
-and a 2031 first to the Clippers for Rui Hachimura, Derrick Jones Jr. and Kris
-Dunn", or "the Kings get A; the Lakers get B and a second; the Nuggets get C"
-(three-team deals). A deal is a list of moves (player, from, to) and picks.
+the news in the shapes they're written in: "the Nuggets are trading A and a
+2031 first to the Clippers for B and C"; "the Kings get A; the Lakers get B and
+a second; the Nuggets get C"; "the Lakers are sending A to the Kings, the Kings
+are sending B to the Nuggets ..."; "a three-team trade sending A to
+Sacramento, B to Los Angeles and C to Denver" (cities work; "Los Angeles" is
+whichever LA team the report names). Any number of teams. A deal is a list of moves (player, from, to) and picks.
 Reports of the same trade (two teams in common and a shared player) merge into
 one deal: every player and pick any report names, a player the reports send to
 different places dropped until it's clear, the reports listed. Bare surnames
@@ -194,15 +218,18 @@ with whether its incoming players help there. Value is Basketball-Reference's
 BPM and VORP over this season and last; picks aren't valued
 (`engine/trades.py`).
 
-**Projections: this season.** Two sections lead the Projections tab (no game
-odds, no projected standings). Record chases: for each single-season record
-(points, rebounds, assists, blocks and steals per game; threes and
-triple-doubles in a season), this season's leader, how close he is, and the
-average he'd need over the games he's likely to play (his team's games left
-times how often he's played). Young players: this season's best players 22 and
-under (or rookies) against everyone who played at the same age over as many
-seasons, the three closest by points, rebounds, assists and minutes a game, and
-how their careers went (`engine/contemporary.py`).
+**Projections: this season.** The tab leads with young players (no game odds,
+no projected standings): this season's best players 22 and under (or rookies)
+against everyone who played at the same age over as many seasons. The closest
+dozen by points, rebounds, assists and minutes a game are re-ranked toward
+players who became All-Stars, All-NBA or MVPs, and the top three are kept. A
+carousel shows one player per slide, switching between his three comparisons:
+the line through the same number of seasons; this season's shooting against
+the comparison's same season (FGA, 3PA, FTA; FG%, 3P%, FT%, true shooting, from
+game logs); where each shoots on the court (a two-color hex map and five zones,
+from 1996-97 on; this season's chart is fetched weekly, old ones once); and how
+the comparison's career went. Single-season record chases (none likely most
+years) sit collapsed at the bottom (`engine/contemporary.py`).
 
 **Leaders tab.** East and West standings (record, games back, last 10,
 streak, average point differential; lines under 6th and 10th for the playoff
@@ -219,9 +246,12 @@ franchise's logo and its questions right on the card.
 Every question is a normal query.
 The first names the one thing to watch ("Hawks offensive rebounding vs the
 Nuggets"): of Dean Oliver's four factors (shooting, ball security, offensive
-rebounding, free throws), the biggest gap between one team's offense and the
-other's defense this season, with both numbers and their ranks; a top-10
-strength meeting a bottom-10 weakness is called the clearest mismatch. Then
+rebounding, free throws), the one where one team's offense outranks the
+other's defense and that battle decides games for these two teams: rank gap ×
+how much winning it lifts their win % (the team with the edge counts double
+and has to gain at least 12 points; small samples lean on the league). The
+game's edge line says it with the team's record both ways, e.g. "10-1 when they
+out-shoot opponents, 4-9 when they don't". Then
 the star matchups head to head, each star's record against the other team,
 recent form. This season's meetings show as W/L chips by the team names.
 Player questions are only about stars: a recent enough honor (an MVP in the
