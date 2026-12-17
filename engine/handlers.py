@@ -287,7 +287,7 @@ def game_count(params):
     df["game_date"] = df["game_date"].dt.strftime("%Y-%m-%d")
     df.insert(1, "season", df.pop("season_id").map(_season_label))
 
-    answer = (f"{player['full_name']} has {len(df)} games with {cond_text}"
+    answer = (f"{player['full_name']} has {len(df)} game{'' if len(df) == 1 else 's'} with {cond_text}"
               f"{_describe_filters(params)} (out of {total} games in the database).")
     return {"answer": answer, "table": df, "data": {"count": len(df), "games": total}}
 
@@ -694,7 +694,9 @@ def _matches(df, conditions):
 
 def _cond_text(conditions):
     conditions, dd = _split_double(conditions)
-    parts = [f"{v}+ {k}" for k, v in conditions.items()]
+    words = {"fg3m": "threes", "fg3a": "3-point attempts", "oreb": "offensive rebounds",
+             "dreb": "defensive rebounds", "tov": "turnovers"}
+    parts = [f"{v}+ {words.get(k, k)}" for k, v in conditions.items()]
     return " and ".join((["a double-double"] if dd else []) + parts)
 
 
@@ -729,6 +731,201 @@ def compare_players(params):
     answer = "; ".join(parts) + f" ({scope}, regular season)."
     return {"answer": answer, "table": table,
             "data": {"rows": table.to_dict("records")}}
+
+
+# Honors counted in same-age comparisons, in the order answers list them, with
+# the (approximate) date each is decided in a season's end year: All-Star games
+# are in mid-February, MVP and All-NBA are announced by June, Finals MVP with
+# the title. Championships use each season's last playoff game (champions.py).
+HONORS = ["title", "mvp", "finals_mvp", "all_nba", "all_star"]
+HONOR_DATE = {"mvp": "06-01", "finals_mvp": "06-30", "all_nba": "06-01", "all_star": "02-15"}
+HONOR_WORDS = {"title": ("title", "titles"), "mvp": ("MVP", "MVPs"),
+               "finals_mvp": ("Finals MVP", "Finals MVPs"),
+               "all_nba": ("All-NBA team", "All-NBA teams"),
+               "all_star": ("All-Star selection", "All-Star selections")}
+HONOR_HEADS = {"title": "Championships", "mvp": "MVPs", "finals_mvp": "Finals MVPs",
+               "all_nba": "All-NBA teams", "all_star": "All-Star selections"}
+
+
+def _honors(conn, player):
+    """(DataFrame kind/season/date of a player's titles and awards, set of kinds
+    known). A kind is unknown when its table isn't loaded."""
+    from engine import awards, champions
+    frames, known = [], set()
+    titles = champions.player_titles(conn, player["id"])
+    if titles is not None:
+        known.add("title")
+        frames.append(pd.DataFrame({"kind": "title", "season": titles["season"],
+                                    "date": pd.to_datetime(titles["final_date"])}))
+    won = awards.player_awards(conn, player)
+    if won is not None:
+        known |= set(HONOR_DATE)
+        won = won[won["award"].isin(HONOR_DATE)]
+        frames.append(pd.DataFrame({
+            "kind": won["award"], "season": won["season"],
+            "date": pd.to_datetime([f"{int(x[:4]) + 1}-{HONOR_DATE[k]}"
+                                    for x, k in zip(won["season"], won["award"])])}))
+    frames = [f for f in frames if len(f)]
+    df = pd.concat(frames, ignore_index=True) if frames else \
+        pd.DataFrame({"kind": [], "season": [], "date": pd.to_datetime([])})
+    return df, known
+
+
+def _honor_count(n, kind):
+    singular, plural = HONOR_WORDS[kind]
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def _honor_years(df, kind):
+    """'3 (2000, 2001, 2002)' or 'none'; years only for the rarer honors."""
+    hit = df[df["kind"] == kind]
+    if hit.empty:
+        return "none"
+    if kind in ("title", "mvp", "finals_mvp"):
+        return f"{len(hit)} ({', '.join(str(int(x[:4]) + 1) for x in sorted(hit['season']))})"
+    return str(len(hit))
+
+
+def compare_at_age(params):
+    """Two or more players at the same age, with championships, MVPs, Finals
+    MVPs, All-NBA teams and All-Star selections won by then.
+
+    params: players (list of names), stats (default ["pts", "reb", "ast"]),
+    age (optional: "at 25" means through age 25, before turning 26; without
+    it, the age at which the youngest of them last played, about today for an
+    active player), honors (kinds the question asks about, from HONORS: the
+    answer leads with them; "titles": True still means ["title"]).
+    When someone hadn't played an NBA game by that age (Wilt debuted at 23),
+    the answer compares them by season number instead: each one's Nth season,
+    N being the most seasons the newer player has reached.
+    """
+    names = params.get("players") or []
+    if len(names) < 2:
+        raise QueryError("Name at least two players to compare.")
+    stats = params.get("stats") or ["pts", "reb", "ast"]
+    for stat in stats:
+        _check_stat(stat, COUNTING_STATS + GAME_ONLY_STATS + list(PCT_STATS))
+    focus = list(params.get("honors") or []) + (["title"] if params.get("titles") else [])
+    focus = [k for k in HONORS if k in focus]
+    age = params.get("age")
+    today = pd.Timestamp.today().normalize()
+
+    players = []
+    with _connect() as conn:
+        for name in names:
+            player, df = _player_games({"player": name})
+            row = conn.execute("SELECT birthdate FROM player_bio WHERE player_id = ?",
+                               (player["id"],)).fetchone()
+            if not row or not row[0]:
+                raise QueryError(f"No birthdate stored for {player['full_name']}.")
+            honors, known = _honors(conn, player)
+            players.append({"player": player, "df": df, "born": pd.Timestamp(row[0]),
+                            "dates": pd.to_datetime(df["game_date"]),
+                            "honors": honors, "known": known})
+    known = set.intersection(*(p["known"] for p in players))
+    if age is not None:
+        age = int(age)
+        for p in players:
+            p["cutoff"] = p["born"] + pd.DateOffset(years=age + 1)
+        scope = f"through age {age}"
+    else:
+        # the youngest age anyone last played at; an active player's is about today
+        def last_age(p):
+            end = p["dates"].max()
+            if p["player"].get("is_active") is not False:
+                end = max(end, today)
+            return (end - p["born"]).days
+        days = min(last_age(p) for p in players)
+        for p in players:
+            p["cutoff"] = p["born"] + pd.Timedelta(days=days + 1)
+        age = int(days // 365.25)
+        scope = f"by age {age}"
+    stat_label = lambda s: STAT_LABELS.get(s, s.upper())
+
+    def summarize(p, df, view, honors):
+        avgs = _averages(df, stats) if len(df) else {s: float("nan") for s in stats}
+        out = {"view": view, "player": p["player"]["full_name"], "gp": len(df),
+               "seasons": int(df["season"].nunique()),
+               **{s: round(float(v), 3 if s in PCT_STATS else 1) for s, v in avgs.items()},
+               **{f"total_{s}": int(df[s].sum()) for s in stats if s not in PCT_STATS}}
+        for kind in HONORS:
+            if kind in known:
+                out[kind] = int((honors["kind"] == kind).sum())
+        return out
+
+    def honors_lines(slices, scope):
+        """The focused lines (one per asked-about honor), then one line with
+        every other honor anyone has."""
+        lead = [f"{HONOR_HEADS[k]} {scope}: " + "; ".join(
+                    f"{name} {_honor_years(h, k)}" for name, h in slices) + "."
+                for k in focus if k in known]
+        rest = [k for k in HONORS if k in known and k not in focus
+                and any((h["kind"] == k).any() for _, h in slices)]
+        other = ""
+        if rest:
+            other = f"{'Other honors' if lead else 'Honors'} {scope}: " + "; ".join(
+                f"{name} " + ", ".join(_honor_count(int((h['kind'] == k).sum()), k) for k in rest)
+                for name, h in slices) + "."
+        return lead, other
+
+    rows, bits, unplayed, slices = [], [], [], []
+    for p in players:
+        df = p["df"][p["dates"].values < p["cutoff"].to_datetime64()]
+        h = p["honors"][p["honors"]["date"] < p["cutoff"]]
+        slices.append((p["player"]["full_name"], h))
+        r = summarize(p, df, scope, h)
+        rows.append(r)
+        short = p["cutoff"] > today and p["player"].get("is_active") is not False
+        if df.empty:
+            unplayed.append(p)
+            continue
+        avg = ", ".join(f"{_fmt(s, r[s])} {stat_label(s)}" for s in stats)
+        points = f", {r['total_pts']:,} points" if "total_pts" in r else ""
+        if short:
+            now = int((today - p["born"]).days // 365.25)
+            bits.append(f"{r['player']} is only {now}: {r['gp']:,} games so far ({avg}){points}")
+        else:
+            bits.append(f"{r['player']} had played {r['gp']:,} games ({avg}){points}")
+    for p in unplayed:
+        debut = int((p["dates"].min() - p["born"]).days // 365.25)
+        bits.append(f"{p['player']['full_name']} hadn't played in the NBA yet (he debuted at {debut})")
+
+    lead, other = honors_lines(slices, scope)
+    parts = lead + [f"{scope[0].upper()}{scope[1:]}, " + "; ".join(bits) + "."] + \
+        ([other] if other else [])
+
+    if unplayed and params.get("age") is None:
+        # compare by season number instead: the newer player's latest season
+        n = min(p["df"]["season"].nunique() for p in players)
+        nth, through, season_rows, season_slices = [], [], [], []
+        for p in players:
+            order = list(dict.fromkeys(p["df"]["season"]))
+            season = order[n - 1]
+            none = p["honors"].iloc[0:0]
+            r = summarize(p, p["df"][p["df"]["season"] == season], f"season {n} ({season})", none)
+            season_rows.append(r)
+            avg = ", ".join(f"{_fmt(s, r[s])} {stat_label(s)}" for s in stats)
+            ongoing = season == CURRENT_SEASON
+            nth.append(f"{r['player']} {'is averaging' if ongoing else 'averaged'} {avg} "
+                       f"({season}{', so far' if ongoing else ''})")
+            h = p["honors"][p["honors"]["season"].isin(order[:n])]
+            season_slices.append((p["player"]["full_name"], h))
+            through.append(summarize(p, p["df"][p["df"]["season"].isin(order[:n])],
+                                     f"first {n} seasons", h))
+        rows = season_rows + through + rows
+        lead, other = honors_lines(season_slices, f"in their first {n} seasons")
+        late = " and ".join(p["player"]["full_name"] for p in unplayed)
+        parts = lead + [f"In their {_ordinal(n)} seasons, " + "; ".join(nth) + ".",
+                        f"Compared by season because {late} hadn't played in the NBA {scope}."]
+        if "total_pts" in through[0]:
+            parts.append(f"Through {n} seasons: " + "; ".join(
+                f"{r['player']} {r['total_pts']:,} points in {r['gp']:,} games"
+                for r in through) + ".")
+        if other:
+            parts.append(other)
+    table = pd.DataFrame(rows)
+    return {"answer": " ".join(parts), "table": table,
+            "data": {"age": age, "rows": table.to_dict("records")}}
 
 
 def record(params):
@@ -1042,14 +1239,19 @@ def all_nba(params):
             from engine.findings import _age_finding
             with _connect() as conn:
                 found = _age_finding(conn)
-            if found:
-                groups = found["chart"]["groups"]
-                answer += " " + found["headline"].replace("groups", "star groups") + " " + found["detail"]
+            if found and found.get("groups"):
+                groups = found["groups"]
+                far = found["headline"].split(": ", 1)[-1]
+                answer = (f"{lead}Only at the far end. On average, All-NBA players over the last 5 "
+                          f"seasons ({recent_seasons[0]} to {recent_seasons[-1]}) were {recent:.1f}, "
+                          f"vs {before:.1f} in all earlier seasons: inside the range of every era. "
+                          f"But {far[0].lower() + far[1:]}")
                 table = pd.DataFrame([{"group": g["label"], "now": g["now"], "before": g["before"],
                                        "change": g["diff"], "recent_seasons": g["recent_span"],
                                        "since": g["since"]} for g in groups])
                 return {"answer": answer, "table": table,
-                        "data": {"recent": recent, "before": before, "chart": found["chart"]}}
+                        "data": {"recent": recent, "before": before, "story": "stars_age",
+                                 "chart": {"type": "multiples", "unit": "avg age", "groups": groups}}}
         return {"answer": answer, "table": by_decade,
                 "data": {"recent": recent, "before": before, "chart": chart}}
 
@@ -1258,16 +1460,14 @@ def _chase_board(stat, words, board, fmt):
     return {"answer": answer, "table": chase, "data": {"record": record}}
 
 
-def _chase_field(stat, words, board, fmt, n_candidates=10):
-    """Will anyone playing today pass the record? The holder's projected final
-    total is the target (he may still be adding to it), and each candidate gets
-    the comparable-careers chance from record_horizon.player_odds. Candidates
-    are the active players with the highest rough ceiling (total so far plus
-    recent rate times years left before 37), so young players count too."""
+def chase_candidates(totals, seasons, births, stat, holder, n_candidates=10):
+    """The active players likeliest to pass a career record: the top
+    n_candidates by rough ceiling (total so far plus recent rate times years
+    left before 37), each with the comparable-careers chance from
+    record_horizon.player_odds. Returns (rows, target), target being the
+    holder's projected final total when he's still playing."""
     from engine import record_horizon as RH
-    holder = board.iloc[0]
     record = float(holder["value"])
-    totals, seasons, births = _career_inputs()
     latest = totals["season"].max()
     recent = totals[totals["season"] >= f"{int(latest[:4]) - 2}"]
     active_ids = set(totals.loc[totals["season"] == latest, "player_id"])
@@ -1283,7 +1483,7 @@ def _chase_field(stat, words, board, fmt, n_candidates=10):
         rows.append((career + rate * left, pid))
     picks = [pid for _, pid in sorted(rows, reverse=True)[:n_candidates]]
     if not picks:
-        raise QueryError("No active players to project.")
+        return [], record
     out, target = [], record
     for pid in picks:
         try:
@@ -1296,9 +1496,23 @@ def _chase_field(stat, words, board, fmt, n_candidates=10):
         target = max(target, o["target_median"])
         chance = o["p_pass"] if o["p_pass"] >= 0.01 else max(o["p_pass"], o["p_smooth"])
         age = now_year - births[pid] if pid in births else None
-        out.append({"player": o["name"], "age": round(age, 1) if age else None, stat: round(o["total"]),
+        out.append({"player": o["name"], "player_id": int(pid), "age": round(age, 1) if age else None,
+                    stat: round(o["total"]),
                     "projected_final": round(o["final_median"]),
                     "top_10pct_final": round(o["final_p90"]), "chance": chance})
+    return out, target
+
+
+def _chase_field(stat, words, board, fmt, n_candidates=10):
+    """Will anyone playing today pass the record? The holder's projected final
+    total is the target (he may still be adding to it), and each candidate gets
+    the comparable-careers chance from record_horizon.player_odds. Candidates
+    are the active players with the highest rough ceiling (total so far plus
+    recent rate times years left before 37), so young players count too."""
+    holder = board.iloc[0]
+    record = float(holder["value"])
+    totals, seasons, births = _career_inputs()
+    out, target = chase_candidates(totals, seasons, births, stat, holder, n_candidates)
     if not out:
         raise QueryError("No active players to project.")
     chase = pd.DataFrame(out).sort_values("chance", ascending=False).reset_index(drop=True)
@@ -1861,6 +2075,70 @@ def coach(params):
     return {"answer": answer, "table": table, "data": {"method": method}}
 
 
+def discipline(params):
+    """Technical fouls, flagrant fouls or ejections this season (engine/discipline.py).
+
+    params: stat ("tech" default, "flagrant", "ejections"), player (optional),
+    team (abbreviation, optional), limit (default 10).
+    """
+    from engine import discipline as D
+    stat = params.get("stat", "tech")
+    if stat not in D.LABELS:
+        raise QueryError("stat should be tech, flagrant or ejections.")
+    label = D.LABELS[stat]
+    with _connect() as conn:
+        df = D.load(conn)
+    if df.empty:
+        raise QueryError(f"{label.capitalize()} aren't loaded, and ESPN couldn't be reached.")
+    season = df["season"].iloc[0]
+
+    def count(n, word=stat):
+        return f"{n} {D.SINGULAR[word] if n == 1 else D.LABELS[word]}"
+
+    if params.get("player"):
+        player = _resolve_player(params["player"])
+        hit = df[df["player_name"].map(D._key) == D._key(player["full_name"])]
+        if hit.empty:
+            raise QueryError(f"{player['full_name']} hasn't played in {season}.")
+        row = hit.iloc[0]
+        rank = int((df[stat] > row[stat]).sum()) + 1
+        answer = f"{player['full_name']} has {count(int(row[stat]))} in {season}"
+        if row[stat] > 0:
+            ties = int((df[stat] == row[stat]).sum())
+            answer += (", the most in the league" if rank == 1 and ties == 1 else
+                       f", {'tied for ' if ties > 1 else ''}{_ordinal(rank)} in the league")
+        others = [count(int(row[c]), c) for c in D.LABELS if c != stat]
+        answer += f" ({', '.join(others)}, {int(row['gp'])} games)."
+        table = hit[["player_name", "team", "gp", "tech", "flagrant", "ejections"]].reset_index(drop=True)
+        return {"answer": answer, "table": table,
+                "data": {"value": int(row[stat]), "rank": rank, "source": "ESPN"}}
+
+    if params.get("team"):
+        df = df[df["team"] == params["team"].upper()]
+        if df.empty:
+            raise QueryError("No players found for that team.")
+    df = df.sort_values([stat, "gp"], ascending=[False, True])
+    table = df.head(int(params.get("limit", 10)))[
+        ["player_name", "team", "gp", "tech", "flagrant", "ejections"]].reset_index(drop=True)
+    table.insert(0, "rank", df[stat].rank(method="min", ascending=False).head(len(table)).astype(int).values)
+    top = table.iloc[0]
+    if top[stat] == 0:
+        return {"answer": f"No one has any {label} in {season} yet.", "table": table, "data": {}}
+    leaders = table[table[stat] == top[stat]]
+    names = " and ".join(f"{r.player_name} ({r.team})" for r in leaders.itertuples())
+    verb = "lead" if len(leaders) > 1 else "leads"
+    from engine.vocab import TEAMS
+    team = params.get("team", "").upper()
+    scope = f"the {TEAMS[team][0].capitalize()}" if team in TEAMS else "the league"
+    with_one = int((df[stat] > 0).sum())
+    answer = (f"{names} {verb} {scope} with {count(int(top[stat]))} in {season}. "
+              f"{with_one} {'player has' if with_one == 1 else 'players have'} at least one.")
+    if stat == "tech":
+        answer += " A player is suspended one game at 16 technicals, and again every two after."
+    return {"answer": answer, "table": table,
+            "data": {"leader": top["player_name"], "value": int(top[stat]), "source": "ESPN"}}
+
+
 HANDLERS = {
     "coach": coach,
     "projection": projection,
@@ -1875,8 +2153,10 @@ HANDLERS = {
     "game_count": game_count,
     "player_averages": player_averages,
     "league_leaders": league_leaders,
+    "discipline": discipline,
     "career_stat": career_stat,
     "compare_players": compare_players,
+    "compare_at_age": compare_at_age,
     "record": record,
     "streak": streak,
     "recent_games": recent_games,

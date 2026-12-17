@@ -33,3 +33,11 @@ jobs:
         run: python tests/test_projections.py
       - name: Coach tests (offline, synthetic pages and games)
         run: python tests/test_coaches.py
+      - name: Snapshot tests (home page served from precomputed copies)
+        run: python tests/test_snapshots.py
+      - name: Rate limit and bulk game-log tests
+        run: python tests/test_ratelimit.py
+      - name: Technical foul tests (offline, synthetic ESPN payload)
+        run: python tests/test_discipline.py
+      - name: Most-asked questions (search placeholder)
+        run: python tests/test_popular.py

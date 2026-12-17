@@ -35,6 +35,7 @@ def normalize(text):
     text = text.replace("’", "'").replace("+/-", " plus minus ")
     text = re.sub(r"'s\b", "", text)
     text = text.replace("'", "").replace("-", " ")
+    text = re.sub(r"\b(\d+) three\b(?! point)", r"\1 threes", text)  # "10-three games"
     text = re.sub(r"[?,!;:()\"]|\.(?!\d)", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -62,9 +63,37 @@ def _name_tables():
     counts = Counter(normalize(p["last_name"]) for p in active)
     last = {normalize(p["last_name"]): p["full_name"] for p in active
             if counts[normalize(p["last_name"])] == 1}
+    # then notable careers (8,000+ points), for players not playing this season:
+    # "Westbrook", "Bird", "Olajuwon". Only names no current player has and no
+    # other notable player shares ("Malone" stays ambiguous: Karl and Moses).
+    notable = _notable_players()
+    # "Porter Jr." also takes "Porter", so Terry Porter can't claim it
+    taken = set(counts) | {re.sub(r" (jr|sr|ii|iii|iv)$", "", k) for k in counts}
+    ncounts = Counter(normalize(n.split()[-1]) for n in notable.values())
+    for pid, name in notable.items():
+        key = normalize(name.split()[-1])
+        if key not in taken and ncounts[key] == 1:
+            last.setdefault(key, name)
     for word in NOT_NAMES | STOPWORDS:
         last.pop(word, None)
     return full, last
+
+
+def _notable_players(min_pts=8000):
+    """{player_id: full name} for long careers, from career_totals."""
+    import sqlite3
+    from engine.handlers import DB_PATH
+    try:
+        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            rows = conn.execute("SELECT player_id, player_name FROM career_totals WHERE pts >= ?",
+                                (min_pts,)).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
+    known = {p["id"]: p["full_name"] for p in roster.get_players()}
+    return {pid: known.get(pid, name) for pid, name in rows if name}
 
 
 # ---------------------------------------------------------------- extraction
@@ -312,6 +341,38 @@ def parse(question):
     if proj:
         return "projection", {"key": proj}
 
+    # "most technical fouls this season", "how many techs does Draymond have?",
+    # "who has been ejected the most?" (ESPN counts; nba_api only has personal fouls)
+    if has(r"\btechnicals?\b|\btechs?\b|\bflagrants?\b|\beject(ed|ion|ions|s)?\b|\bthrown out\b"):
+        stat = ("flagrant" if has(r"\bflagrants?\b")
+                else "ejections" if has(r"\beject|\bthrown out\b") else "tech")
+        params = {"stat": stat}
+        if player:
+            params["player"] = player
+        elif x["team"]:
+            params["team"] = x["team"]
+        return "discipline", params
+
+    # (before the All-NBA rule, which "all nba" and "all star" would trigger)
+    # compare at the same age: "Wemby vs Wilt at the same age", "LeBron vs Kobe
+    # championships at 25" (through age 25), "Jordan and Kobe by age 30"
+    at_age = re.search(r"\b(?:at|by|through|before|thru)\s+(?:the\s+)?(?:age\s+(?:of\s+)?)?"
+                       r"(1[89]|[234]\d)\b(?!\s*(?:points?|pts|rebounds?|assists?|games?|"
+                       r"minutes?|steals?|blocks?|threes?|\+|-))", text)
+    if len(x["players"]) >= 2 and (at_age or has(r"\bsame age\b|\bsame point\b|\bat this age\b")):
+        params = {"players": x["players"], "stats": stats or ["pts", "reb", "ast"]}
+        if at_age:
+            params["age"] = int(at_age.group(1))
+        honors = [kind for kind, pattern in (
+            ("title", r"\b(championships?|titles?|rings?)\b"),
+            ("finals_mvp", r"\bfinals mvps?\b"),
+            ("mvp", r"(?<!finals )\bmvps?\b"),
+            ("all_nba", r"\ball nba\b"),
+            ("all_star", r"\ball stars?\b")) if has(pattern)]
+        if honors:
+            params["honors"] = honors
+        return "compare_at_age", params
+
     # head coaches: "Popovich's record", "winningest coaches", "do mid-season firings work?"
     coach = _coach_params(x, has)
     if coach:
@@ -399,6 +460,7 @@ def parse(question):
             and not stats:
         return "age", {"player": player}
 
+
     # compare: two or more players named
     if len(x["players"]) >= 2:
         return "compare_players", add_filters({"players": x["players"],
@@ -419,10 +481,13 @@ def parse(question):
             return "streak", add_filters({"player": player, "conditions": conditions})
 
     # recent form: "Curry's last 10 games", "how has Luka played lately"
-    m = re.search(r"\blast (\d+)\b", text)
+    m = re.search(r"\blast (\d+|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)\b", text)
     one = has(r"\b(last|latest|most recent|previous) (game|night|outing)\b")
     if player and (m or one or has(r"\b(lately|recently|recent|last few games|past few games)\b")):
-        params = {"player": player, "n": int(m.group(1)) if m else 1 if one else 5}
+        words = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+                 "nine": 9, "ten": 10, "fifteen": 15, "twenty": 20}
+        n = (int(m.group(1)) if m.group(1).isdigit() else words[m.group(1)]) if m else 1 if one else 5
+        params = {"player": player, "n": n}
         if stats:
             params["stats"] = stats
         return "recent_games", add_filters(params)
@@ -441,8 +506,12 @@ def parse(question):
     if player and has(r"\bcareer\b") and not has(r"\bseason\b"):
         return "career_stat", {"player": player, "stats": stats or ["pts", "reb", "ast"]}
 
-    # counting games: "how many 30 point games", "how many triple doubles"
-    if player and (x["pairs"] or triple_double or double_double) and has(r"\bhow many\b|\bnumber of\b|\bcount\b|\bhow often\b|\bever\b|\btimes\b"):
+    # counting games: "how many 30 point games", "how many triple doubles", and the
+    # short forms "SGA 40-point games", "Jokic triple doubles", "Luka games with 30+"
+    counting = has(r"\bhow many\b|\bnumber of\b|\bcount\b|\bhow often\b|\bever\b|\btimes\b")
+    short_form = (has(r"\b(games|nights)\b|\b(triple|double)[- ]?doubles\b")
+                  and not has(r"\b(average|averages|avg|per game|ppg|rpg|apg|percent|percentage|rate|share)\b"))
+    if player and (x["pairs"] or triple_double or double_double) and (counting or short_form):
         conditions = game_conditions()
         if conditions:
             return "game_count", add_filters({"player": player, "conditions": conditions})
@@ -638,7 +707,7 @@ CATEGORY_WORDS = {
                "triple", "double", "doubles"},
     "streak": {"streak", "streaks", "longest", "straight", "consecutive", "row",
                "triple", "double", "doubles"},
-    "recent_games": {"last", "lately", "recently", "recent", "played", "playing", "few",
+    "recent_games": {"last", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "fifteen", "twenty", "lately", "recently", "recent", "played", "playing", "few",
                      "past", "latest", "previous", "night", "outing"},
     "age": {"old", "born", "birthday", "age"},
     "big_game": {"rare", "common", "often", "unusual", "remarkable", "special", "anyone",
@@ -661,7 +730,16 @@ CATEGORY_WORDS = {
                    "doubles"},
     "best_season": {"greatest"},
     "league_leaders": {"leading"},
+    "discipline": {"technical", "technicals", "tech", "techs", "foul", "fouls", "flagrant",
+                   "flagrants", "ejected", "ejection", "ejections", "eject", "thrown", "out",
+                   "most", "leads", "lead", "leader", "leaders", "league", "who", "has", "have",
+                   "been", "gotten", "got", "picked", "up", "player", "players"},
     "compare_players": {"compare", "comparison"},
+    "compare_at_age": {"compare", "comparison", "same", "age", "point", "at", "this", "by",
+                       "through", "before", "thru", "of", "championships", "championship",
+                       "titles", "title", "rings", "ring", "won", "win", "how", "many",
+                       "had", "have", "mvp", "mvps", "finals", "all", "nba", "star", "stars",
+                       "teams", "team", "selections", "awards", "honors", "and"},
     "player_averages": {"statline", "line", "doing", "triple", "double", "compared",
                         "compare", "versus", "last"},
 }

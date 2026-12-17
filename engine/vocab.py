@@ -107,6 +107,17 @@ NICKNAMES = {
     "brunson": "Jalen Brunson",
     "dame": "Damian Lillard",
     "book": "Devin Booker",
+    # legends ("magic" is left out: it's also the Orlando Magic)
+    "kobe": "Kobe Bryant",
+    "mj": "Michael Jordan",
+    "jordan": "Michael Jordan",   # what fans mean; "Jordan Poole" still wins as a full name
+    "shaq": "Shaquille O'Neal",
+    "kareem": "Kareem Abdul-Jabbar",
+    "wilt": "Wilt Chamberlain",
+    "hakeem": "Hakeem Olajuwon",
+    "dirk": "Dirk Nowitzki",
+    "cp3": "Chris Paul",
+    "melo": "Carmelo Anthony",
 }
 
 # Words that are also active players' last names but usually aren't meant that

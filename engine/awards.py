@@ -116,6 +116,36 @@ def fetch_awards(conn, ids, pause=0.6, progress=print):
     return len(todo)
 
 
+def player_awards(conn, player):
+    """DataFrame (award, season) for one player, or None if unknown. Fetched from
+    nba_api (one call) when he has never been looked up, and for an active
+    player at most once a day, so new All-Star and MVP picks arrive."""
+    from datetime import date
+    from engine.fetch import _last_refresh, _mark_refreshed, offline
+    _tables(conn)
+    pid = player["id"]
+    fetched = conn.execute("SELECT 1 FROM awards_fetched WHERE player_id = ?", (pid,)).fetchone()
+    stale = bool(player.get("is_active")) and \
+        _last_refresh(conn, f"awards:{pid}") != date.today().isoformat()
+    if not offline() and (not fetched or stale):
+        from nba_api.stats.endpoints import playerawards
+        df = with_retries(lambda: playerawards.PlayerAwards(player_id=pid, timeout=20)
+                          .get_data_frames()[0], f"awards {pid}")
+        if df is not None:
+            rows = [(pid, f"{r.FIRST_NAME} {r.LAST_NAME}".strip(), AWARDS[r.DESCRIPTION], r.SEASON)
+                    for r in df.itertuples() if r.DESCRIPTION in AWARDS]
+            conn.execute("DELETE FROM player_awards WHERE player_id = ?", (pid,))
+            conn.executemany("INSERT INTO player_awards VALUES (?, ?, ?, ?)", rows)
+            conn.execute("INSERT OR IGNORE INTO awards_fetched VALUES (?)", (pid,))
+            _mark_refreshed(conn, f"awards:{pid}")
+            _commit(conn)
+            fetched = True
+    if not fetched:
+        return None
+    return pd.read_sql("SELECT award, season FROM player_awards WHERE player_id = ?",
+                       conn, params=[pid])
+
+
 def load(conn):
     from engine.allnba import _fetch_bios
     print("Top-10 scorers per season...")

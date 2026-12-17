@@ -152,10 +152,10 @@
   .slide h3 { font: 600 clamp(28px, 3.8vw, 40px)/1.08 var(--display); letter-spacing: -.015em; margin: 14px 0 0; }
   .slide .finding { font: 500 19px/1.35 var(--display); margin: 14px 0 0; color: var(--text); }
   .slide .detail { font-size: 14px; }
-  .slide .explore-btn { margin-top: 18px; font: 600 14px var(--label); letter-spacing: .1em; text-transform: uppercase;
+  .explore-btn { margin-top: 18px; font: 600 14px var(--label); letter-spacing: .1em; text-transform: uppercase;
                         color: var(--accent); background: none; border: 1px solid var(--accent); border-radius: 999px;
                         padding: 8px 16px; cursor: pointer; }
-  .slide .explore-btn:hover { background: var(--accent); color: var(--on-accent); }
+  .explore-btn:hover { background: var(--accent); color: var(--on-accent); }
   .multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-content: start; }
   .mini { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--raised); }
   .mini b { display: block; font: 600 12px var(--label); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
@@ -374,6 +374,10 @@
   .proj .by i { display: block; height: 4px; border-radius: 2px; background: var(--border); margin-top: 5px; overflow: hidden; }
   .proj .by i::after { content: ""; display: block; height: 100%; width: var(--w); background: var(--accent); border-radius: 2px; }
   .proj .sum { font-size: 14px; color: var(--muted); margin: 0; line-height: 1.55; }
+  .proj .usurper { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); margin: 0; }
+  .proj .usurper img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; object-position: top;
+                       background: var(--raised); border: 1px solid var(--border); flex: none; }
+  .proj .usurper b { font-weight: 500; color: var(--muted); }
   .proj .note { font-size: 12px; color: var(--accent-2); margin: 0; }
   .proj svg.curve { width: 100%; height: 44px; display: block; overflow: visible; }
   .proj svg.curve .area { fill: var(--accent-soft); }
@@ -393,10 +397,63 @@
   .soon .face .initials { display: grid; place-items: center; width: 100%; height: 100%; font: 600 12px/1 var(--label); color: var(--muted); letter-spacing: .02em; }
   .soon b { display: block; font: 600 15px/1.3 var(--display); }
   .soon span { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
-  .proj-group > .how { margin-top: 12px; font: 600 13px var(--label); color: var(--accent); background: none;
+  .soon-controls { display: flex; align-items: center; gap: 12px; }
+  .soon-controls .fewer { margin-left: auto; }
+  .proj-group > .how, .soon-controls .how { margin-top: 12px; font: 600 13px var(--label); color: var(--accent); background: none;
                        border: 0; padding: 4px 0; cursor: pointer; }
-  .proj-group > .how:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .proj-group > .how:hover, .soon-controls .how:hover { text-decoration: underline; text-underline-offset: 3px; }
   @media (max-width: 640px) { .tabs { margin-right: 6px; } .tabs a { padding: 6px 8px; } .live { display: none; } }
+  /* stories: each finding as a short article */
+  body.on-story .hero, body.on-story .findings, body.on-story .signals, body.on-story .result,
+  body.on-story .explore, body.on-story .history, body.on-story .projections { display: none !important; }
+  .reader { max-width: 720px; margin: 0 auto; padding: 28px 0 64px; }
+  .reader .tag { display: inline-flex; }
+  .reader > .back { display: block; }
+  .reader .back { font: 500 14px var(--label); color: var(--muted); background: none; border: 0; padding: 6px 0;
+                 cursor: pointer; }
+  .reader .back:hover { color: var(--accent); }
+  .reader h1 { font: 600 clamp(34px, 5.4vw, 52px)/1.06 var(--display); letter-spacing: -.02em; margin: 14px 0 0; }
+  .reader .dek { font: 400 21px/1.45 var(--display); color: var(--muted); margin: 16px 0 0; }
+  .reader .lead-photo { margin: 26px 0 0; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .reader .lead-photo img { min-height: 0; max-height: 380px; width: 100%; object-fit: cover; }
+  .reader .lead-photo.photo { border-right: 1px solid var(--border); }
+  .story-body { margin-top: 26px; }
+  .story-body h2 { font: 600 24px/1.2 var(--display); letter-spacing: -.01em; margin: 38px 0 0; }
+  .story-body p { font: 400 18px/1.65 var(--display); margin: 14px 0 0; max-width: 66ch; font-variant-numeric: tabular-nums; }
+  .story-body > p:first-child { font-size: 20px; }
+  .story-body figure { margin: 28px 0 8px; padding: 18px 20px 14px; border: 1px solid var(--border); border-radius: 14px;
+                       background: var(--surface); }
+  .story-body figure .fig-title { font: 600 14px var(--label); margin: 0 0 10px; }
+  .story-body figcaption { font: 13px/1.5 var(--body); color: var(--muted); margin-top: 10px; }
+  .reader .method { margin-top: 40px; border-top: 1px solid var(--border); padding-top: 22px; }
+  .reader .ask-more { margin-top: 28px; }
+  .slide .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+  .slide .actions .explore-btn { margin-top: 0; }
+  .slide .read-btn { background: var(--accent); color: var(--on-accent); }
+  .slide .read-btn:hover { filter: brightness(1.08); }
+  .story-link { margin-top: 12px; }
+  /* article charts */
+  .achart svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .achart .grid { stroke: var(--border); }
+  .achart .axis { font: 11px var(--label); fill: var(--muted); }
+  .achart .bar { fill: var(--faint); opacity: .55; }
+  .achart .bar.hl { fill: var(--accent); opacity: 1; }
+  .achart .bar.hover { opacity: .85; }
+  .achart .val { font: 600 12px var(--label); fill: var(--text); }
+  .achart .ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .achart .end-label { font: 600 12px var(--label); fill: var(--text); }
+  .achart .cross { stroke: var(--muted); stroke-dasharray: 3 3; }
+  .achart .readout { min-height: 20px; font: 13px var(--label); color: var(--muted); margin-top: 6px; }
+  .achart .key { display: flex; flex-wrap: wrap; gap: 6px 16px; font: 12px var(--label); color: var(--muted); margin-bottom: 8px; }
+  .achart .key i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
+  .pairs { display: grid; gap: 14px; }
+  .pairs .row b { display: block; font: 500 13px var(--label); color: var(--muted); margin-bottom: 4px; }
+  .pairs .bars { display: grid; gap: 4px; }
+  .pairs .b { display: flex; align-items: center; gap: 8px; font: 12px var(--label); color: var(--muted); }
+  .pairs .b span:first-child { width: 120px; flex: none; }
+  .pairs .b .fill { height: 12px; border-radius: 0 4px 4px 0; background: var(--faint); opacity: .55; }
+  .pairs .b.now .fill { background: var(--accent); opacity: 1; }
+  .pairs .b em { font-style: normal; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -436,6 +493,8 @@
     <div id="proj-body"><p class="status">Running the models: this takes about a minute the first time each day…</p></div>
   </section>
 
+  <article class="reader" id="story" hidden aria-live="polite"></article>
+
   <section class="hero">
     <h1>Ask the <em>game.</em></h1>
     <p>Any NBA stat question in plain English: careers, streaks, records, how rare a night was, where a player scores.</p>
@@ -443,7 +502,7 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="search" autocomplete="off" autofocus
              placeholder="How many 30-point games does Luka have against the Lakers?" aria-label="Question">
-      <kbd>/</kbd>
+      <kbd id="q-key" title="Press / to search">/</kbd>
       <button class="ask" id="go" type="submit">Ask</button>
     </form>
   </section>
@@ -516,6 +575,9 @@ const LABELS = {
   first_all_nba: "First All-NBA", players: "Players", avg_seasons: "Avg seasons",
   active: "Active", behind: "Behind", per_season: "Per season (last 3)",
   seasons_needed: "Seasons to pass", age_at_record: "Age then",
+  view: "When", seasons: "Seasons", title: "Titles", mvp: "MVP", finals_mvp: "Finals MVP",
+  all_nba: "All-NBA", all_star: "All-Star", total_pts: "Total PTS", total_reb: "Total REB",
+  total_ast: "Total AST",
 };
 const PCT = new Set(["fg_pct", "fg3_pct", "ft_pct", "pct", "chance"]);
 const ROWS_SHOWN = 15;
@@ -821,6 +883,8 @@ function render(data) {
   if (data.chart) card.append(el("div", { class: "panel" }, (renderers[data.chart.type] || renderChart)(data.chart)));
   if (data.rows.length) card.append(el("div", { class: "panel" }, renderTable(data)));
   if (data.method && data.method.length) card.append(el("div", { class: "panel" }, renderMethod(data.method)));
+  if (data.story) body.append(el("button", { type: "button", class: "explore-btn story-link", onclick: () => openStory(data.story) },
+                                 "Read the full story →"));
   result.replaceChildren(card);
 }
 
@@ -872,10 +936,10 @@ async function askQuestion(q) {
   ball.append(svg("circle", { cx: 12, cy: 12, r: 10 }));
   const status = el("p", { class: "status", role: "status" }, ball, el("span", {}, "Looking it up…"));
   result.replaceChildren(status);
-  // a player we've never seen gets their whole career fetched, and a question the
-  // rules can't answer goes to the model; either can take a while
+  // every player's games are stored, so only a question the rules can't answer
+  // (sent to the model, when one is set up) takes more than a moment
   const slow = setTimeout(() => status.lastChild.replaceWith(
-    "Still working: a player's first lookup or a written query can take up to 30 seconds…"), 2500);
+    "Still working: writing a query for this one can take a few seconds…"), 2500);
 
   const url = new URL(location);
   url.searchParams.set("q", q);
@@ -909,6 +973,38 @@ document.addEventListener("keydown", (e) => {
 });
 renderHistory();
 
+// The placeholder rotates through the most-asked questions; Tab in an empty box
+// fills in the one showing. The key hint reads "/" away from the box, "Tab" in it.
+const qKey = $("q-key");
+let suggestions = [input.placeholder], suggestion = 0;
+function syncKeyHint() {
+  const focused = document.activeElement === input;
+  qKey.hidden = focused && input.value !== "";
+  qKey.textContent = focused ? "Tab" : "/";
+  qKey.title = focused ? "Press Tab to use this question" : "Press / to search";
+}
+input.addEventListener("focus", syncKeyHint);
+input.addEventListener("blur", syncKeyHint);
+input.addEventListener("input", syncKeyHint);
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && !e.shiftKey && input.value === "" && input.placeholder) {
+    e.preventDefault();
+    input.value = input.placeholder;
+    syncKeyHint();
+  }
+});
+fetch("/api/popular").then((r) => r.ok ? r.json() : null).then((d) => {
+  if (!d || !Array.isArray(d.questions) || !d.questions.length) return;
+  suggestions = d.questions;
+  input.placeholder = suggestions[0];
+  setInterval(() => {
+    if (input.value !== "" || document.hidden) return;  // nobody sees it while typing
+    suggestion = (suggestion + 1) % suggestions.length;
+    input.placeholder = suggestions[suggestion];
+  }, 4000);
+}).catch(() => {});
+syncKeyHint();
+
 const initial = new URLSearchParams(location.search).get("q");
 if (initial) askQuestion(initial);
 
@@ -921,22 +1017,28 @@ async function loadSignals() {
     const list = $("signals-list");
     $("signals").querySelector(".signals-label").textContent =
       signals[0].source === "reddit" ? "Trending on r/nba" : "Today's headlines, as questions";
-    const source = signals[0].source === "reddit" ? "r/nba" : "ESPN";
     // one card per story, with the questions it became
     const stories = new Map();
     for (const sig of signals) {
       const key = sig.source_title || sig.question;
       if (!stories.has(key)) stories.set(key, { title: sig.source_title || "", url: sig.source_url || "",
-                                                source: sig.source, questions: [] });
+                                                outlet: sig.outlet || (sig.source === "reddit" ? "r/nba" : "ESPN"),
+                                                questions: [] });
       stories.get(key).questions.push(sig.question);
     }
-    list.replaceChildren(...[...stories.values()].slice(0, 8).map((st) =>
+    // a mix of outlets up front: at most 4 cards from one outlet before the rest
+    const SHOWN = 10, PER_OUTLET = 4, count = {}, first = [], later = [];
+    for (const st of stories.values()) {
+      count[st.outlet] = (count[st.outlet] || 0) + 1;
+      (count[st.outlet] <= PER_OUTLET ? first : later).push(st);
+    }
+    list.replaceChildren(...first.concat(later).slice(0, SHOWN).map((st) =>
       el("div", { class: "story" },
-        el("span", { class: "src" }, st.source === "reddit" ? "r/nba" : "ESPN"),
+        el("span", { class: "src" }, st.outlet),
         // the whole headline, linked to the story (opens in a new tab)
         /^https?:\/\//.test(st.url)
           ? el("a", { class: "headline", href: st.url, target: "_blank", rel: "noopener noreferrer",
-                      title: `Read on ${st.source === "reddit" ? "r/nba" : "ESPN"} (new tab)` }, st.title)
+                      title: `Read on ${st.outlet} (new tab)` }, st.title)
           : el("span", { class: "headline" }, st.title),
         el("div", { class: "qs" }, ...st.questions.slice(0, 2).map((q) =>
           el("button", { type: "button", class: "q", onclick: () => askQuestion(q) }, q))))));
@@ -1091,18 +1193,18 @@ function photo(img) {
 
 async function loadFindings() {
   try {
-    const res = await fetch("/api/findings");
-    if (!res.ok) return;
-    const items = await res.json();
+    const items = await loadFindingsData();
     if (!Array.isArray(items) || !items.length) return;
-    const charts = { multiples: renderMultiples, series: renderSeries };
+    const charts = { multiples: renderMultiples, series: renderSeries, bars: renderBars, lines: renderLines };
     $("findings-slides").replaceChildren(...items.map((f, i) => {
       const text = el("div", {},
         el("span", { class: "tag" }, f.kicker),
         el("h3", {}, f.title),
         el("p", { class: "finding" }, f.headline),
         el("p", { class: "detail" }, f.detail),
-        el("button", { type: "button", class: "explore-btn", onclick: () => askQuestion(f.ask) }, "Explore →"));
+        el("div", { class: "actions" },
+          f.article ? el("button", { type: "button", class: "explore-btn read-btn", onclick: () => openStory(f.id) }, "Read the story →") : "",
+          el("button", { type: "button", class: "explore-btn", onclick: () => askQuestion(f.ask) }, "Ask it →")));
       const chart = (charts[f.chart.type] || (() => el("div")))(f.chart);
       const attrs = { class: "slide" + (f.image ? " has-photo" : ""), "aria-roledescription": "slide",
                       "aria-label": `${i + 1} of ${items.length}` };
@@ -1124,6 +1226,184 @@ async function loadFindings() {
   } catch {}
 }
 loadFindings();
+// ---------------------------------------------------------------- stories
+// Each finding also comes as a short article: paragraphs, subheads and figures.
+const SERIES_COLORS = ["var(--accent)", "var(--accent-2)", "var(--div-lo)", "var(--faint)"];
+
+function niceTicks(lo, hi, count = 4) {
+  const raw = (hi - lo) / count || 1, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((v) => v >= raw);
+  const start = Math.floor(lo / step) * step, ticks = [];
+  for (let v = start; v <= hi + step * 1e-9; v += step) ticks.push(+v.toFixed(6));
+  if (ticks[ticks.length - 1] < hi) ticks.push(+(ticks[ticks.length - 1] + step).toFixed(6));
+  return ticks;
+}
+const fmtNum = (v, unit) => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : (+v.toFixed(1)).toString()) + (unit === "%" ? "%" : "");
+
+function renderBars(chart) {
+  const items = chart.items, n = items.length;
+  const W = 680, H = 240, L = 40, R = 8, T = 22, B = 26;
+  const ticks = niceTicks(0, Math.max(...items.map((d) => d.value), 1));
+  const top = ticks[ticks.length - 1];
+  const bw = (W - L - R) / n, gap = Math.max(2, bw * 0.18);
+  const y = (v) => T + (top - v) * (H - T - B) / top;
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chart.title || "Bar chart" });
+  ticks.forEach((v) => {
+    root.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+    root.append(svg("text", { class: "axis", x: L - 6, y: y(v) + 4, "text-anchor": "end" }, fmtNum(v, chart.unit)));
+  });
+  const readout = el("div", { class: "readout" }, "Hover or tap a bar for the details");
+  const every = Math.ceil(n / 8);
+  const show = (d) => { readout.textContent = `${d.label}: ${fmtNum(d.value, chart.unit)}${chart.unit && chart.unit !== "%" ? " " + chart.unit : ""}${d.note ? ". " + d.note : ""}`; };
+  items.forEach((d, i) => {
+    const x0 = L + i * bw + gap / 2, w = bw - gap, y0 = y(d.value), h = y(0) - y0, r = Math.min(4, w / 2, h);
+    const path = h > 0 ? `M${x0},${y(0)}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + w - r}Q${x0 + w},${y0} ${x0 + w},${y0 + r}V${y(0)}Z` : "";
+    const bar = svg("path", { class: "bar" + (i === chart.highlight ? " hl" : ""), d: path });
+    bar.append(svg("title", {}, `${d.label}: ${fmtNum(d.value, chart.unit)}`));
+    const hit = svg("rect", { x: L + i * bw, y: T, width: bw, height: H - T - B, fill: "transparent", tabindex: 0,
+                              "aria-label": `${d.label}: ${fmtNum(d.value, chart.unit)}` });
+    const on = () => { bar.classList.add("hover"); show(d); }, off = () => bar.classList.remove("hover");
+    hit.addEventListener("mouseenter", on); hit.addEventListener("focus", on); hit.addEventListener("click", on);
+    hit.addEventListener("mouseleave", off); hit.addEventListener("blur", off);
+    root.append(bar);
+    if (i === chart.highlight) root.append(svg("text", { class: "val", x: x0 + w / 2, y: y0 - 6, "text-anchor": "middle" }, fmtNum(d.value, chart.unit)));
+    if ((n - 1 - i) % every === 0)
+      root.append(svg("text", { class: "axis", x: x0 + w / 2, y: H - 8, "text-anchor": "middle" }, d.tick || d.label));
+    root.append(hit);
+  });
+  if (chart.highlight != null) show(items[chart.highlight]);
+  return el("div", { class: "achart" }, root, readout);
+}
+
+function renderLines(chart) {
+  const xs = chart.x, n = xs.length, series = chart.series;
+  const labelled = series.length > 1;
+  const W = 680, H = 250, L = 40, R = labelled ? 118 : 12, T = 12, B = 26;
+  const all = series.flatMap((s) => s.values).filter((v) => v != null);
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (chart.unit === "%") lo = 0;
+  const pad = (hi - lo) * 0.08 || 1;
+  const ticks = niceTicks(chart.unit === "%" ? 0 : lo - pad, hi + pad);
+  const ylo = ticks[0], yhi = ticks[ticks.length - 1];
+  const x = (i) => L + (n === 1 ? (W - L - R) / 2 : i * (W - L - R) / (n - 1));
+  const y = (v) => T + (yhi - v) * (H - T - B) / (yhi - ylo);
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chart.title || "Line chart" });
+  ticks.forEach((v) => {
+    root.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+    root.append(svg("text", { class: "axis", x: L - 6, y: y(v) + 4, "text-anchor": "end" }, fmtNum(v, chart.unit)));
+  });
+  const every = Math.ceil(n / 7);
+  xs.forEach((t, i) => {
+    if ((n - 1 - i) % every === 0)
+      root.append(svg("text", { class: "axis", x: x(i), y: H - 8, "text-anchor": i === n - 1 ? "end" : i === 0 ? "start" : "middle" },
+                      String(t).length > 7 && /^\d{4}-\d\d$/.test(t) ? t.slice(0, 4) : t));
+  });
+  // ends: direct labels, nudged apart so they don't collide
+  const ends = series.map((s, k) => ({ k, y: y(s.values[n - 1]) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
+  series.forEach((s, k) => {
+    const color = SERIES_COLORS[k % SERIES_COLORS.length];
+    const d = s.values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+    root.append(svg("path", { class: "ln", d, style: `stroke: ${color}` }));
+    root.append(svg("circle", { cx: x(n - 1), cy: y(s.values[n - 1]), r: 4, style: `fill: ${color}; stroke: var(--surface); stroke-width: 2` }));
+    if (labelled) {
+      const e = ends.find((q) => q.k === k);
+      root.append(svg("text", { class: "end-label", x: x(n - 1) + 10, y: e.y + 4 }, s.label));
+    }
+  });
+  const cross = svg("line", { class: "cross", y1: T, y2: H - B, x1: L, x2: L, visibility: "hidden" });
+  root.append(cross);
+  const readout = el("div", { class: "readout" }, "Hover or tap the chart for any point");
+  const show = (i) => {
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    readout.textContent = `${xs[i]}: ` + series.map((s) => `${labelled ? s.label + " " : ""}${fmtNum(s.values[i], chart.unit)}${chart.unit && chart.unit !== "%" ? " " + chart.unit : ""}`).join(" · ");
+  };
+  const hit = svg("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
+  const pick = (e) => {
+    const box = root.getBoundingClientRect();
+    const px = (e.clientX - box.left) * W / box.width;
+    show(Math.max(0, Math.min(n - 1, Math.round((px - L) / ((W - L - R) / Math.max(1, n - 1))))));
+  };
+  hit.addEventListener("mousemove", pick); hit.addEventListener("click", pick);
+  root.append(hit);
+  const parts = [root, readout];
+  if (labelled) parts.unshift(el("div", { class: "key" }, ...series.map((s, k) =>
+    el("span", {}, el("i", { style: `background: ${SERIES_COLORS[k % SERIES_COLORS.length]}` }), s.label))));
+  return el("div", { class: "achart" }, ...parts);
+}
+
+function renderPairs(chart) {
+  return el("div", { class: "pairs" }, ...chart.items.map((d) => {
+    const max = Math.max(d.then, d.now) || 1;
+    const bar = (cls, label, v) => el("div", { class: "b " + cls }, el("span", {}, label),
+      el("span", { class: "fill", style: `width: ${(v / max * 60).toFixed(1)}%` }), el("em", {}, fmtNum(v)));
+    return el("div", { class: "row" }, el("b", {}, d.label),
+      el("div", { class: "bars" }, bar("then", chart.then, d.then), bar("now", chart.now, d.now)));
+  }));
+}
+
+const FIGURES = { bars: renderBars, lines: renderLines, pairs: renderPairs,
+                  series: (c) => renderSeries(c), multiples: (c) => renderMultiples(c) };
+
+var findingsLoaded;  // promise of the findings list (var: loadFindings runs before this line)
+function loadFindingsData() {
+  if (!findingsLoaded) findingsLoaded = fetch("/api/findings").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  return findingsLoaded;
+}
+
+function renderStory(f) {
+  const a = f.article;
+  const body = el("div", { class: "story-body" });
+  a.blocks.forEach((b) => {
+    if (b.type === "p") body.append(el("p", {}, b.text));
+    else if (b.type === "h") body.append(el("h2", {}, b.text));
+    else if (b.type === "figure") {
+      const draw = FIGURES[b.chart.type];
+      if (!draw) return;
+      body.append(el("figure", {}, el("p", { class: "fig-title" }, b.title), draw({ ...b.chart, title: b.title }),
+                     b.caption ? el("figcaption", {}, b.caption) : ""));
+    }
+  });
+  const parts = [
+    el("button", { type: "button", class: "back", onclick: () => closeStory(true) }, "← Back to Courtside"),
+    el("span", { class: "tag" }, f.kicker),
+    el("h1", {}, f.title),
+  ];
+  if (a.dek) parts.push(el("p", { class: "dek" }, a.dek));
+  if (f.image) { const ph = photo(f.image); ph.classList.add("lead-photo"); parts.push(ph); }
+  parts.push(body);
+  if (a.method && a.method.length) parts.push(el("div", { class: "method-wrap" }, renderMethod(a.method)));
+  parts.push(el("button", { type: "button", class: "explore-btn ask-more", onclick: () => { closeStory(true); askQuestion(f.ask); } },
+                `Ask: ${f.ask} →`));
+  $("story").replaceChildren(...parts);
+  const m = $("story").querySelector(".method");
+  if (m) m.removeAttribute("open");
+}
+
+async function openStory(id, push = true) {
+  const items = await loadFindingsData();
+  const f = (items || []).find((x) => x.id === id && x.article);
+  if (!f) { closeStory(false); return; }
+  stopRotation();
+  renderStory(f);
+  document.body.classList.remove("on-proj");
+  $("projections").hidden = true;
+  document.body.classList.add("on-story");
+  $("story").hidden = false;
+  document.title = `${f.title} · Courtside`;
+  if (push && location.hash !== `#story/${id}`) window.history.pushState(null, "", `#story/${id}`);
+  window.scrollTo(0, 0);
+  $("story").querySelector("h1").setAttribute("tabindex", "-1");
+  $("story").querySelector("h1").focus({ preventScroll: true });
+}
+
+function closeStory(push) {
+  document.body.classList.remove("on-story");
+  $("story").hidden = true;
+  document.title = "Courtside";
+  if (push && location.hash.startsWith("#story/")) window.history.pushState(null, "", location.pathname + location.search);
+}
+
 // ---------------------------------------------------------------- projections tab
 function chanceText(p) {
   if (p >= 0.995) return "over 99%";
@@ -1160,6 +1440,16 @@ function projCard(it) {
   const card = el("article", { class: "proj" }, top, el("p", { class: "when" }, it.when), by);
   if (it.curve && it.curve.length > 2) card.append(curve(it.curve));
   card.append(el("p", { class: "sum" }, it.summary));
+  if (it.usurper) {
+    const u = it.usurper, p = u.chance;
+    const odds = p >= 0.001 ? chanceText(p)
+      : p >= 1e-6 ? `about 1 in ${Number(Math.round(1 / p).toPrecision(2)).toLocaleString()}`
+      : `far under 1 in a million: even his best case, about ${(Math.round(u.best_case / 100) * 100).toLocaleString()}, falls ${(Math.round(u.short / 100) * 100).toLocaleString()} short`;
+    card.append(el("p", { class: "usurper" },
+      el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${u.player_id}.png`, alt: "", loading: "lazy",
+                  referrerpolicy: "no-referrer", onerror: function () { this.remove(); } }),
+      el("span", {}, "Likeliest to pass it: ", el("b", {}, u.player), `, ${odds}`)));
+  }
   if (it.loose) card.append(el("p", { class: "note" }, "Three-point rates are still rising, so treat this one loosely."));
   card.append(el("button", { type: "button", class: "how", onclick: () => { showTab("ask"); askQuestion(it.ask); } },
     "How we got this →"));
@@ -1186,17 +1476,24 @@ function renderUpcoming(up) {
       + `his pace so far, games missed included; coaches, their win rate. Games through ${asOf}.`),
     list);
   if (up.items.length > SHOW) {
-    // collapsible: the next three, then the rest on demand
-    const label = (open) => open ? "Show fewer ↑" : `Show all ${up.items.length} ↓`;
-    const toggle = el("button", { type: "button", class: "how", "aria-expanded": "false" }, label(false));
-    toggle.addEventListener("click", () => {
-      const open = toggle.getAttribute("aria-expanded") !== "true";
-      list.replaceChildren(...(open ? up.items : up.items.slice(0, SHOW)).map(row));
-      toggle.setAttribute("aria-expanded", String(open));
-      toggle.textContent = label(open);
-      if (!open) section.scrollIntoView({ block: "nearest" });
-    });
-    section.append(toggle);
+    // ten more at a time; "Show fewer" (right) goes back to the first three
+    const STEP = 10;
+    let shown = SHOW;
+    const more = el("button", { type: "button", class: "how" });
+    const fewer = el("button", { type: "button", class: "how fewer" }, "Show fewer ↑");
+    const bar = el("div", { class: "soon-controls" }, more, fewer);
+    const update = () => {
+      list.replaceChildren(...up.items.slice(0, shown).map(row));
+      const left = up.items.length - shown;
+      more.hidden = left <= 0;
+      more.textContent = `Show ${Math.min(STEP, left)} more ↓`;
+      fewer.hidden = shown <= SHOW;
+      more.setAttribute("aria-label", `Show ${Math.min(STEP, left)} more of ${left} remaining milestones`);
+    };
+    more.addEventListener("click", () => { shown = Math.min(up.items.length, shown + STEP); update(); });
+    fewer.addEventListener("click", () => { shown = SHOW; update(); section.scrollIntoView({ block: "nearest" }); });
+    update();
+    section.append(bar);
   }
   return section;
 }
@@ -1229,6 +1526,7 @@ async function loadProjections() {
 }
 
 function showTab(name) {
+  closeStory(false);
   const proj = name === "projections";
   document.body.classList.toggle("on-proj", proj);
   $("projections").hidden = !proj;
@@ -1243,8 +1541,12 @@ document.querySelectorAll(".tabs a").forEach((a) => a.addEventListener("click", 
   showTab(a.dataset.tab);
   window.scrollTo(0, 0);
 }));
-window.addEventListener("popstate", () => showTab(location.hash === "#projections" ? "projections" : "ask"));
+window.addEventListener("popstate", () => {
+  if (location.hash.startsWith("#story/")) openStory(location.hash.slice(7), false);
+  else showTab(location.hash === "#projections" ? "projections" : "ask");
+});
 if (location.hash === "#projections") showTab("projections");
+else if (location.hash.startsWith("#story/")) openStory(location.hash.slice(7), false);
 </script>
 </body>
 </html>

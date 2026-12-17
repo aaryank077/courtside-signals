@@ -60,8 +60,13 @@ venv/bin/python ask.py --llm "Jokic plus-minus in losses"   # rules, then Claude
 `--llm` needs an Anthropic API key in your shell (`export ANTHROPIC_API_KEY=...`);
 nothing else reads or stores it.
 
-The first question about a player fetches their whole career (10–30 seconds).
-After that it's instant, and their current season refreshes once a day.
+Every player's game log since 1946-47 is loaded in bulk
+(`venv/bin/python seed.py --gamelogs`, a few minutes once: one LeagueGameLog call
+per season), so no question ever waits on nba_api. The server refreshes the
+current season for everyone once a day in the background (one call), and career
+totals are summed from the same logs (`engine/gamelogs.py`). Without the bulk
+load, the first question about a player fetches his career on demand
+(10–30 seconds).
 
 ## What it can answer
 
@@ -74,6 +79,7 @@ After that it's instant, and their current season refreshes once a day.
 | `career_stat` | Shai Gilgeous-Alexander career points |
 | `league_leaders` | Who leads the league in assists among players averaging 30+ minutes? |
 | `compare_players` | Curry vs Luka points per game |
+| `compare_at_age` | Wemby vs Wilt at the same age · LeBron vs Kobe championships at 25 · Jordan vs LeBron MVPs and All-NBA by 30 |
 | `record` | What's Luka's record when he scores 40+? |
 | `streak` | Jokic's longest streak of triple-doubles |
 | `recent_games` | How has Wembanyama played lately? · Jokic stats in his last game |
@@ -81,11 +87,17 @@ After that it's instant, and their current season refreshes once a day.
 | `age` | How old is LeBron? |
 | `big_game` | How rare is a 46-point, 15-rebound game? · How often has anyone had 35 points, 11 assists and 7 rebounds? · Who has the most 40 point games this season? |
 | `shot_value` | How many points per shot does Randle score on turnaround jumpers? · Curry points per shot from the corner three · Where does Randle score best? · Randle points per shot at the buzzer |
+| `discipline` | Most technical fouls this season · How many techs does Draymond have? · Who has been ejected the most? · Lakers flagrant fouls |
 | `all_nba` | Are superstars older now than earlier? · Oldest All-NBA players · How many All-NBA teams does LeBron have? · Average career length of All-NBA players over time |
 
 "Superstars" means All-NBA selections (from `all-nba.csv`, via Basketball
 Reference). Ages are on Feb 1 of each season. Age and career-length questions
 come with a chart.
+
+Technical fouls, flagrant fouls and ejections aren't in nba_api's box
+scores, so `discipline` reads ESPN's player stats: one request for every
+player, stored in the `discipline` table and refreshed at most once a day.
+This season only.
 
 Filters work across most of these: an opponent ("vs the Lakers", "LAL"), a
 season ("2023-24", "this season", "last season"), and "at home" / "on the road".
@@ -105,18 +117,62 @@ seasons with incomplete box scores drawn lighter. Below it, one tile per
 decade gives the line scaled to that decade's league averages.
 
 **Findings** rotate at the top of the home page: evergreen questions answered
-from the data, each with a chart and a button to explore it. "Are NBA stars
-getting older?" (also the full answer to "Are superstars older now than
-earlier?") compares average age now vs before for All-NBA players, MVPs,
-All-Stars, All-Defensive players, top-10 scorers, Finals MVPs and Defensive
-Players of the Year (needs `venv/bin/python seed.py --awards` once, ~50
-minutes); others track how often 40-point, 20-rebound and 8-three games happen
-compared with the 2000s.
+from the data, each with a chart, a button to ask it, and a short article
+("Read the story", also linkable as `#story/<id>`) that walks from the most
+basic statistic to the most telling one in bite-size sections with charts.
+
+"Are NBA stars getting older?" (also the answer to "Are superstars older now
+than earlier?", needs `venv/bin/python seed.py --awards` once, ~50 minutes)
+finds the average and median age of All-NBA players and All-Stars ordinary for
+any era, the upper quartile high but not a record, and the far end at records:
+the share of All-NBA picks aged 35+ and the 90th percentile age. It then
+compares that with the whole league, weighted by minutes, which is younger than
+in decades (`engine/ages.py`). The league-wide part needs birthdates for nearly
+every player; load them without one NBA.com request per player from
+`common_player_info.csv` in [Wyatt Walsh's NBA Database on
+Kaggle](https://www.kaggle.com/datasets/wyattowalsh/basketball), plus ESPN's
+rosters for recent players:
+
+    venv/bin/python seed.py --bios path/to/common_player_info.csv
+    venv/bin/python seed.py --bios-espn
+
+The other findings track how often 40-point, 20-rebound and 8-three games
+happen: raw counts, then scaled to today's league size, by decade, who is doing
+it, and this season's pace (20-rebound games also explain why they faded).
+
+Nothing on the home page or the Projections tab is computed while a visitor
+waits. The server builds findings, headlines and projections in the
+background at startup, saves them in `cache/`, serves the latest copy at once
+(about 3 ms), and rebuilds each shortly before it goes stale: findings every
+30 minutes, headlines every 15, projections daily. A restarted server serves
+the saved copies immediately; only a brand-new checkout waits once for the
+first build (`engine/snapshots.py`; `--no-warm` turns it off).
+
+**Today's headlines, as questions** come from ESPN, The Athletic, CBS Sports
+and Yahoo Sports (public news API and RSS feeds, stories from the last day and a
+half; `FEEDS` in `engine/discourse.py`). Each card shows its outlet and links to
+the story; the row mixes outlets, at most four cards from one before the rest.
+Bleacher Report isn't included: it has no public feed and blocks automated
+requests. With Reddit credentials set, r/nba is used instead.
 
 Each finding has a photo from Wikimedia Commons (`web/img/`, credits in
 `engine/images.py`), shown with its caption, author, license and source link.
 Only public-domain or Creative Commons files are used; NBA game photography
 from Getty, NBAE or ESPN isn't licensed for reuse.
+
+**Players at the same age** ("Wemby vs Wilt at the same age", "LeBron vs Kobe
+championships at 25") compare each player's games up to the same age (or
+through a given one: "at 25" means before turning 26), with championships won
+by then, plus MVPs, Finals MVPs, All-NBA teams and All-Star selections
+("Jordan vs LeBron MVPs at 30"; awards from nba_api's PlayerAwards, refreshed
+at most daily for active players when asked). When one of them hadn't debuted yet (Wilt started at 23), the answer
+compares their Nth seasons instead. Headlines that measure a current player
+against a retired one ("nearing Wilt territory") ask this question, but only
+when the two careers didn't overlap. Champions come from each season's last
+playoff game: Kaggle's `game.csv` where it has the season, nba_api for the rest
+(`venv/bin/python seed.py --champions`, about 13 calls once; `engine/champions.py`).
+A player counts as a champion if he finished that regular season with the
+winning team.
 
 **Head coaches** (needs `venv/bin/python seed.py --coaches` once, after
 `--teams`): a coach's record ("What is Gregg Popovich's record?"), career
@@ -395,6 +451,10 @@ venv/bin/python tests/test_shots.py
 venv/bin/python tests/test_history.py
 venv/bin/python tests/test_headlines.py
 venv/bin/python tests/test_coaches.py
+venv/bin/python tests/test_snapshots.py
+venv/bin/python tests/test_ratelimit.py
+venv/bin/python tests/test_discipline.py
+venv/bin/python tests/test_popular.py
 ```
 
 Tests never call nba_api (`COURTSIDE_OFFLINE=1`) or the Anthropic API (the
@@ -424,3 +484,12 @@ When a new season starts, change `CURRENT_SEASON` in `engine/vocab.py`.
   player's full name.
 - Triple-doubles are counted as 10+ points, rebounds and assists, which misses
   rare ones built on steals or blocks.
+
+**Rate limits** (`engine/ratelimit.py`, off until you set
+`COURTSIDE_RATE_LIMIT=1`, e.g. when deploying): each visitor gets 20 questions a minute
+and 500 a day; with an AI model set up, 25 AI-written queries a visitor a day and
+300 in total, after which questions get rules-only answers. Change them with
+`COURTSIDE_ASK_PER_MIN`, `COURTSIDE_ASK_PER_DAY`, `COURTSIDE_AI_PER_VISITOR_DAY`
+and `COURTSIDE_AI_PER_DAY`. Behind a host's proxy, set `COURTSIDE_TRUST_PROXY=1`
+so visitors are told apart by their forwarded address.
+
