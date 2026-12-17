@@ -411,4 +411,14 @@ def build(conn, progress=None):
         if progress:
             progress(f"upcoming: {e}")
         soon = {"as_of": None, "items": []}
-    return {"groups": GROUPS, "items": out, "upcoming": _clean(soon), "as_of": date.today().isoformat()}
+    # this season: record chases and young players' trajectories (engine/contemporary.py)
+    chases, young = [], []
+    try:
+        from engine import contemporary
+        chases = contemporary.chases(conn)
+        young = contemporary.trajectories(conn)
+    except Exception as e:
+        if progress:
+            progress(f"contemporary: {e}")
+    return {"groups": GROUPS, "items": out, "upcoming": _clean(soon), "chases": _clean(chases),
+            "young": _clean(young), "as_of": date.today().isoformat()}
