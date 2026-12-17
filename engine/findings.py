@@ -22,6 +22,26 @@ def _season_year(season):
 
 
 def _age_finding(conn):
+    """Stars' ages, as an article that goes from the average to the far end
+    (engine/ages.py). The carousel card keeps the multiples chart."""
+    from engine import ages
+    groups = _age_groups(conn)
+    story = ages.story(conn)
+    if not story:
+        return None
+    w = story["windows"]
+    return {"id": "stars_age", "kicker": "Age", "title": story["title"],
+            "headline": story["headline"],
+            "detail": (f"The average All-NBA age over {w.iloc[-1]['label']} is "
+                       f"{w.iloc[-1]['mean']:.1f}, ordinary for any era. The share aged "
+                       f"{ages.OLD}+ is a record. Ages are on February 1 of each season."),
+            "ask": "Are superstars older now than earlier?",
+            "chart": next(b["chart"] for b in story["blocks"] if b["type"] == "figure"),
+            "groups": groups,
+            "article": {"dek": story["dek"], "blocks": story["blocks"], "method": story["method"]}}
+
+
+def _age_groups(conn):
     df = awards.ages(conn)
     if df.empty:
         return None
@@ -53,23 +73,7 @@ def _age_finding(conn):
         return None
     for g in groups:
         g["diff"] = round(g["now"] - g["before"], 1)
-    older = [g for g in groups if g["diff"] >= 0.5]
-    younger = [g for g in groups if g["diff"] <= -0.5]
-    if len(older) > len(younger):
-        headline = f"Mostly older: {len(older)} of {len(groups)} groups are older now than their long-run average."
-    elif len(younger) > len(older):
-        headline = f"Mostly younger: {len(younger)} of {len(groups)} groups are younger now than their long-run average."
-    else:
-        headline = "No clear trend: the groups split on whether stars are older now."
-    biggest = max(groups, key=lambda g: abs(g["diff"]))
-    direction = "older" if biggest["diff"] > 0 else "younger"
-    detail = (f"Biggest change: {biggest['label']}, averaging {biggest['now']} over "
-              f"{biggest['recent_span']} vs {biggest['before']} before, "
-              f"{abs(biggest['diff'])} years {direction}. Ages are on February 1 of each season.")
-    return {"id": "stars_age", "kicker": "Age", "title": "Are NBA stars getting older?",
-            "headline": headline, "detail": detail,
-            "ask": "Are superstars older now than earlier?",
-            "chart": {"type": "multiples", "unit": "avg age", "groups": groups}}
+    return groups
 
 
 def _rate_finding(conn, line, fid, kicker, title, ask, noun):
@@ -107,12 +111,102 @@ def _rate_finding(conn, line, fid, kicker, title, ask, noun):
               f"lowest: the {low['decade']} ({low['rate']}).")
     if current and current["games"]:
         detail += f" This season is on pace for {current['rate']}."
-    return {"id": fid, "kicker": kicker, "title": title, "headline": headline, "detail": detail,
-            "ask": ask,
-            "chart": {"type": "series", "unit": "per season",
-                      "points": [{"season": r["season"], "value": r["rate"]} for r in full],
-                      "current": ({"season": current["season"], "value": current["rate"]}
-                                  if current and current["games"] else None)}}
+    chart = {"type": "series", "unit": "per season",
+             "points": [{"season": r["season"], "value": r["rate"]} for r in full],
+             "current": ({"season": current["season"], "value": current["rate"]}
+                         if current and current["games"] else None)}
+    f = {"id": fid, "kicker": kicker, "title": title, "headline": headline, "detail": detail,
+         "ask": ask, "chart": chart}
+    f["article"] = _rate_article(H, games, line, noun, text, full, current, decades, ref, recent,
+                                 peak, low, chart)
+    return f
+
+
+def _rate_article(H, games, line, noun, text, full, current, decades, ref, recent, peak, low, chart):
+    """The rate finding as a short article: the raw count, then the count
+    adjusted for league size, then every era, then who is doing it."""
+    lower = noun.lower()
+    last = full[-1]
+    hits = H.matches(games, line)
+    span = [r["season"] for r in full[-3:]]
+    lately = hits[hits["season"].isin(span)]
+    who = lately["player_name"].value_counts()
+    first = full[0]["season"]
+    blocks = []
+    P = lambda t: blocks.append({"type": "p", "text": t})
+    Hd = lambda t: blocks.append({"type": "h", "text": t})
+
+    lede = f"There were {last['games']} games with {text} in {last['season']}."
+    if last["leader"]:
+        lede += (f" {last['leader']} had the most, {last['leader_games']}.")
+    P(lede)
+
+    Hd("Start with the raw count")
+    raw_recent = sum(r["games"] for r in full[-3:]) / 3
+    peak_rows = [r for r in full if r["season"].startswith(peak["decade"][:3])]
+    raw_peak = sum(r["games"] for r in peak_rows) / len(peak_rows)
+    teams_peak = sum(r["team_games"] for r in peak_rows) / len(peak_rows) / 82
+    P(f"The simplest number is how many happened: {raw_recent:.0f} a season over the last three "
+      f"seasons ({span[0]} to {span[-1]}).")
+    if peak["decade"] != f"{_season_year(span[-1]) // 10 * 10}s":
+        P(f"In the {peak['decade']} it was {raw_peak:.0f} a season. But raw counts mislead across "
+          f"eras: the league then played about {teams_peak:.0f} teams' worth of 82-game "
+          f"schedules, against 30 now.")
+
+    Hd("Adjust for the size of the league")
+    P(f"So every season here is scaled to today's schedule, 30 teams playing 82 games. On that "
+      f"basis the last three seasons average {recent:.0f} a season"
+      + (f", against {ref:.0f} in the {REFERENCE_DECADE} ({recent / ref:.1f}×)" if ref else "")
+      + (f" and {peak['rate']:.0f} in the {peak['decade']}."
+         if peak["decade"] not in (REFERENCE_DECADE, f"{_season_year(span[-1]) // 10 * 10}s") else "."))
+    blocks.append({"type": "figure", "title": f"{noun} per season, at today's league size",
+                   "chart": chart,
+                   "caption": f"Games with {text}, {first} to {last['season']}, from box scores. "
+                              "The dot is this season's pace."})
+
+    Hd("Against every era")
+    P(f"By decade, the peak was the {peak['decade']} at {peak['rate']:.0f} a season and the low "
+      f"was the {low['decade']} at {low['rate']:.0f}" + (f", when box scores are thinnest." if low["decade"] < "1960s" else "."))
+    blocks.append({"type": "figure", "title": f"{noun} per season, by decade",
+                   "chart": {"type": "bars", "unit": "per season",
+                             "highlight": len(decades) - 1,
+                             "items": [{"label": d["decade"], "tick": d["decade"], "value": d["rate"]}
+                                       for d in decades]},
+                   "caption": "Each decade's average season, scaled to 30 teams and 82 games."})
+
+    if len(who):
+        Hd("Who is doing it")
+        top = who.head(3)
+        P(f"{who.size} different players had at least one over {span[0]} to {span[-1]}. "
+          f"The most: " + ", ".join(f"{n} ({c})" for n, c in top.items()) + ".")
+        share = top.iloc[0] / who.sum()
+        if share >= 0.15:
+            P(f"{top.index[0]} alone accounts for {share:.0%} of them, so one player's health or "
+              f"role moves the league number.")
+
+    if current and current["games"]:
+        Hd("This season")
+        lo, hi = H.poisson_range(current["games"])
+        scale = current["rate"] / current["games"] if current["games"] else 0
+        P(f"{current['games']} so far, a pace of {current['rate']:.0f} over a full season. "
+          f"It's early, so the true pace could be anywhere from about {lo * scale:.0f} to "
+          f"{hi * scale:.0f}." + (f" {current['leader']} leads with {current['leader_games']}."
+                                 if current["leader"] else ""))
+    method = [
+        {"title": "Counting", "text": f"Every game with {text}, from box scores. Seasons where "
+                                      "the stat wasn't recorded for most games are left out."},
+        {"title": "League size", "text": "Each season is scaled to 30 teams × 82 games, so a "
+                                         "9-team season compares fairly with today."},
+        {"title": "This season's range", "text": "A 90% interval for a count this small "
+                                                 "(exact Poisson), scaled to a full season."},
+    ]
+    dek = None
+    if ref:
+        dek = (f"{recent / ref:.1f} times as many as in the {REFERENCE_DECADE}, once seasons are "
+               f"scaled to today's league." if recent >= ref else
+               f"{1 - recent / ref:.0%} fewer than in the {REFERENCE_DECADE}, once seasons are "
+               f"scaled to today's league.")
+    return {"dek": dek, "blocks": blocks, "method": method}
 
 
 def _rebound_finding(conn):
@@ -131,6 +225,38 @@ def _rebound_finding(conn):
                        f"fewer minutes for the top rebounders ({eff['top_mpg']:+.0%}), partly offset by "
                        f"a bigger share while they play ({eff['share_on_floor']:+.0%}). Not size: "
                        f"they're taller than ever. " + f["detail"])
+        a, b, _ = RB.breakdown(df)
+        why = [
+            {"type": "h", "text": "Why: fewer rebounds to go around"},
+            {"type": "p", "text": f"A 20-rebound game needs rebounds to exist. In the {RB.THEN} a game "
+                                  f"had about {a['available']:.0f} available; over the last {RB.RECENT} "
+                                  f"seasons it's {b['available']:.0f} ({eff['available']:+.0%}). Teams "
+                                  f"shoot better ({a['fg_pct']:.1%} then, {b['fg_pct']:.1%} now), so "
+                                  f"fewer shots come off the rim."},
+            {"type": "p", "text": f"The best rebounders also play less: {a['top_mpg']:.0f} minutes a "
+                                  f"game for the top 10 then, {b['top_mpg']:.0f} now ({eff['top_mpg']:+.0%})."},
+            {"type": "p", "text": f"While they're on the floor they actually grab more: "
+                                  f"{a['share_on_floor']:.1%} of available rebounds then, "
+                                  f"{b['share_on_floor']:.1%} now ({eff['share_on_floor']:+.0%}). That "
+                                  f"offsets part of the drop, not all of it."},
+            {"type": "p", "text": f"It isn't size. The top rebounders average "
+                                  f"{RB.height_text(b['height_top'])} now against "
+                                  f"{RB.height_text(a['height_top'])} in the {RB.THEN}."},
+            {"type": "figure", "title": "Top-10 rebounders: then vs now",
+             "chart": {"type": "pairs", "then": RB.THEN, "now": f"last {RB.RECENT} seasons",
+                       "items": [
+                           {"label": "Rebounds per game", "then": round(a["top_rpg"], 1), "now": round(b["top_rpg"], 1)},
+                           {"label": "Rebounds available per game", "then": round(a["available"]), "now": round(b["available"])},
+                           {"label": "Minutes per game", "then": round(a["top_mpg"], 1), "now": round(b["top_mpg"], 1)},
+                           {"label": "Share of rebounds while on floor (%)", "then": round(a["share_on_floor"] * 100, 1), "now": round(b["share_on_floor"] * 100, 1)}]},
+             "caption": "Each season's top 10 in rebounds per game, averaged over the era."},
+        ]
+        blocks = f["article"]["blocks"]
+        at = next((i for i, x in enumerate(blocks) if x.get("text") == "Who is doing it"), len(blocks))
+        blocks[at:at] = why
+        f["article"]["method"].append({"title": "Why", "text": "Top rebounders' per-game total is "
+            "rebounds available × minutes played × share grabbed while on the floor; each change "
+            "is shown holding the other two fixed. Top 10 = each season's top 10 in rebounds per game."})
     except Exception:
         f["ask"] = "How rare is a 20-rebound game?"
     return f

@@ -35,7 +35,11 @@ CREATE = "CREATE TABLE IF NOT EXISTS projections_cache (key TEXT PRIMARY KEY, da
 
 # ------------------------------------------------------------------ cache
 
+CACHE_VERSION = 5  # bump when an item gains fields, so today's cached copy is rebuilt
+
+
 def _cached(conn, key, build):
+    key = f"{key}@v{CACHE_VERSION}"
     conn.execute(CREATE)
     row = conn.execute("SELECT day, body FROM projections_cache WHERE key = ?", (key,)).fetchone()
     today = date.today().isoformat()
@@ -129,13 +133,26 @@ def career_item(conn, stat, noun):
         line.append(f"A career that big comes from about one in {r['classes_per_career']:.0f} rookie classes.")
     actives = {k: v for k, v in r["sources"].items() if k != "a player not in the league yet"}
     if actives:
-        top = max(actives, key=actives.get)
         line.append(f"Someone already in the league gets there first in {sum(actives.values()):.0%} of "
-                    f"simulated futures (most often {top}).")
+                    f"simulated futures.")
     else:
         line.append("In the simulations it falls to a player not in the league yet.")
     if r["holder_active"]:
         line.append(f"{holder['player_name']} is still adding to it.")
+    from engine.handlers import chase_candidates
+    try:
+        rows, _ = chase_candidates(totals, seasons, careers.births(conn), stat, holder)
+    except Exception:
+        rows = []
+    best = max(rows, key=lambda x: x["chance"], default=None)
+    if best and best["chance"] < 1e-6:
+        # below one in a million the chances are an extrapolated tail and their
+        # order is noise; the honest pick is whoever's best case gets closest
+        best = max(rows, key=lambda x: x["top_10pct_final"])
+    usurper = ({"player": best["player"], "player_id": best["player_id"], "age": best["age"],
+                "chance": best["chance"], "best_case": best["top_10pct_final"],
+                "short": max(0, round(float(holder["value"]) - best["top_10pct_final"]))}
+               if best else None)
     return {
         "id": f"career_{stat}", "group": "careers",
         "title": f"{holder['player_name']}'s {fmt(holder['value'])} {noun}",
@@ -146,6 +163,7 @@ def career_item(conn, stat, noun):
         "ask": f"How many years until the {noun} record is broken?",
         "method": _horizon_method(r, stat, noun, holder, fmt, NOW),
         "loose": stat == "fg3m",
+        "usurper": usurper,
     }
 
 

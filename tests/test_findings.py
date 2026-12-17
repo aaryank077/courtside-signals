@@ -58,15 +58,48 @@ def test_ages():
     assert round(first_mvp, 1) == 26.0, first_mvp  # born Feb 1950, Feb 1 1976
 
 
-def test_age_finding():
-    f = findings._age_finding(_db())
-    assert f and f["id"] == "stars_age" and f["chart"]["type"] == "multiples", f
-    groups = {g["key"]: g for g in f["chart"]["groups"]}
+def test_age_groups():
+    groups = {g["key"]: g for g in findings._age_groups(_db())}
     assert set(groups) == {"mvp", "all_star"}, groups.keys()
     assert groups["all_star"]["diff"] == 0.0, groups["all_star"]
     assert groups["mvp"]["now"] == 25.0 and groups["mvp"]["diff"] < 0, groups["mvp"]
-    assert f["headline"].startswith("Mostly younger: 1 of 2") or "No clear trend" in f["headline"], f["headline"]
-    assert "MVPs" in f["detail"], f["detail"]
+
+
+def _allnba_db():
+    """All-NBA, 15 a season since 1960: everyone 27 except, in the last five
+    seasons, two players a season aged 36 (and two aged 22 to keep the
+    average where it was)."""
+    conn = _db()
+    last = int(CURRENT_SEASON[:4]) - 1
+    rows, bios = [], []
+    pid = 20000
+    for year in range(1960, last + 1):
+        recent = year > last - 5
+        for k in range(15):
+            age = 36 if recent and k < 2 else 18 if recent and k < 4 else 27
+            pid += 1
+            rows.append((pid, f"A{pid}", "all_nba", _season(year)))
+            bios.append((pid, f"A{pid}", f"{year + 1 - age}-02-01", None, None, None))
+    conn.executemany("INSERT INTO player_awards VALUES (?, ?, ?, ?)", rows)
+    conn.executemany("INSERT OR IGNORE INTO awards_fetched VALUES (?)", [(r[0],) for r in rows])
+    conn.executemany("INSERT INTO league_games VALUES (?)", [(r[0],) for r in rows] * 3)
+    conn.executemany("INSERT OR IGNORE INTO player_bio VALUES (?, ?, ?, ?, ?, ?)", bios)
+    return conn
+
+
+def test_age_story():
+    from engine import ages
+    s = ages.story(_allnba_db())
+    w = s["windows"]
+    assert round(w.iloc[-1]["mean"], 1) == 27.0, w.iloc[-1]   # the average doesn't move
+    assert round(w.iloc[-1]["old_share"], 3) == round(2 / 15, 3), w.iloc[-1]
+    assert "13%" in s["headline"] and "0%" in s["headline"], s["headline"]
+    heads = [b["text"] for b in s["blocks"] if b["type"] == "h"]
+    assert heads[:3] == ["Start with the average", "The middle and the upper quartile",
+                         "Where it shows: the far end"], heads
+    assert any(b["type"] == "figure" and b["chart"]["type"] == "bars" for b in s["blocks"])
+    f = findings._age_finding(_allnba_db())
+    assert f["article"]["blocks"] and f["chart"]["type"] == "bars", f["chart"]["type"]
 
 
 def test_partial_fetch_hides_awards():
@@ -98,7 +131,7 @@ def test_missing_data_skips():
 
 if __name__ == "__main__":
     failed = 0
-    for test in (test_ages, test_age_finding, test_partial_fetch_hides_awards,
+    for test in (test_ages, test_age_groups, test_age_story, test_partial_fetch_hides_awards,
                  test_rebound_breakdown, test_missing_data_skips):
         try:
             test()
