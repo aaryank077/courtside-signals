@@ -337,9 +337,26 @@ ANSWER_CASES = [
 ]
 
 
+# cases that need the seeded courtside.db: coaches (coach_stints), last names
+# that only resolve against this season's players, and rookies newer than
+# nba_api's bundled list. CI runs without the database, so these are skipped
+# there (and run anywhere seed.py has been run).
+NEEDS_DB = {"popovich record", "kerr record", "phil jackson record",
+            "Kidd's record when he scores 20", "Darius Acuff Jr. record vs the Thunder"}
+
+
+def _cases():
+    if _seeded():
+        return PARSE_CASES
+    skipped = [q for q, _, _ in PARSE_CASES if q in NEEDS_DB]
+    if skipped:
+        print(f"  skipped {len(skipped)} case(s) that need the seeded courtside.db: {skipped}")
+    return [c for c in PARSE_CASES if c[0] not in NEEDS_DB]
+
+
 def test_parse_cases():
     failures = []
-    for question, category, params in PARSE_CASES:
+    for question, category, params in _cases():
         got = parse(question)
         if got != (category, params):
             failures.append(f"{question!r}\n    expected {(category, params)}\n    got      {got}")
@@ -379,7 +396,7 @@ UNREAD_CASES = [
 
 def test_unread_words():
     # every PARSE_CASES question is fully read by the category it parses to
-    noisy = [(q, unread_words(q, c)) for q, c, _ in PARSE_CASES if unread_words(q, c)]
+    noisy = [(q, unread_words(q, c)) for q, c, _ in _cases() if unread_words(q, c)]
     assert not noisy, f"rules skipped words in: {noisy}"
     for question, expected in UNREAD_CASES:
         got = unread_words(question, parse(question)[0])
