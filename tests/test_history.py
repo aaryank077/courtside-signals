@@ -93,9 +93,9 @@ def test_big_game_answer():
         a = r["answer"]
         assert a.startswith("46+ points and 15+ rebounds has happened 2 times this season, "
                             "all by Now Star."), a
-        assert "Before this season: 3 times since 1962-63" in a, a
-        assert "the last was Nineties on 2000-01-01" in a and "Since 2000: 0." in a, a
-        assert "49 points and 24 rebounds in the 1960s (1 such game then)" in a, a  # 50/25 yes, 47/21 no
+        assert "Before this season it had happened 3 times, going back to 1962-63" in a, a
+        assert "The last time before this season: Nineties, January 1, 2000" in a and "None of those came after 2000." in a, a
+        assert "in the 1960s, about 49 points and 24 rebounds (1 game that decade reached it)" in a, a  # 50/25 yes, 47/21 no
         chart = r["data"]["chart"]
         assert chart["type"] == "rarity" and chart["current"] == CURRENT_SEASON, chart
         rows = {x["season"]: x for x in chart["seasons"]}

@@ -406,3 +406,117 @@ def compare_spots(a, b, min_shots=40):
                      "b_pps": gb["pts"].mean() if len(gb) else None,
                      "better": (ga["pts"].mean() - gb["pts"].mean()) if ok else None})
     return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------- shot comparison tool
+
+AREA_PHRASE = {"At the rim": "shots at the rim", "Rest of the paint": "short paint shots",
+               "Mid-range": "mid-range shots", "Corner 3": "corner threes",
+               "Above-the-break 3": "above-the-break threes"}
+
+
+def _surname(name):
+    parts = [w for w in name.split() if w.rstrip(".") not in ("Jr", "Sr", "II", "III", "IV")]
+    return parts[-1] if parts else name
+
+
+def shooting_splits(conn, player_id, season=None):
+    """Attempts a game (FGA, 3PA, FTA) and splits (FG%, 3P%, FT%, true
+    shooting) from his game logs: one season, or every season since shot
+    charts began (1996-97) when season is None."""
+    if season:
+        where, args = "season_id = ?", [int("2" + season[:4])]
+    else:
+        where, args = "season_id >= ?", [int("2" + FIRST_SHOT_SEASON[:4])]
+    row = conn.execute("SELECT COUNT(*), SUM(fgm), SUM(fga), SUM(fg3m), SUM(fg3a), SUM(ftm), SUM(fta), SUM(pts) "
+                       f"FROM games WHERE player_id = ? AND {where}", [player_id, *args]).fetchone()
+    gp, fgm, fga, fg3m, fg3a, ftm, fta, pts = row
+    if not gp or not fga:
+        return None
+    ratio = lambda a, b: round(a / b, 3) if b else None
+    return {"gp": gp, "fga": round(fga / gp, 1), "fg3a": round((fg3a or 0) / gp, 1), "fta": round((fta or 0) / gp, 1),
+            "fg_pct": ratio(fgm, fga), "fg3_pct": ratio(fg3m, fg3a), "ft_pct": ratio(ftm, fta),
+            "ts_pct": ratio(pts, 2 * (fga + 0.44 * (fta or 0))), "ppg": round(pts / gp, 1)}
+
+
+def _load_side(conn, player_id, season):
+    """His shots for one season (fetched once for past seasons, daily for this
+    one) or his career since 1996-97 (one call per season not stored yet)."""
+    if season:
+        ensure_shots(conn, player_id, season)
+        shots, _ = load(conn, player_id, season)
+    else:
+        ensure_career(conn, player_id)
+        shots = load_career(conn, player_id)
+    return shots
+
+
+def compare(conn, a, b):
+    """Two players' shooting side by side. a and b: (player dict, season or
+    None for career). Returns what the shot-comparison view draws: each
+    player's splits, five zones (share of shots, FG%, points per shot), the
+    hex map of who shoots more where, the hex map of who scores more per shot
+    where (spots both used enough), and a short summary."""
+    sides = []
+    for player, season in (a, b):
+        shots = _load_side(conn, player["id"], season)
+        if len(shots) < 50:
+            raise NoShots(season or "career")
+        sides.append((player, season, shots))
+    (pa, sa_, A), (pb, sb_, B) = sides
+    la, lb = _surname(pa["full_name"]), _surname(pb["full_name"])
+    if la == lb:
+        la, lb = pa["full_name"], pb["full_name"]
+    aa, bb = by_area(A), by_area(B)
+    areas = []
+    for x, y in zip(aa.itertuples(), bb.itertuples()):
+        areas.append({"area": x.area, "a_share": round(float(x.share), 3), "b_share": round(float(y.share), 3),
+                      "a_fg": None if x.fga < 15 else round(float(x.fg_pct), 3),
+                      "b_fg": None if y.fga < 15 else round(float(y.fg_pct), 3),
+                      "a_pps": None if x.fga < 15 else round(float(x.pps), 2),
+                      "b_pps": None if y.fga < 15 else round(float(y.pps), 2),
+                      "a_fga": int(x.fga), "b_fga": int(y.fga)})
+    pa_pps, pb_pps = float(A["pts"].mean()), float(B["pts"].mean())
+    # the summary: where each shoots more, where each scores more, overall
+    bits = []
+    for r in sorted(areas, key=lambda r: -abs(r["a_share"] - r["b_share"]))[:2]:
+        if abs(r["a_share"] - r["b_share"]) < 0.03:
+            continue
+        more, less = (la, lb) if r["a_share"] > r["b_share"] else (lb, la)
+        hi, lo = max(r["a_share"], r["b_share"]), min(r["a_share"], r["b_share"])
+        bits.append(f"{more} takes more {AREA_PHRASE[r['area']]} ({hi:.0%} of his shots to {lo:.0%})")
+    rated = [r for r in areas if r["a_pps"] is not None and r["b_pps"] is not None]
+    edge = max(rated, key=lambda r: abs(r["a_pps"] - r["b_pps"]), default=None)
+    text = ("; ".join(bits) + ". " if bits else "They pick their spots alike. ")
+    if edge and abs(edge["a_pps"] - edge["b_pps"]) >= 0.05:
+        who = la if edge["a_pps"] > edge["b_pps"] else lb
+        text += (f"The biggest scoring gap is {AREA_PHRASE[edge['area']]}: {who} gets "
+                 f"{max(edge['a_pps'], edge['b_pps']):.2f} points a shot to {min(edge['a_pps'], edge['b_pps']):.2f}. ")
+    text += f"Overall: {la} {pa_pps:.2f} points per shot, {lb} {pb_pps:.2f}."
+    text = text[0].upper() + text[1:]
+    label = lambda s: s or f"career since {FIRST_SHOT_SEASON}"
+    big = 32
+    return {
+        "type": "shot_compare",
+        "players": [{"id": pa["id"], "name": pa["full_name"], "short": la, "season": sa_, "label": label(sa_),
+                     "shots": len(A), "pps": round(pa_pps, 2), "splits": shooting_splits(conn, pa["id"], sa_)},
+                    {"id": pb["id"], "name": pb["full_name"], "short": lb, "season": sb_, "label": label(sb_),
+                     "shots": len(B), "pps": round(pb_pps, 2), "splits": shooting_splits(conn, pb["id"], sb_)}],
+        "areas": areas, "text": text,
+        "radius": HEX_RADIUS, "hexes": compare_hexes(A, B, min_shots=8 if (sa_ and sb_) else 20),
+        "better": {"radius": big, "hexes": [h for h in compare_hexes(A, B, radius=big, min_shots=12 if (sa_ and sb_) else 30)
+                                           if h["better"] is not None]},
+    }
+
+
+def shot_players(conn):
+    """Everyone with games since shot charts began, for the tool's picker:
+    [[id, name, first season, last season]], active players first."""
+    from engine import roster
+    rows = conn.execute("SELECT player_id, MIN(season_id), MAX(season_id) FROM games "
+                        "WHERE season_id >= ? GROUP BY player_id", (int("2" + FIRST_SHOT_SEASON[:4]),)).fetchall()
+    span = {pid: (lo, hi) for pid, lo, hi in rows}
+    lab = lambda sid: f"{int(str(sid)[1:])}-{str(int(str(sid)[1:]) + 1)[-2:]}"
+    out = [[p["id"], p["full_name"], lab(span[p["id"]][0]), lab(span[p["id"]][1]), int(bool(p["is_active"]))]
+           for p in roster.get_players() if p["id"] in span]
+    return sorted(out, key=lambda r: (-r[4], r[1]))

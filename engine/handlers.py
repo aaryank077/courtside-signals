@@ -21,6 +21,8 @@ import unicodedata
 from pathlib import Path
 
 import numpy as np
+import re
+
 import pandas as pd
 from nba_api.stats.static import players
 
@@ -196,8 +198,49 @@ def _apply_age(df, player, params):
     return df
 
 
+def _apply_dates(df, params):
+    """Only games from params["since"] / before params["until"] (ISO dates).
+    since = "trade": from his first game with his current team (the date is
+    written back into params for the answer's wording)."""
+    if not (params.get("since") or params.get("until")) or df.empty:
+        return df
+    d = pd.to_datetime(df["game_date"], format="mixed")
+    if params.get("since") == "trade":
+        order = d.sort_values().index
+        teams = df.loc[order, "matchup"].str[:3].tolist()
+        dates = d.loc[order].tolist()
+        start = 0
+        for i in range(len(teams) - 1, 0, -1):
+            if teams[i - 1] != teams[i]:
+                start = i
+                break
+        if start == 0:
+            raise QueryError("He hasn't been traded: every game is with the same team.")
+        params["since"] = dates[start].date().isoformat()
+        params["_trade_team"] = teams[start]
+    keep = pd.Series(True, index=df.index)
+    if params.get("since"):
+        keep &= d >= pd.Timestamp(params["since"])
+    if params.get("until"):
+        keep &= d < pd.Timestamp(params["until"])
+    return df[keep]
+
+
+def _date_text(iso):
+    d = pd.Timestamp(iso)
+    return f"{d.strftime('%b')} {d.day}, {d.year}"
+
+
 def _describe_filters(params):
     parts = []
+    if params.get("_trade_team") and params.get("since"):
+        parts.append(f"since joining {params['_trade_team']} ({_date_text(params['since'])})")
+    elif params.get("since") and params.get("until"):
+        parts.append(f"from {_date_text(params['since'])} to {_date_text(params['until'])}")
+    elif params.get("since"):
+        parts.append(f"since {_date_text(params['since'])}")
+    elif params.get("until"):
+        parts.append(f"before {_date_text(params['until'])}")
     if params.get("age") is not None:
         parts.append(f"at age {params['age']}")
     if params.get("through_age") is not None:
@@ -303,6 +346,11 @@ def game_count(params):
         raise QueryError("game_count needs a stat and threshold (or conditions).")
 
     player, where, args = _game_filters(params)
+    table = "games"
+    if params.get("playoffs"):
+        # the playoff logs: same columns, season ids start with 4 ("42015")
+        table = "playoff_games"
+        args = ["4" + a[1:] if isinstance(a, str) and len(a) == 5 and a.startswith("2") and a.isdigit() else a for a in args]
     base_where, base_args = where, list(args)
     cond_text = _cond_text(conditions)
     conditions, dd = _split_double(conditions)
@@ -318,23 +366,25 @@ def game_count(params):
     with _connect() as conn:
         df = pd.read_sql(
             f"SELECT game_date, season_id, matchup, wl, {', '.join(shown)} "
-            f"FROM games WHERE {where} ORDER BY game_date", conn, params=args)
-        if _age_window(player, params) is None:
+            f"FROM {table} WHERE {where} ORDER BY game_date", conn, params=args)
+        if _age_window(player, params) is None and not (params.get("since") or params.get("until")):
             total = conn.execute(
-                f"SELECT COUNT(*) FROM games WHERE {base_where}", base_args).fetchone()[0]
+                f"SELECT COUNT(*) FROM {table} WHERE {base_where}", base_args).fetchone()[0]
         else:
-            every = pd.read_sql(f"SELECT game_date FROM games WHERE {base_where}", conn,
+            every = pd.read_sql(f"SELECT game_date FROM {table} WHERE {base_where}", conn,
                                 params=base_args)
-            total = len(_apply_age(every, player, params))
-            df = _apply_age(df, player, params) if len(df) else df
+            total = len(_apply_dates(_apply_age(every, player, params), params))
+            df = _apply_dates(_apply_age(df, player, params), params) if len(df) else df
 
     df["game_date"] = pd.to_datetime(df["game_date"], format="mixed")
     df = df.sort_values("game_date", ascending=False).reset_index(drop=True)   # latest first
     df["game_date"] = df["game_date"].dt.strftime("%Y-%m-%d")
     df.insert(1, "season", df.pop("season_id").map(_season_label))
 
-    answer = (f"{player['full_name']} has {len(df)} game{'' if len(df) == 1 else 's'} with {cond_text}"
-              f"{_describe_filters(params)} (out of {total} games in the database).")
+    po = " playoff" if params.get("playoffs") else ""
+    answer = (f"{player['full_name']} has {len(df)}{po} game{'' if len(df) == 1 else 's'} with {cond_text}"
+              f"{_describe_filters(params)} (out of {total}{po} games"
+              + (")." if params.get("since") or params.get("until") else " in the database)."))
     return {"answer": answer, "table": df, "data": {"count": len(df), "games": total}}
 
 
@@ -360,6 +410,9 @@ def player_averages(params):
         raise QueryError(f"No {player['full_name']} games{_describe_filters(params)} "
                          "in the database.")
     df = _apply_age(df, player, params)
+    df = _apply_dates(df, params)
+    if df.empty:
+        raise QueryError(f"No {player['full_name']} games{_describe_filters(params)}.")
 
     totals = df[COUNTING_STATS].sum()
     averages = {}
@@ -591,10 +644,13 @@ def big_game(params):
         top = before["player_name"].value_counts()
         last = before.iloc[-1]
         lead = (f", {top.iloc[0]} by {top.index[0]}" if top.iloc[0] >= 3 else "")
-        parts.append(f"Before this season: {len(before):,} times since {first}{lead}; "
-                     f"the last was {last['player_name']} on {last['game_date']}.")
+        when = pd.Timestamp(last["game_date"])
+        lead = (f"; {top.index[0]} did it the most, {top.iloc[0]} times" if top.iloc[0] >= 3 else "")
+        parts.append(f"Before this season it had happened {len(before):,} times, going back to {first}{lead}. "
+                     f"The last time before this season: {last['player_name']}, {when.strftime('%B')} {when.day}, {when.year}.")
         since_2000 = before[before["season"] >= "2000-01"]
-        parts.append(f"Since 2000: {len(since_2000):,}.")
+        parts.append(f"{len(since_2000):,} of those came after 2000." if len(since_2000) else
+                     "None of those came after 2000.")
     else:
         parts.append(f"Never before this season, back to {first}.")
 
@@ -607,11 +663,12 @@ def big_game(params):
         eras = [then] if then["decade"] == low["decade"] else [then, low]
         def then_count(n):
             n = int(n)
-            return f"{n:,} such game{'' if n == 1 else 's'} then"
-        bits = [f"{e['equivalent']} in the {e['decade']} ({then_count(e['games_meeting_equivalent'])})"
+            return f"{n:,} game{'' if n == 1 else 's'} that decade reached it"
+        bits = [f"in the {e['decade']}, about {e['equivalent']} ({then_count(e['games_meeting_equivalent'])})"
                 for e in eras if e["equivalent"] != "n/a"]
         if bits:
-            parts.append("Scaled to league averages, it's like " + ", or ".join(bits) + ".")
+            parts.append("Other decades had more or less scoring, rebounding and passing, so the same standout night "
+                         "looked different: " + "; ".join(bits) + ".")
     since = seasons[seasons["season"] >= first]
     if any(since[f"coverage_{s}"].min() < 0.9 for s in line):
         parts.append("Older seasons are missing some box scores, so early counts are low.")
@@ -694,6 +751,9 @@ def _player_games(params):
         raise QueryError(f"No {player['full_name']} games{_describe_filters(params)} "
                          "in the database.")
     df = _apply_age(df, player, params)
+    df = _apply_dates(df, params)
+    if df.empty:
+        raise QueryError(f"No {player['full_name']} games{_describe_filters(params)}.")
     df["game_date"] = pd.to_datetime(df["game_date"], format="mixed")
     df = df.sort_values("game_date").reset_index(drop=True)
     df["game_date"] = df["game_date"].dt.strftime("%Y-%m-%d")
@@ -1141,6 +1201,520 @@ def _record_split(player, df, conditions, params):
     return {"answer": answer, "table": pd.DataFrame(rows),
             "data": {"wins": w1, "losses": l1, "win_pct": p1,
                      "wins_otherwise": w2, "losses_otherwise": l2}}
+
+
+def _league_ts(season):
+    """The league's true shooting this season (or None), from league_stats."""
+    if season != CURRENT_SEASON:
+        return None
+    with _connect() as conn:
+        try:
+            r = conn.execute("SELECT SUM(pts), SUM(fga), SUM(fta) FROM league_stats").fetchone()
+        except Exception:
+            return None
+    return r[0] / (2 * (r[1] + 0.44 * r[2])) if r and r[1] else None
+
+
+def shooting(params):
+    """A player's shooting this season: the splits (field goals, threes with
+    attempts, free throws, true shooting) against the league and last season,
+    and his shot chart: where he shoots and how well from each spot against a
+    league-average shooter (shot_value's court).
+
+    params: player, optional season.
+    """
+    from engine import shots as S
+    player = _resolve_player(params.get("player"))
+    season = params.get("season") or CURRENT_SEASON
+    y = int(season[:4]) - 1
+    prev = f"{y}-{str(y + 1)[-2:]}"
+    with _connect() as conn:
+        now = S.shooting_splits(conn, player["id"], season)
+        then = S.shooting_splits(conn, player["id"], prev)
+    if not now:
+        raise QueryError(f"No {player['full_name']} games in {season}.")
+    pct = lambda v: "–" if v is None else f"{v:.1%}"
+    first = player["full_name"]
+    lg = _league_ts(season)
+    parts = [f"{first} is shooting {pct(now['fg_pct'])} from the field, {pct(now['fg3_pct'])} from three "
+             f"({now['fg3a']:.1f} attempts a game) and {pct(now['ft_pct'])} at the line in {season}: "
+             f"{pct(now['ts_pct'])} true shooting"
+             + (f", {'above' if now['ts_pct'] > lg else 'below'} the league's {lg:.1%}" if lg else "") + "."]
+    if then and then.get("ts_pct"):
+        d = now["ts_pct"] - then["ts_pct"]
+        parts.append(f"Last season: {pct(then['ts_pct'])} true shooting, {pct(then['fg3_pct'])} from three on "
+                     f"{then['fg3a']:.1f} attempts" + (f" ({'up' if d > 0 else 'down'} {abs(d) * 100:.1f} points)." if abs(d) >= 0.01 else "."))
+    chart = None
+    try:
+        sv = shot_value({"player": first, "season": season})
+        chart = (sv.get("data") or {}).get("chart")
+        sentences = re.split(r"(?<=\.)\s+(?=[A-Z])", sv["answer"])
+        spots = [x for x in sentences if x.startswith(("Best spot", "Worst spot"))]
+        for spot in spots:
+            # "Mid-Range (Right Side(R))" reads as "Mid-Range (right side)"
+            parts.append(re.sub(r"\(([^()]*?)\s*\(\w+\)\)", lambda m: f"({m.group(1).lower()})", spot))
+    except Exception:
+        pass
+    table = pd.DataFrame([{"season": s_, "gp": r["gp"], "fga": r["fga"], "fg_pct": r["fg_pct"], "fg3a": r["fg3a"],
+                           "fg3_pct": r["fg3_pct"], "fta": r["fta"], "ft_pct": r["ft_pct"], "ts_pct": r["ts_pct"]}
+                          for s_, r in ((season, now), (prev, then)) if r])
+    data = {"chart": chart} if chart else {}
+    return {"answer": " ".join(parts), "table": table, "data": data}
+
+
+def playmaking(params):
+    """How a player creates for others: assists and turnovers a game, assists
+    per turnover, his rank among regulars, against last season, and his
+    biggest passing nights.
+
+    params: player, optional season.
+    """
+    player, df = _player_games(params)
+    season = params.get("season") or CURRENT_SEASON
+    g = df[df["season"] == season]
+    if g.empty:
+        raise QueryError(f"No {player['full_name']} games in {season}.")
+    y = int(season[:4]) - 1
+    prev = df[df["season"] == f"{y}-{str(y + 1)[-2:]}"]
+    apg, tpg = g["ast"].mean(), g["tov"].mean()
+    ratio = g["ast"].sum() / g["tov"].sum() if g["tov"].sum() else float("inf")
+    per36 = g["ast"].sum() / g["min"].sum() * 36 if g["min"].sum() else float("nan")
+    rank = None
+    if season == CURRENT_SEASON:
+        with _connect() as conn:
+            lg = pd.read_sql("SELECT player_id, gp, ast FROM league_stats WHERE gp > 0", conn)
+        q = lg[lg["gp"] >= 0.5 * lg["gp"].max()].assign(apg=lambda d: d["ast"] / d["gp"])
+        rank = int((q["apg"] > apg).sum()) + 1
+    first = player["full_name"]
+    parts = [f"{first} is averaging {apg:.1f} assists and {tpg:.1f} turnovers a game in {season}"
+             + (f" ({_ordinal(rank)} in the league in assists)" if rank and rank <= 30 else "")
+             + f": {ratio:.1f} assists per turnover, {per36:.1f} assists per 36 minutes."]
+    if len(prev) >= 20:
+        papg, pr = prev["ast"].mean(), prev["ast"].sum() / max(1, prev["tov"].sum())
+        parts.append(f"Last season: {papg:.1f} assists, {pr:.1f} per turnover"
+                     + (f" ({'up' if apg > papg else 'down'} {abs(apg - papg):.1f} a game)." if abs(apg - papg) >= 0.5 else "."))
+    best = g.sort_values("ast", ascending=False).head(3)
+    parts.append("Most assists this season: " + ", ".join(f"{int(r.ast)} ({r.matchup[-3:]}, {pd.Timestamp(r.game_date).strftime('%b %-d')})"
+                                                     for r in best.itertuples()) + ".")
+    table = g.sort_values("game_date", ascending=False)[["game_date", "matchup", "wl", "ast", "tov", "pts", "min"]].head(15)
+    return {"answer": " ".join(parts), "table": table, "data": {}}
+
+
+def injuries(params):
+    """Which teams have lost the most to absences this season: for each team,
+    its regular scorers (10+ points a game, this season or last for someone who
+    hasn't played) and the games they've missed, as points a game missing on
+    average, plus who is out now (the team's last 3 games or more). Games missed
+    for any reason, from box scores.
+
+    params: optional team (that team's list), limit.
+    """
+    from engine import champions
+    y = int(CURRENT_SEASON[:4]) - 1
+    prev = f"{y}-{str(y + 1)[-2:]}"
+    with _connect() as conn:
+        g = pd.read_sql("SELECT player_id, player_name, season_id, game_date, matchup, pts, min FROM games "
+                        "WHERE season_id IN (?, ?) AND min > 0", conn, params=["2" + CURRENT_SEASON[:4], "2" + prev[:4]])
+        tg = pd.read_sql("SELECT team, game_date FROM team_games WHERE season = ? AND wl IN ('W', 'L')", conn,
+                         params=[CURRENT_SEASON])
+        names = champions.team_names(conn)
+    if g.empty or tg.empty:
+        raise QueryError("No games this season yet.")
+    g["date"] = pd.to_datetime(g["game_date"], format="mixed")
+    tg["date"] = pd.to_datetime(tg["game_date"], format="mixed")
+    now_sid = "2" + CURRENT_SEASON[:4]
+    sched = {t: d.sort_values("date")["date"].tolist() for t, d in tg.groupby("team")}
+    rows = []
+    for (pid, name), d in g.groupby(["player_id", "player_name"]):
+        d = d.sort_values("date")
+        now = d[d["season_id"] == now_sid]
+        base = now if len(now) >= 5 else d[d["season_id"] != now_sid]
+        if base.empty:
+            continue
+        ppg = base["pts"].mean()
+        if ppg < 10:
+            continue
+        # someone known only from last season has to have been a regular then
+        # (20+ games), and one who hasn't played at all a real scorer (15+ over
+        # 40+ games): no roster is stored, so this keeps out players who moved on
+        if len(now) < 5 and len(base) < 20:
+            continue
+        if not len(now) and (len(base) < 40 or ppg < 15):
+            continue
+        team = (now if len(now) else d)["matchup"].iloc[-1][:3]
+        games = sched.get(team)
+        if not games:
+            continue
+        mine = now[now["matchup"].str[:3] == team]
+        first = mine["date"].min() if len(mine) and len(now[now["matchup"].str[:3] != team]) else games[0]
+        window = [x for x in games if x >= first]
+        played = set(mine["date"].dt.normalize())
+        missed = [x for x in window if x.normalize() not in played]
+        out_now = 0
+        for x in reversed(window):
+            if x.normalize() in played:
+                break
+            out_now += 1
+        if missed:
+            rows.append({"team": team, "player": name, "ppg": ppg, "missed": len(missed), "games": len(window),
+                         "out_now": out_now, "lost": ppg * len(missed)})
+    if not rows:
+        raise QueryError("No absences found.")
+    df = pd.DataFrame(rows)
+    team_games = {t: len(v) for t, v in sched.items()}
+    nick = lambda t: champions.team_name(names, t, CURRENT_SEASON).split()[-1]
+    per = (df.groupby("team")["lost"].sum() / pd.Series(team_games)).dropna().sort_values(ascending=False)
+
+    def out_list(t):
+        o = df[(df["team"] == t) & (df["out_now"] >= 3)].sort_values("ppg", ascending=False)
+        return ", ".join(f"{r.player} ({r.out_now} straight)" for r in o.itertuples())
+
+    def worst(t, n=3):
+        o = df[df["team"] == t].sort_values("lost", ascending=False).head(n)
+        return ", ".join(f"{r.player} {r.missed} of {r.games}" for r in o.itertuples())
+
+    if params.get("team"):
+        t = params["team"].upper()
+        if t not in per.index:
+            return {"answer": f"The {nick(t)} haven't lost any regular scorers to absences this season.",
+                    "table": pd.DataFrame(), "data": {}}
+        rank = int(list(per.index).index(t)) + 1
+        mine = df[df["team"] == t].sort_values("lost", ascending=False)
+        out = out_list(t)
+        answer = (f"The {nick(t)} have been missing about {per[t]:.1f} points a game of their scorers' production on average "
+                  f"({_ordinal(rank)} most in the league): " + worst(t, 5) + " games missed."
+                  + (f" Out now: {out}." if out else " Nobody is out right now."))
+        table = mine[["player", "ppg", "missed", "games", "out_now"]].round(1)
+        return {"answer": answer, "table": table, "data": {}}
+    top = per.head(int(params.get("limit", 8)))
+    first_t = top.index[0]
+    answer = (f"The {nick(first_t)} have lost the most to absences this season: about {top.iloc[0]:.1f} points a game of their "
+              f"scorers' production missing on average ({worst(first_t)} games missed)."
+              + (f" Out now: {out_list(first_t)}." if out_list(first_t) else "")
+              + " Next: " + "; ".join(f"the {nick(t)} ({v:.1f})" for t, v in top.iloc[1:4].items()) + "."
+              + " Games missed for any reason, from box scores; scorers are players averaging 10+ points.")
+    table = pd.DataFrame([{"team": nick(t), "pts_missing": round(float(v), 1), "out_now": out_list(t) or "–",
+                           "most_missed": worst(t, 2)} for t, v in top.items()])
+    chart = {"type": "bars", "unit": "points a game missing", "highlight": 0,
+             "items": [{"label": nick(t), "tick": nick(t), "value": round(float(v), 1)} for t, v in top.items()]}
+    return {"answer": answer, "table": table, "data": {"chart": chart}}
+
+
+def team_form(params):
+    """How a team is doing lately: its last ten, its current streak, and the
+    season's longest win and losing streaks, each against how often a team
+    that good has a run that long in a full season (engine/streaks.py).
+
+    params: team, optional season.
+    """
+    from engine import champions, streaks as S
+    team = params.get("team", "").upper()
+    season = params.get("season") or CURRENT_SEASON
+    with _connect() as conn:
+        f = S.team_form(conn, team, season)
+        names = champions.team_names(conn)
+    if not f:
+        raise QueryError(f"No {team} games in {season}.")
+    nick = champions.team_name(names, team, season).split()[-1]
+    fmt = lambda d: f"{d.strftime('%b')} {d.day}"
+    pct = lambda p: f"{p:.0%}" if p >= 0.01 else "under 1%"
+    cur = f["current"]
+    won = cur["kind"] == "W"
+    m10 = f["last10_margin"]
+    parts = []
+    if cur["length"] >= 2:
+        parts.append(f"The {nick} have {'won' if won else 'lost'} {cur['length']} straight (since {fmt(cur['since'])})")
+    else:
+        parts.append(f"The {nick} {'won' if won else 'lost'} their last game")
+    parts[-1] += (f" and are {f['last10'][0]}-{f['last10'][1]} over their last 10, "
+                  + (f"outscoring opponents by {m10:.1f} a game" if m10 >= 0 else f"outscored by {-m10:.1f} a game")
+                  + f" ({f['margin']:+.1f} for the season)"
+                  + ("; they're playing better than their record" if m10 - f["margin"] >= 4 else
+                     "; they've been worse than their record lately" if f["margin"] - m10 >= 4 else "") + ".")
+    record = f"{f['w']}-{f['l']}"
+    bits = []
+    for key, word in (("longest_w", "winning"), ("longest_l", "losing")):
+        r = f[key]
+        if not r or r["length"] < 2:
+            continue
+        a, b = r["span"]
+        line = f"longest {word} streak {r['length']} ({fmt(a)} to {fmt(b)})"
+        if r["chance"] < 0.25:
+            line += (f", unusual: a team that wins {f['p']:.0%} of its games has a run that long "
+                     f"in only {pct(r['chance'])} of seasons")
+        else:
+            line += f", which {'an' if record[0] == '8' or record.startswith(('11-', '18-')) else 'a'} {record} team has in {pct(r['chance'])} of seasons"
+        bits.append(line)
+    if bits:
+        parts.append(f"This season ({record}): " + "; ".join(bits) + ".")
+    if cur["length"] >= 3 and cur["chance"] < 0.25:
+        parts.append(f"The current {'win' if won else 'losing'} streak is the rare part: a {record} team has one that "
+                     f"long in only {pct(cur['chance'])} of seasons.")
+    table = pd.DataFrame([{"split": "Last 10", "record": f"{f['last10'][0]}-{f['last10'][1]}", "margin": round(m10, 1)},
+                          {"split": "Season", "record": record, "margin": round(f["margin"], 1)}])
+    chart = {"type": "streak", "team": nick, "results": f["results"]}
+    return {"answer": " ".join(parts), "table": table, "data": {"chart": chart}}
+
+
+def breakout(params):
+    """A scoring jump explained: points a game against last season split into
+    more minutes, more shots per minute and more points per shot; his last ten
+    games and biggest nights. Without a player: the league's biggest jumps.
+
+    params: optional player, season.
+    """
+    from engine import breakout as B
+    season = params.get("season") or CURRENT_SEASON
+    pct = lambda v: f"{v:.1%}"
+    with _connect() as conn:
+        if not params.get("player"):
+            rows = B.league(conn, season)
+            if not rows:
+                raise QueryError("Not enough games yet this season to find breakouts.")
+            top = rows[0]
+            answer = (f"The biggest scoring jump this season: {top['player']}, {top['then']['pts']:.1f} to "
+                      f"{top['now']['pts']:.1f} points a game, mostly from {B.main_reason(top['split'])}. Next: "
+                      + "; ".join(f"{r['player']} ({r['then']['pts']:.1f} to {r['now']['pts']:.1f}, {B.main_reason(r['split'])})"
+                                  for r in rows[1:4]) + ".")
+            table = pd.DataFrame([{"player": r["player"], "last_season": round(r["then"]["pts"], 1),
+                                   "this_season": round(r["now"]["pts"], 1), "jump": round(r["jump"], 1),
+                                   "mostly": B.main_reason(r["split"])} for r in rows])
+            return {"answer": answer, "table": table, "data": {}}
+        player = _resolve_player(params["player"])
+        b = B.player(conn, player["id"], season)
+    if not b:
+        raise QueryError(f"Not enough {player['full_name']} games to compare.")
+    now, then, sp, lbl = b["now"], b["then"], b["split"], b["then_label"]
+    first, last = player["full_name"], player["full_name"].split()[-1]
+    diff = now["pts"] - then["pts"]
+    if abs(diff) < 2:
+        head = f"{first} is scoring about what he did {lbl}: {now['pts']:.1f} a game ({then['pts']:.1f})."
+    else:
+        head = (f"{first} is scoring {now['pts']:.1f} points a game, {'up' if diff > 0 else 'down'} from "
+                f"{then['pts']:.1f} {lbl} ({diff:+.1f}).")
+    parts = [head]
+    if abs(diff) >= 2:
+        why = {"volume": f"he takes {now['fga']:.1f} shots a game, {'up' if now['fga'] > then['fga'] else 'down'} from "
+                         f"{then['fga']:.1f}, and goes to the line {now['fta']:.1f} times ({then['fta']:.1f})",
+               "minutes": f"he plays {now['min']:.1f} minutes a game ({then['min']:.1f})",
+               "efficiency": f"he scores {now['pps']:.2f} points per shot ({then['pps']:.2f}), true shooting "
+                             f"{pct(now['ts'])} against {pct(then['ts'])}"}
+        order = sorted(sp, key=lambda k: -sp[k])
+        main = order[0]
+        parts.append(f"Mostly {B.main_reason(sp)}: {why[main]}.")
+        rest = [k for k in order[1:] if abs(sp[k]) >= 0.15]
+        if rest:
+            parts.append(" ".join(f"{'Also' if sp[k] > 0 else 'Offsetting a little'}: {why[k]}." for k in rest))
+        quiet = [k for k in order[1:] if abs(sp[k]) < 0.15]
+        if "efficiency" in quiet:
+            parts.append(f"His efficiency hasn't really moved (true shooting {pct(now['ts'])}, {pct(then['ts'])} {lbl}).")
+        shares = ", ".join(f"{name} {sp[k]:.0%}" for k, name in
+                           (("volume", "more shots per minute"), ("minutes", "more minutes"), ("efficiency", "points per shot")))
+        parts.append(f"Of the change: {shares}.")
+    l10 = b["last10"]
+    if l10 and l10["gp"] >= 10 and abs(l10["pts"] - now["pts"]) >= 2:
+        parts.append(f"Over his last 10 games: {l10['pts']:.1f} a game.")
+    if b["best"]:
+        parts.append("Biggest nights: " + ", ".join(f"{g['pts']} ({g['matchup'][-3:]}, {g['date']})" for g in b["best"]) + ".")
+    table = pd.DataFrame([{"split": "This season", "gp": now["gp"], "pts": round(now["pts"], 1), "min": round(now["min"], 1),
+                           "fga": round(now["fga"], 1), "fg3a": round(now["fg3a"], 1), "fta": round(now["fta"], 1),
+                           "ts_pct": round(now["ts"], 3)},
+                          {"split": lbl.capitalize(), "gp": then["gp"], "pts": round(then["pts"], 1), "min": round(then["min"], 1),
+                           "fga": round(then["fga"], 1), "fg3a": round(then["fg3a"], 1), "fta": round(then["fta"], 1),
+                           "ts_pct": round(then["ts"], 3)}])
+    return {"answer": " ".join(parts), "table": table, "data": {"jump": diff, "split": sp}}
+
+
+def availability(params):
+    """How often a player has missed his team's games: this season's line
+    first, then each season's games played against his team's schedule, the
+    longest stretch out and whether he's out now. Games missed for any reason
+    (injury, rest, suspension), from box scores.
+
+    params: player.
+    """
+    from engine import champions
+    player, df = _player_games(params)
+    df = df.assign(date=pd.to_datetime(df["game_date"]), team=df["matchup"].str[:3])
+    with _connect() as conn:
+        tg = pd.read_sql("SELECT season, team, game_date FROM team_games WHERE season IN (%s)"
+                         % ",".join("?" * df["season"].nunique()), conn, params=list(df["season"].unique()))
+        names = champions.team_names(conn)
+    tg["date"] = pd.to_datetime(tg["game_date"], format="mixed")
+    rows, current_out, now_line = [], None, None
+    for season, g in df.groupby("season", sort=True):
+        teams = list(dict.fromkeys(g.sort_values("date")["team"]))
+        missed_dates, team_total, played = [], 0, 0
+        for i, t in enumerate(teams):
+            mine = g[g["team"] == t]
+            sched = tg[(tg["season"] == season) & (tg["team"] == t)].sort_values("date")
+            if sched.empty:
+                continue
+            lo = sched["date"].min() if i == 0 else mine["date"].min()
+            hi = sched["date"].max() if i == len(teams) - 1 else mine["date"].max()
+            window = sched[(sched["date"] >= lo) & (sched["date"] <= hi)]
+            have = set(mine["date"].dt.normalize())
+            out = window[~window["date"].dt.normalize().isin(have)]
+            missed_dates += list(out["date"])
+            team_total += len(window)
+            played += len(mine)
+        # longest run of straight team games missed
+        best, run, start, best_span = 0, 0, None, None
+        sched_all = tg[(tg["season"] == season) & (tg["team"].isin(teams))].sort_values("date")
+        missed_set = set(missed_dates)
+        for d in sched_all["date"]:
+            if d in missed_set:
+                run += 1
+                start = start or d
+                if run > best:
+                    best, best_span = run, (start, d)
+            else:
+                run, start = 0, None
+        # every team game in his window, in order: played (1) or missed (0)
+        strip_games = []
+        for i, t in enumerate(teams):
+            mine = g[g["team"] == t]
+            sched = tg[(tg["season"] == season) & (tg["team"] == t)].sort_values("date")
+            if sched.empty:
+                continue
+            lo = sched["date"].min() if i == 0 else mine["date"].min()
+            hi = sched["date"].max() if i == len(teams) - 1 else mine["date"].max()
+            have = set(mine["date"].dt.normalize())
+            for dte in sched[(sched["date"] >= lo) & (sched["date"] <= hi)]["date"]:
+                strip_games.append([dte.strftime("%b %-d"), int(dte.normalize() in have)])
+        rows.append({"season": season, "team": "/".join(teams), "gp": played, "team_games": team_total,
+                     "missed": len(missed_dates), "longest_out": best,
+                     "_span": best_span, "_team": teams[-1], "_strip": strip_games})
+        if season == CURRENT_SEASON:
+            last_team = teams[-1]
+            sched = tg[(tg["season"] == season) & (tg["team"] == last_team)]
+            after = sched[sched["date"] > g["date"].max()]
+            if len(after):
+                current_out = (len(after), g["date"].max(), last_team)
+            n = len(g)
+            now_line = (f"{g['pts'].mean():.1f} points, {g['reb'].mean():.1f} rebounds and "
+                        f"{g['ast'].mean():.1f} assists in {n} game{'s' if n != 1 else ''}")
+    if not rows:
+        raise QueryError(f"No games found for {player['full_name']}.")
+    # a whole season missed leaves no games at all: add it, against the team he
+    # was with before (Haliburton's 2025-26)
+    have = {r["season"] for r in rows}
+    lab = lambda y: f"{y}-{str(y + 1)[-2:]}"
+    first_y, last_y = int(min(have)[:4]), int(max(have)[:4])
+    for y in range(first_y + 1, last_y):
+        if lab(y) in have:
+            continue
+        prev = max((r for r in rows if r["season"] < lab(y)), key=lambda r: r["season"])
+        t = prev["_team"]
+        with _connect() as conn:
+            sched = pd.read_sql("SELECT game_date FROM team_games WHERE season = ? AND team = ?", conn, params=[lab(y), t])
+        if sched.empty:
+            continue
+        dates = sorted(pd.to_datetime(sched["game_date"], format="mixed"))
+        rows.append({"season": lab(y), "team": t, "gp": 0, "team_games": len(dates), "missed": len(dates),
+                     "longest_out": len(dates), "_span": (dates[0], dates[-1]), "_team": t,
+                     "_strip": [[d.strftime("%b %-d"), 0] for d in dates]})
+    table = pd.DataFrame(rows)
+    first, last = player["full_name"], player["full_name"].split()[-1]
+    nick = lambda t, ssn: champions.team_name(names, t, ssn).split()[-1]
+    fmt = lambda d: f"{d.strftime('%b')} {d.day}"
+    parts = []
+    if now_line:
+        parts.append(f"{first} is averaging {now_line} this season.")
+    cur = table[table["season"] == CURRENT_SEASON]
+    if len(cur) and cur.iloc[0]["missed"]:
+        r = cur.iloc[0]
+        line = f"He has missed {r['missed']} of the {nick(r['_team'], CURRENT_SEASON)}' {r['team_games']} games"
+        if r["longest_out"] >= 3 and r["_span"]:
+            line += f", including {r['longest_out']} straight ({fmt(r['_span'][0])} to {fmt(r['_span'][1])})"
+        if current_out and current_out[0] >= 2:
+            n, since, _ = current_out
+            line += f", and hasn't played since {fmt(since)} ({n} games)"
+        parts.append(line + ".")
+    elif len(cur):
+        parts.append("He hasn't missed a game this season.")
+    past = table[table["season"] != CURRENT_SEASON]
+    if len(past):
+        total, sched = int(past["missed"].sum()), int(past["team_games"].sum())
+        worst = past.loc[past["missed"].idxmax()]
+        line = (f"Before this season he missed {total} of his teams' {sched} games ({total / sched:.0%})" if sched else "")
+        whole = past[past["gp"] == 0]
+        if len(whole):
+            line += ", including all of " + " and ".join(whole["season"]) + f" ({int(whole['missed'].sum())} games)"
+            worst = past[past["gp"] > 0].loc[lambda d: d["missed"].idxmax()] if (past["gp"] > 0).any() else worst
+            if worst["gp"] > 0 and worst["missed"] >= 10:
+                line += f"; otherwise the most in {worst['season']}, {worst['missed']} games"
+        elif worst["missed"] >= 5:
+            span = worst["_span"]
+            line += (f"; the most in {worst['season']}, {worst['missed']} games"
+                     + (f", including {worst['longest_out']} straight ({fmt(span[0])} to {fmt(span[1])})"
+                        if span and worst["longest_out"] >= 5 else ""))
+        parts.append(line + ".")
+    parts.append("Games missed for any reason (injury, rest, suspension), from box scores.")
+    show = table.drop(columns=["_span", "_team", "_strip"]).sort_values("season", ascending=False)
+    chart = {"type": "availability", "player": first,
+             "seasons": [{"season": r["season"], "team": r["team"], "gp": int(r["gp"]), "missed": int(r["missed"]),
+                          "games": r["_strip"]} for r in sorted(rows, key=lambda r: r["season"], reverse=True)]}
+    return {"answer": " ".join(parts), "table": show,
+            "data": {"missed": int(table["missed"].sum()), "current_out": current_out[0] if current_out else 0,
+                     "chart": chart}}
+
+
+def usage(params):
+    """How much of the offense runs through a player, and what it costs:
+    usage rate (Basketball-Reference), turnovers a game and per 100 plays
+    (turnover rate), minutes, each with his rank this season, against his career.
+
+    params: player, optional season (default this season).
+    """
+    from engine import advanced as ADVM
+    player, df = _player_games(params)
+    season = params.get("season") or CURRENT_SEASON
+    g = df[df["season"] == season]
+    if g.empty:
+        raise QueryError(f"No {player['full_name']} games in {season}.")
+    def tov_rate(d):
+        plays = d["fga"].sum() + 0.44 * d["fta"].sum() + d["tov"].sum()
+        return d["tov"].sum() / plays if plays else float("nan")
+    with _connect() as conn:
+        try:
+            adv = pd.read_sql("SELECT season, key, usg_pct, mp, g FROM advanced WHERE season = ?", conn, params=[season])
+        except pd.errors.DatabaseError:
+            adv = pd.DataFrame()
+        lg = pd.read_sql("SELECT player_id, gp, min, tov, fga, fta FROM league_stats WHERE gp > 0", conn) \
+            if season == CURRENT_SEASON else pd.DataFrame()
+    mine_key = ADVM.key(player["full_name"])
+    usg = None
+    usg_rank = None
+    if not adv.empty:
+        q = ADVM.qualified(adv) if season != CURRENT_SEASON else adv[adv["g"] >= 0.5 * adv["g"].max()]
+        row = adv[adv["key"] == mine_key]
+        if len(row) and row["usg_pct"].notna().any():
+            usg = float(row["usg_pct"].iloc[0])
+            usg_rank = int((q["usg_pct"] > usg).sum()) + 1
+    tov_pg, mpg, rate = g["tov"].mean(), g["min"].mean(), tov_rate(g)
+    career_rate, career_tov = tov_rate(df), df["tov"].mean()
+    rank_txt = lambda r, n: f" ({_ordinal(r)} in the league)" if r and r <= 25 else ""
+    tov_rank = None
+    if not lg.empty:
+        q = lg[lg["gp"] >= 0.5 * lg["gp"].max()].copy()
+        q["tpg"] = q["tov"] / q["gp"]
+        tov_rank = int((q["tpg"] > tov_pg).sum()) + 1
+    first = player["full_name"]
+    parts = []
+    if usg is not None:
+        parts.append(f"{first} uses {usg:.1f}% of his team's plays while he's on the floor{rank_txt(usg_rank, 0)}.")
+    parts.append(f"He turns it over {tov_pg:.1f} times a game{rank_txt(tov_rank, 0)}, on {rate:.1%} of the plays he finishes "
+                 f"(career: {career_tov:.1f} a game, {career_rate:.1%}), in {mpg:.1f} minutes a night.")
+    if usg is not None and usg >= 33:
+        parts.append("A usage rate above 33% is the territory of the league's most ball-dominant stars.")
+    parts.append("Usage rate is Basketball-Reference's (as of their last update); turnover rate = turnovers / "
+                 "(shots + 0.44 × free throws + turnovers).")
+    table = pd.DataFrame([{"measure": "Usage rate", "value": None if usg is None else round(usg, 1), "rank": usg_rank},
+                          {"measure": "Turnovers a game", "value": round(float(tov_pg), 1), "rank": tov_rank},
+                          {"measure": "Turnover rate", "value": round(float(rate) * 100, 1), "rank": None},
+                          {"measure": "Minutes a game", "value": round(float(mpg), 1), "rank": None}])
+    return {"answer": " ".join(parts), "table": table, "data": {"usg": usg, "tov_rate": rate}}
 
 
 def _record_without(player, df, season):
@@ -1921,7 +2495,7 @@ def _player_record_odds(stat, words, board, fmt, player):
     if o["comp_examples"]:
         answer += (f" Closest comparable starts: {', '.join(o['comp_examples'][:4])}"
                    f" ({o['comps']} careers in all).")
-    answer += f" Careers are scaled to today's league rate of {words}."
+    answer += f" Older careers are adjusted to how many {words} there are in today's game."
     table = pd.DataFrame([
         {"measure": "now", stat: round(o["total"])},
         {"measure": "projected final (median)", stat: round(o["final_median"])},
@@ -2085,7 +2659,7 @@ def _record_horizon(stat, words, board, fmt):
     elif r["holder_active"]:
         answer += (f" {holder['player_name']} is still adding to it, so the real target will end up "
                    f"higher than today's mark.")
-    answer += (f" Careers are scaled to today's league rate of {words}, assumed to hold"
+    answer += (f" Older careers are adjusted to how many {words} there are in today's game, assumed to hold"
                + ("; three-point rates are still rising, so treat this one loosely." if stat == "fg3m" else "."))
     table = pd.DataFrame([{"by": str(y), "chance": v} for y, v in r["p_by"].items()]
                          + ([{"by": "never (100 yrs)", "chance": r["p_never"]}] if r["p_never"] else []))
@@ -2465,6 +3039,40 @@ def discipline(params):
             "data": {"leader": top["player_name"], "value": int(top[stat]), "source": "ESPN"}}
 
 
+def _team_playoffs(team, season):
+    """{w, l, last_opp} for a team's playoff run that season, from its
+    players' playoff games; None if it didn't make it (or it isn't stored)."""
+    sid = "4" + season[:4]
+    with _connect() as conn:
+        try:
+            g = pd.read_sql("SELECT DISTINCT game_id, game_date, matchup, wl FROM playoff_games "
+                            "WHERE season_id = ? AND substr(matchup, 1, 3) = ?", conn, params=[sid, team])
+        except pd.errors.DatabaseError:
+            return None
+    g = g.drop_duplicates("game_id")
+    if g.empty:
+        return None
+    g["date"] = pd.to_datetime(g["game_date"], format="mixed")
+    g = g.sort_values("date")
+    return {"w": int((g["wl"] == "W").sum()), "l": int((g["wl"] == "L").sum()), "last_opp": g["matchup"].iloc[-1][-3:]}
+
+
+def _team_leaders(team, season, n=3):
+    """[(name, points a game)] for a team's top scorers that season (half its
+    games or more), from season totals."""
+    with _connect() as conn:
+        try:
+            t = pd.read_sql("SELECT player_name, gp, pts FROM season_totals_all WHERE team = ? AND season = ?",
+                            conn, params=[team, season])
+        except pd.errors.DatabaseError:
+            return []
+    t = t[t["gp"] > 0]
+    if t.empty:
+        return []
+    t = t[t["gp"] >= 0.5 * t["gp"].max()].assign(ppg=lambda d: d["pts"] / d["gp"]).sort_values("ppg", ascending=False)
+    return [(r.player_name, float(r.ppg)) for r in t.head(n).itertuples()]
+
+
 def team_record(params):
     """Best (or worst) regular-season records by win percentage (team_games).
 
@@ -2543,10 +3151,25 @@ def team_record(params):
                 champ = conn.execute("SELECT team FROM champions WHERE season = ?",
                                      (season,)).fetchone() if conn.execute(
                     "SELECT 1 FROM sqlite_master WHERE name = 'champions'").fetchone() else None
+            # the playoffs, from the players' playoff games
+            po = _team_playoffs(row["team"], season)
             if champ and champ[0] == row["team"]:
-                answer += " They won the championship."
-            elif champ:
-                answer += f" The {name({'team': champ[0], 'season': season})} won the title."
+                answer += " They won the championship" + (f" ({po['w']}-{po['l']} in the playoffs)." if po else ".")
+            else:
+                champ_name = name({"team": champ[0], "season": season}) if champ else None
+                if po and champ and po["last_opp"] == champ[0]:
+                    answer += f" They went {po['w']}-{po['l']} in the playoffs and lost the Finals to the {champ_name}."
+                else:
+                    if po:
+                        answer += (f" In the playoffs they went {po['w']}-{po['l']}, out against the "
+                                   f"{name({'team': po['last_opp'], 'season': season})}.")
+                    elif rank and not so_far:
+                        answer += " They missed the playoffs."
+                    if champ:
+                        answer += f" The {champ_name} won the title."
+        leaders = _team_leaders(row["team"], season)
+        if leaders:
+            answer += " Leading scorers: " + ", ".join(f"{n} {v:.1f}" for n, v in leaders) + " points a game."
         out = pd.DataFrame([{"season": season, "team": row["team"], "team_name": name(row),
                              "wins": int(row["wins"]), "losses": int(row["losses"]),
                              "pct": round(float(row["pct"]), 3), "net": round(float(row["net"]), 1),
@@ -2786,6 +3409,9 @@ def advanced_stats(params):
     top = pool.sort_values(stat, ascending=asc).head(int(params.get("limit", 10)))
     r = top.iloc[0]
     word = "lowest" if asc else "best"
+    # usage isn't good or bad: "highest" / "lowest", not "best"
+    if stat == "usg_pct":
+        word = "lowest" if params.get("ascending") else "highest"
     lead = (f"The {word} {label} among {scope}: " if params.get("season") else
             f"The {word} {scope} by {label}: ")
     answer = (lead + f"{r['player']}, {r['season']} ({fmt(r[stat])}). Next: "
@@ -2980,73 +3606,20 @@ def compare_shots(params):
     if season and season < S.FIRST_SHOT_SEASON:
         raise QueryError(f"Shot charts start in {S.FIRST_SHOT_SEASON}.")
     people = []
-    with _connect() as conn:
-        for n in names[:2]:
-            player = _resolve_player(n)
-            try:
-                if season:
-                    S.ensure_shots(conn, player["id"], season)
-                    shots, _ = S.load(conn, player["id"], season)
-                else:
-                    S.ensure_career(conn, player["id"])
-                    shots = S.load_career(conn, player["id"])
-            except S.NoShots:
-                raise QueryError(f"No {player['full_name']} shot chart"
-                                 + (f" for {season}" if season else "") + " in the database.")
-            people.append((player, shots))
-    scope = season or "careers"
-    (pa, sa), (pb, sb) = people
-    la, lb = pa["full_name"].split()[-1], pb["full_name"].split()[-1]
-    spots = S.compare_spots(sa, sb, min_shots=15 if season else 40)
-    hexes = S.compare_hexes(sa, sb, min_shots=8 if season else 20)
-    # scoring needs more shots per spot than volume does: coarser hexes, higher bar
-    BIG = 32
-    better = [h for h in S.compare_hexes(sa, sb, radius=BIG, min_shots=12 if season else 30)
-              if h["better"] is not None]
-
-    said = []
-
-    def share_line(rows, who):
-        bits = []
-        for r in rows.itertuples():
-            mine, theirs = (r.a_share, r.b_share) if who == "a" else (r.b_share, r.a_share)
-            unit = "" if said else " of his shots"
-            said.append(1)
-            bits.append(f"{r.spot} ({mine:.0%}{unit} to {theirs:.0%})")
-        return " and ".join(bits)
-    more_a = spots[spots["more"] >= 0.01].sort_values("more", ascending=False).head(2)
-    more_b = spots[spots["more"] <= -0.01].sort_values("more").head(2)
-    rated = spots[spots["better"].notna()]
-    better_a = rated[rated["better"] >= 0.02].sort_values("better", ascending=False)
-    better_b = rated[rated["better"] <= -0.02].sort_values("better")
-    sa_sum, sb_sum = S.summary(sa), S.summary(sb)
-    parts = [f"{la} scores {sa_sum['pps']:.2f} points per shot to {lb}'s {sb_sum['pps']:.2f}"
-             + (" over their careers." if not season else f" in {season}.")]
-    where = []
-    if len(more_a):
-        where.append(f"{la} shoots more from {share_line(more_a, 'a')}")
-    if len(more_b):
-        where.append(f"{lb} from {share_line(more_b, 'b')}")
-    if where:
-        parts.append("; ".join(where) + ".")
-    if len(better_a):
-        top = better_a.head(2)
-        parts.append(f"{la} scores more per shot from {len(better_a)} of {len(rated)} spots, most from "
-                     + " and ".join(f"{r.spot} (+{r.better:.2f})" for r in top.itertuples()) + ".")
-    if len(better_b):
-        top = better_b.head(2)
-        parts.append(f"{lb}'s edge: " + " and ".join(f"{r.spot} (+{-r.better:.2f})" for r in top.itertuples()) + ".")
-    chart = {"type": "shot_diff", "scope": scope, "radius": S.HEX_RADIUS, "hexes": hexes,
-             "better": {"radius": BIG, "hexes": better},
-             "players": [{"name": pa["full_name"], "short": la, "id": pa["id"], "shots": len(sa)},
-                         {"name": pb["full_name"], "short": lb, "id": pb["id"], "shots": len(sb)}]}
+    for n in names[:2]:
+        people.append((_resolve_player(n), season))
+    try:
+        with _connect() as conn:
+            chart = S.compare(conn, *people)
+    except S.NoShots:
+        raise QueryError("No shot chart for one of them"
+                         + (f" in {season}" if season else "") + " in the database.")
     rows = []
-    for r in spots.sort_values("more", ascending=False).itertuples():
-        for p, share, pps, fga in ((pa, r.a_share, r.a_pps, r.a_fga), (pb, r.b_share, r.b_pps, r.b_fga)):
-            rows.append({"spot": r.spot, "player": p["full_name"], "fga": int(fga), "share": round(float(share), 3),
-                         "pps": None if pps is None or pps != pps else round(float(pps), 2)})
-    table = pd.DataFrame(rows)
-    return {"answer": " ".join(parts), "table": table,
+    for r in chart["areas"]:
+        for p, share, pps, fga in ((chart["players"][0], r["a_share"], r["a_pps"], r["a_fga"]),
+                                   (chart["players"][1], r["b_share"], r["b_pps"], r["b_fga"])):
+            rows.append({"spot": r["area"], "player": p["name"], "fga": fga, "share": share, "pps": pps})
+    return {"answer": chart["text"], "table": pd.DataFrame(rows),
             "data": {"season": season, "chart": chart}}
 
 
@@ -3317,7 +3890,19 @@ def team_profile(params):
         parts.append(f"The {nick} ({w}-{l}) are in the middle of the league across the board.")
     why = rep["why"]
     if why:
-        parts.append(f"Like most teams, their games turn on {why['label']}: {TP.record_text(why)}.")
+        # shooting decides most teams' games; anything else is worth saying so
+        lead = "Like most teams, their" if why["key"] == "efg" else "Unlike most teams (shooting decides most), their"
+        parts.append(f"{lead} games turn on {why['label']}: {TP.record_text(why)}.")
+    try:
+        with _connect() as conn3:
+            pv = TP.point_values(TP.game_factors(conn3), team)
+    except Exception:
+        pv = None
+    if pv:
+        names = {"efg": "shooting", "tov": "turnovers", "orb": "rebounding", "ftr": "free throws"}
+        order = sorted(pv["factors"].items(), key=lambda kv: -kv[1]["total"])
+        parts.append("In points a game against an average team: " + ", ".join(
+            f"{names[k]} {v['total']:+.1f}" for k, v in order) + f" (actual margin {pv['margin']:+.1f}).")
     d = rep["distinct"]
     if d:
         parts.append(f"{d['label'].capitalize()} {TP.verb(d['label'], 'matters', 'matter')} more for them "
@@ -3338,6 +3923,13 @@ def team_profile(params):
 
 
 HANDLERS = {
+    "injuries": injuries,
+    "shooting": shooting,
+    "playmaking": playmaking,
+    "team_form": team_form,
+    "breakout": breakout,
+    "availability": availability,
+    "usage": usage,
     "coach": coach,
     "projection": projection,
     "team_record": team_record,

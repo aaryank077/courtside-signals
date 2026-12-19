@@ -14,8 +14,8 @@ CURRENT_SEASON = "2026-27"
 TEAMS = {
     "ATL": ["hawks", "atlanta"],
     "BOS": ["celtics", "boston", "celts"],
-    "BKN": ["nets", "brooklyn"],
-    "CHA": ["hornets", "charlotte"],
+    "BKN": ["nets", "brooklyn", "new jersey"],
+    "CHA": ["hornets", "charlotte", "bobcats"],
     "CHI": ["bulls", "chicago"],
     "CLE": ["cavaliers", "cavs", "cleveland"],
     "DAL": ["mavericks", "mavs", "dallas"],
@@ -26,13 +26,13 @@ TEAMS = {
     "IND": ["pacers", "indiana"],
     "LAC": ["clippers", "clips"],
     "LAL": ["lakers"],
-    "MEM": ["grizzlies", "grizz", "memphis"],
+    "MEM": ["grizzlies", "grizz", "memphis", "vancouver"],
     "MIA": ["heat", "miami"],
     "MIL": ["bucks", "milwaukee"],
     "MIN": ["timberwolves", "wolves", "minnesota"],
     "NOP": ["pelicans", "pels", "new orleans"],
     "NYK": ["knicks", "new york"],
-    "OKC": ["thunder", "oklahoma city", "okc"],
+    "OKC": ["thunder", "oklahoma city", "okc", "supersonics", "sonics", "seattle"],
     "ORL": ["magic", "orlando"],
     "PHI": ["76ers", "sixers", "philadelphia", "philly"],
     "PHX": ["suns", "phoenix"],
@@ -41,7 +41,7 @@ TEAMS = {
     "SAS": ["spurs", "san antonio"],
     "TOR": ["raptors", "toronto"],
     "UTA": ["jazz", "utah"],
-    "WAS": ["wizards", "washington"],
+    "WAS": ["wizards", "washington", "bullets"],
 }
 
 # Phrase -> stat column. Longer phrases are matched first, so "3 point

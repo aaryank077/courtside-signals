@@ -23,6 +23,7 @@ import tempfile  # noqa: E402
 
 from engine import handlers  # noqa: E402
 from engine.parser import ask, parse, unread_words  # noqa: E402
+from engine.vocab import CURRENT_SEASON  # noqa: E402
 
 # keep test questions out of the real failed_queries.jsonl
 handlers._FAILED_PATH = Path(tempfile.mkdtemp()) / "failed_queries.jsonl"
@@ -232,6 +233,28 @@ PARSE_CASES = [
     ("Lakers defensive rating", "defense", {"team": "LAL"}),
     ("what do the lakers struggle with", "team_profile", {"team": "LAL"}),
     ("why do the bucks lose", "team_profile", {"team": "MIL"}),
+    ("How rare is a 40-point triple-double?", "big_game", {"line": {"pts": 40, "reb": 10, "ast": 10}}),
+    ("Tyrese Haliburton injury history", "availability", {"player": "Tyrese Haliburton"}),
+    ("how many games has Embiid missed", "availability", {"player": "Joel Embiid"}),
+    ("Luka Dončić usage and turnovers", "usage", {"player": "Luka Dončić"}),
+    ("luka turnover rate", "usage", {"player": "Luka Dončić"}),
+    ("Is Scottie Barnes breaking out?", "breakout", {"player": "Scottie Barnes"}),
+    ("cavs 2008-09", "team_record", {"kind": "season", "team": "CLE", "season": "2008-09"}),
+    ("are the hornets winning recently?", "team_form", {"team": "CHA"}),
+    ("cooper flagg playmaking", "playmaking", {"player": "Cooper Flagg"}),
+    ("cavs 1990-1991", "team_record", {"kind": "season", "team": "CLE", "season": "1990-91"}),
+    ("sonics 1990-1991", "team_record", {"kind": "season", "team": "OKC", "season": "1990-91"}),
+    ("lebron james 50-point playoff games", "game_count", {"player": "LeBron James", "conditions": {"pts": 50}, "playoffs": True}),
+    ("highest usage rate", "advanced_stats", {"stat": "usg_pct", "season": CURRENT_SEASON}),
+    ("luka stats since trade", "player_averages", {"player": "Luka Dončić", "stats": ["pts", "reb", "ast"], "since": "trade"}),
+    ("cooper flagg shooting", "shooting", {"player": "Cooper Flagg"}),
+    ("cooper flagg field goal percentage", "player_averages", {"player": "Cooper Flagg", "stats": ["fg_pct"]}),
+    ("which teams have the biggest injury problems?", "injuries", {}),
+    ("raptors injuries", "injuries", {"team": "TOR"}),
+    ("lebron stats since dec 25, 2018", "player_averages", {"player": "LeBron James", "stats": ["pts", "reb", "ast"], "since": "2018-12-25"}),
+    ("who has the most 30-point games?", "big_game", {"line": {"pts": 30}, "most": True, "season": CURRENT_SEASON}),
+    ("who has the most 30-point games ever?", "big_game", {"line": {"pts": 30}, "most": True}),
+    ("who is breaking out this season?", "breakout", {"season": CURRENT_SEASON}),
     # a team's record when its player hits a line: the team is his own, attempts aren't makes
     ("how much do the warriors win when curry has 10 3FGA", "record",
      {"player": "Stephen Curry", "conditions": {"fg3a": 10}, "team": "GSW"}),

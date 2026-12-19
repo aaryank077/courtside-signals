@@ -217,6 +217,8 @@ def standings(conn, season=CURRENT_SEASON):
     names = champions.team_names(conn)
     rows = []
     for team, tg in g.groupby("team"):
+        # a game in progress is stored before it has a result: count finished games only
+        tg = tg[tg["wl"].isin(["W", "L"])]
         wl = list(tg["wl"])
         w, l = wl.count("W"), wl.count("L")
         last10 = wl[-10:]
