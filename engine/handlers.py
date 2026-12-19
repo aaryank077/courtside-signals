@@ -1525,6 +1525,15 @@ def breakout(params):
     return {"answer": " ".join(parts), "table": table, "data": {"jump": diff, "split": sp}}
 
 
+# retirements with comebacks, which box scores alone would count as missed
+# games: player id -> [(first day out, last day out, what it was)]
+RETIREMENTS = {
+    893: [("1993-10-06", "1995-03-18", "first retirement, to play baseball"),
+          ("1999-01-13", "2001-09-24", "second retirement")],          # Michael Jordan
+    77142: [("1991-11-07", "1996-01-29", "retired after his HIV diagnosis")],   # Magic Johnson
+}
+
+
 def availability(params):
     """How often a player has missed his team's games: this season's line
     first, then each season's games played against his team's schedule, the
@@ -1581,7 +1590,7 @@ def availability(params):
             hi = sched["date"].max() if i == len(teams) - 1 else mine["date"].max()
             have = set(mine["date"].dt.normalize())
             for dte in sched[(sched["date"] >= lo) & (sched["date"] <= hi)]["date"]:
-                strip_games.append([dte.strftime("%b %-d"), int(dte.normalize() in have)])
+                strip_games.append([dte.strftime("%b %-d"), int(dte.normalize() in have), dte.date().isoformat()])
         rows.append({"season": season, "team": "/".join(teams), "gp": played, "team_games": team_total,
                      "missed": len(missed_dates), "longest_out": best,
                      "_span": best_span, "_team": teams[-1], "_strip": strip_games})
@@ -1613,7 +1622,32 @@ def availability(params):
         dates = sorted(pd.to_datetime(sched["game_date"], format="mixed"))
         rows.append({"season": lab(y), "team": t, "gp": 0, "team_games": len(dates), "missed": len(dates),
                      "longest_out": len(dates), "_span": (dates[0], dates[-1]), "_team": t,
-                     "_strip": [[d.strftime("%b %-d"), 0] for d in dates]})
+                     "_strip": [[d.strftime("%b %-d"), 0, d.date().isoformat()] for d in dates]})
+    # retirements aren't absences: games inside one are marked retired (2) and
+    # don't count as missed (box scores can't tell the two apart, so the
+    # famous ones are listed in RETIREMENTS)
+    windows = RETIREMENTS.get(player["id"], [])
+    if windows:
+        for r in rows:
+            strip = r["_strip"]
+            for gm in strip:
+                if gm[1] == 0 and any(a <= gm[2] <= b for a, b, _ in windows):
+                    gm[1] = 2
+            counted = [gm for gm in strip if gm[1] != 2]
+            r["team_games"], r["missed"] = len(counted), sum(1 for gm in counted if gm[1] == 0)
+            best, run, start, span = 0, 0, None, None
+            for gm in counted:
+                if gm[1] == 0:
+                    run += 1
+                    start = start or gm[2]
+                    if run > best:
+                        best, span = run, (pd.Timestamp(start), pd.Timestamp(gm[2]))
+                else:
+                    run, start = 0, None
+            r["longest_out"], r["_span"] = best, span
+            r["retired"] = bool(strip) and not counted
+            if r["retired"]:
+                r["team"] = "retired"           # he wasn't on anyone's team that season
     table = pd.DataFrame(rows)
     first, last = player["full_name"], player["full_name"].split()[-1]
     nick = lambda t, ssn: champions.team_name(names, t, ssn).split()[-1]
@@ -1634,11 +1668,15 @@ def availability(params):
     elif len(cur):
         parts.append("He hasn't missed a game this season.")
     past = table[table["season"] != CURRENT_SEASON]
+    if "retired" in past:
+        past = past[~past["retired"].fillna(False).astype(bool)]
     if len(past):
         total, sched = int(past["missed"].sum()), int(past["team_games"].sum())
         worst = past.loc[past["missed"].idxmax()]
-        line = (f"Before this season he missed {total} of his teams' {sched} games ({total / sched:.0%})" if sched else "")
-        whole = past[past["gp"] == 0]
+        active = (table["season"] == CURRENT_SEASON).any()
+        line = ((f"Before this season he missed" if active else f"Over his career he missed")
+                + f" {total} of his teams' {sched} games ({total / sched:.0%})" if sched else "")
+        whole = past[(past["gp"] == 0) & (past["team_games"] >= 30)]     # a real season, not a few games before a retirement
         if len(whole):
             line += ", including all of " + " and ".join(whole["season"]) + f" ({int(whole['missed'].sum())} games)"
             worst = past[past["gp"] > 0].loc[lambda d: d["missed"].idxmax()] if (past["gp"] > 0).any() else worst
@@ -1650,11 +1688,18 @@ def availability(params):
                      + (f", including {worst['longest_out']} straight ({fmt(span[0])} to {fmt(span[1])})"
                         if span and worst["longest_out"] >= 5 else ""))
         parts.append(line + ".")
+    if windows:
+        ret = "; ".join(f"{label}, {pd.Timestamp(a).strftime('%b %Y')} to {pd.Timestamp(b).strftime('%b %Y')}"
+                        for a, b, label in windows)
+        parts.append(f"He retired {'twice' if len(windows) == 2 else 'once' if len(windows) == 1 else f'{len(windows)} times'} "
+                     f"({ret}); those games don't count as missed.")
     parts.append("Games missed for any reason (injury, rest, suspension), from box scores.")
-    show = table.drop(columns=["_span", "_team", "_strip"]).sort_values("season", ascending=False)
+    show = table.drop(columns=["_span", "_team", "_strip"] + (["retired"] if "retired" in table else []),
+                      errors="ignore").sort_values("season", ascending=False)
     chart = {"type": "availability", "player": first,
              "seasons": [{"season": r["season"], "team": r["team"], "gp": int(r["gp"]), "missed": int(r["missed"]),
-                          "games": r["_strip"]} for r in sorted(rows, key=lambda r: r["season"], reverse=True)]}
+                          "retired": bool(r.get("retired")), "games": [gm[:2] for gm in r["_strip"]]}
+                         for r in sorted(rows, key=lambda r: r["season"], reverse=True)]}
     return {"answer": " ".join(parts), "table": show,
             "data": {"missed": int(table["missed"].sum()), "current_out": current_out[0] if current_out else 0,
                      "chart": chart}}

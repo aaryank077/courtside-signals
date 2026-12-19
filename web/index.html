@@ -699,6 +699,7 @@
   .av-strip i, .av-key i { width: 6px; height: 12px; border-radius: 2px; display: inline-block; }
   .av-strip i.p, .av-key i.p { background: var(--accent); }
   .av-strip i.m, .av-key i.m { background: var(--div-hi); opacity: .85; }
+  .av-strip i.r, .av-key i.r { background: var(--border); }
   .av-strip i:hover { outline: 2px solid var(--text); outline-offset: 1px; }
   .av-strip.sk i { width: 12px; height: 16px; }
   .av-n { font: 600 12px var(--label); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
@@ -2562,18 +2563,21 @@ function renderAvailability(chart) {
     const strip = el("div", { class: "av-strip", role: "img",
       "aria-label": `${s.season}: played ${s.gp} of ${s.games.length}` },
       ...s.games.map(([date, played]) => {
-        const b = el("i", { class: played ? "p" : "m", title: `${date}: ${played ? "played" : "missed"}` });
-        b.addEventListener("mouseenter", () => { readout.textContent = `${s.season} · ${date}: ${played ? "played" : "missed"}`; });
+        const word = played === 2 ? "retired" : played ? "played" : "missed";
+        const b = el("i", { class: played === 2 ? "r" : played ? "p" : "m", title: `${date}: ${word}` });
+        b.addEventListener("mouseenter", () => { readout.textContent = `${s.season} · ${date}: ${word}`; });
         return b;
       }));
     return el("div", { class: "av-row" },
-      el("span", { class: "av-season" }, el("b", {}, s.season), el("small", {}, s.team)),
+      el("span", { class: "av-season" }, el("b", {}, s.season), el("small", {}, s.retired ? "" : s.team)),
       strip,
-      el("span", { class: "av-n" }, s.gp === 0 ? "missed the season" : `${s.gp} of ${s.games.length}`));
+      el("span", { class: "av-n" }, s.retired ? "retired" : s.gp === 0 ? "missed the season"
+        : `${s.gp} of ${s.games.filter((gm) => gm[1] !== 2).length}`));
   });
   return el("div", { class: "chart av" },
     el("p", { class: "rarity-title" }, `${chart.player}: every team game, played or missed`),
-    el("div", { class: "av-key" }, el("span", {}, el("i", { class: "p" }), "Played"), el("span", {}, el("i", { class: "m" }), "Missed")),
+    el("div", { class: "av-key" }, el("span", {}, el("i", { class: "p" }), "Played"), el("span", {}, el("i", { class: "m" }), "Missed"),
+      chart.seasons.some((s) => s.games.some((gm) => gm[1] === 2)) ? el("span", {}, el("i", { class: "r" }), "Retired") : ""),
     ...rows, readout);
 }
 
