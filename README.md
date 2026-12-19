@@ -130,7 +130,128 @@ nine-team seasons compare fairly, with this season's pace highlighted and
 seasons with incomplete box scores drawn lighter. Below it, one tile per
 decade gives the line scaled to that decade's league averages.
 
-**Findings** rotate at the top of the home page: evergreen questions answered
+**Page layout.** Three tabs. *Ask* (home) is today and questions: the games
+strip, the search box, today's headlines as questions, then every story as a
+small card and a row of tools, so a first visit shows them without leaving the
+search. *Explore* is everything to browse, one section at a time with its own
+link: Stories (`#explore`), Shot comparison (`#explore/shots`, with the two
+players in the link), Best primes (`#explore/primes`), How rare?
+(`#explore/rarity`), Young players (`#explore/young`) and Projections
+(`#explore/projections`; old `#projections` links land there). *Leaders* is
+tables: standings, the scoring race and any stat ranked.
+
+**Shot comparison** (`engine/shots.py` `compare`, `/api/shot_compare`): any two
+players since 1996-97, a season each or their careers. One line on the
+difference, the shooting splits (attempts plainly, percentages and points per
+shot colored for whoever is better), one court that switches between where
+each shoots more and where each scores more per shot, and five zones with each
+player's share of shots and points per shot. Typed questions ("Curry vs Klay
+shooting 2015-16") answer with the same view. Shot charts are fetched once per
+past season (this season once a day).
+
+**Availability and usage.** "Haliburton injury history" / "how many games has
+Embiid missed": this season's line, then games missed each season against his
+team's schedule, the longest stretch out and whether he's out now (any reason,
+from box scores), drawn as a block for every team game, played or missed, a
+row per season (a whole season missed shows as a full row). "Luka usage and turnovers" / "Luka workload": usage rate,
+turnovers a game and per play, minutes, with league ranks.
+
+**Watching the stars** (`engine/marquee.py`): a hand-picked list of about 30
+players and 14 teams most people follow, scanned every time the findings
+rebuild (every 30 minutes) for anything newsworthy: a hot or cold last 10
+games, a big change from last season, missed games, a long streak, a big swing
+from last year. The biggest finds become the "What's going on with the stars"
+story, each with the why (minutes, shots and efficiency for a player; what a
+team does differently during a streak, or which factor changed from last year), and stories that pick a subject prefer these names when they qualify.
+
+**Streaks** (`engine/streaks.py`): the exact chance of a run of k wins or
+losses in n games for a team that wins a given share. "Are the Hornets winning
+lately?" gives the last ten, the current streak, the season's longest runs
+with how often a team that good has one, and the season as W/L blocks. The
+Jordan story: his teams went 507 straight games (Nov 1990 to Nov 2001) without
+losing three in a row inside a season, about a 1-in-89 chance for teams that
+good; Curry's 500 (2013-2021) was rarer, about 1 in 7,500.
+
+**Shooting, playmaking, injuries.** "Cooper Flagg shooting": this season's
+splits against the league and last season, with his shot chart. "Cooper Flagg
+playmaking": assists, turnovers, assists per turnover and per 36, league rank,
+best passing nights. "Which teams have the biggest injury problems?": points a
+game of each team's scorers (10+ a game) missing on average, and who is out now;
+"Raptors injuries" for one team.
+
+**Game pages.** The season series in words ("Pelicans lead the season series
+3-1"), then each meeting this season: the score, what decided it (the winner's
+two biggest edges among the four factors) and each side's top scorer, the
+common thread across meetings, and the key to this game.
+
+**Story tags.** Three: This season, Trends, History.
+
+**Will a young shooter's jumper come around?** A story on the young player
+(marquee names first) whose free throws most outrun his threes, Cooper Flagg
+when written: for 308 players since 1998-99, three-point % in seasons 4-7 fit to
+early three-point and free-throw % (FT% adds to the prediction), the closest
+early profiles and what they became, and where this season's misses come from
+(corner or above the break).
+
+**Headline order.** Today's headlines rank by who they're about (marquee
+players, then marquee teams, from engine/marquee.py), then by angle and how
+many outlets ran them; fantasy and betting roundups go last.
+
+**Dates.** "LeBron stats since Dec 25, 2018", "since 2018", "from March 2024 to
+May 2024", "before 2010", "Luka stats since the trade" (his first game with
+his current team): any player question takes a date range. Seasons can be
+written "1990-1991"; old franchise names (Sonics, Bullets, Bobcats, New Jersey,
+Vancouver) count; "50-point playoff games" counts playoff games; league-wide
+advanced-stat lists ("highest usage rate") mean this season unless they say
+ever, career or season.
+
+**The nights they didn't**: how seldom the greats fell below their floor
+(LeBron under 10 points, Wilt and Russell under 10 rebounds, Curry without a
+three-point attempt): how many times, the longest run, the last time.
+
+**Story order and photos.** The timeliest stories come first and the home page
+shows four. A story without a photo gets its chart when the chart reads well at card size
+(the story says so), otherwise a type banner with its key number ("3 of 1,083",
+"Stephen Curry games without a three-point attempt"). An answer about a team or player a current story is about links
+to it ("what are the Hornets good at?" -> the Hornets story).
+
+**Team seasons.** A team and a season on their own ("cavs 2008-09", "2016
+warriors", or just "warriors" for this season) give its record and rank, point
+margin, playoff run (or "lost the Finals to…") and leading scorers. "Who has the
+most 30-point games?" means this season unless it says ever / all-time / career. Stories whose subject changes (the breakouts leader, the team
+paradox) take that subject's photo when there is one (`engine/images.py`,
+keyed "story:subject"), credited and licensed from Wikimedia Commons.
+
+**Breakouts** (`engine/breakout.py`): "Is Scottie Barnes breaking out?" splits a
+scoring jump into more minutes, more shots per minute and more points per shot
+(points a game = minutes × shots per minute × points per shot), with his last
+ten games and biggest nights; "who's breaking out?" lists the league's biggest
+jumps. A story ranks them, and a game card asks the breakout question for a
+player up 5+ points a game on last season.
+
+**Team factors in points** (`engine/team_profile.py` `point_values`): each of the
+four factors worth so many points a game against an average team, both ends.
+Team profile answers end with it, and a story picks the team best at one thing
+and losing anyway ("Why can't the Hornets win when they rebound so well?").
+
+**Live standings.** On the Leaders tab, a team playing now shows its score and
+the quarter by its name, refreshed every 30 seconds; game cards show the
+quarter, not the clock. Standings count finished games only.
+
+**Headline questions** fit the story: an injury asks for the player's injury
+history (then his season); a return, his last games and the history; a feature
+reads its angle from the headline ("dominance is historic -- but dangerous":
+usage and turnovers; health words: injury history; shooting words: his
+shooting); a team on a run, what it's good at. Checks keep misreadings out: a
+headline that names no player gives the team's numbers, not anyone's line
+("Hornets hit 23 3-pointers"), and no stat can beat its single-game record.
+
+**How rare?** A stat line in (points, rebounds, assists, threes, steals,
+blocks), the rarity question out, answered on Ask in plain words: this season,
+how many times before and by whom, the last time, and what the same standout
+night looked like in other decades.
+
+**Findings** are the Stories in Explore (the newest also leads the home page's Explore row): evergreen questions answered
 from the data, each with a chart, a button to ask it, and a short article
 ("Read the story", also linkable as `#story/<id>`) that walks from the most
 basic statistic to the most telling one in bite-size sections with charts.
@@ -153,7 +274,7 @@ rosters for recent players:
 The 40-point story is about who scores them, not how many: since the merger,
 how many different players and teams had one each season and the top three
 scorers' share of them (about twice as many players lately, the top three's
-share halved, win rate unchanged). The other findings track how often
+share halved, win rate unchanged, and the share by players who weren't All-Stars at the time unchanged too). The other findings track how often
 20-rebound and 8-three games happen: raw counts, then scaled to today's league size, by decade, who is doing
 it, and this season's pace. The 20-rebound story starts at the ABA merger
 (1976-77: one league, the same box-score stats) and explains why they faded,
@@ -161,7 +282,7 @@ counting games at a 20-rebounds-per-36-minutes pace in 27+ minutes, which takes
 falling minutes out of it: about four-fifths of the drop since the late 1970s,
 and all of it since the 2000s (`engine/rebounding.py`).
 
-Nothing on the home page or the Projections tab is computed while a visitor
+Nothing on the home page or the Explore tab is computed while a visitor
 waits. The server builds findings, headlines and projections in the
 background at startup, saves them in `cache/`, serves the latest copy at once
 (about 3 ms), and rebuilds each shortly before it goes stale: findings every
@@ -231,7 +352,7 @@ from 1996-97 on; this season's chart is fetched weekly, old ones once); and how
 the comparison's career went. Single-season record chases (none likely most
 years) sit collapsed at the bottom (`engine/contemporary.py`).
 
-**Best three-year primes** (Leaders tab, `engine/primes.py`): every star's
+**Best three-year primes** (Explore tab, `engine/primes.py`): every star's
 seasons (an All-NBA pick, a top-five MVP finish or three All-Star games) scored
 in four groups, and each player's best three straight seasons ranked:
 team (championship, Finals MVP), honors (MVP 1st/2nd/3rd, Defensive Player
@@ -243,7 +364,8 @@ against its own league) and records (team's win % above .500, playoff wins). By 
 can appear more than once, for stretches that share no season (Jordan's first and
 second three-peats both make the top two); a switch (off by default) limits it to each player's best.
 Four preset formulas (Balanced, Rings first, Honors, Numbers only), every
-weight editable, and an era filter. Built from the Basketball-Reference zip on
+weight editable, any season range (From/To, or era shortcuts) and a stretch of
+2 to 5 seasons. Built from the Basketball-Reference zip on
 each `seed.py --advanced` run, plus stored titles, Finals MVPs and playoff
 games; the page does the math, so changing a weight re-ranks at once.
 

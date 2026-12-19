@@ -126,6 +126,47 @@
   .kicker::after { content: ""; flex: 1; height: 1px; background: var(--border); }
   .kicker .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
+  /* Explore: one page for everything to browse, a section at a time */
+  .xp-nav { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 4px 0 22px; overflow-x: auto; scrollbar-width: none; }
+  .xp-nav::-webkit-scrollbar { display: none; }
+  .xp-nav button { flex: none; font: 600 14px var(--label); color: var(--muted); background: none; border: 0; cursor: pointer;
+                   padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px;
+                   transition: color .18s ease, border-color .18s ease; }
+  .xp-nav button:hover { color: var(--text); }
+  .xp-nav button[aria-current="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  .xp-intro { color: var(--muted); font-size: 14px; margin: 0 0 16px; max-width: 640px; }
+  .xp-panel.view-in { animation: viewin .2s ease; }
+  .xp-stories { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+  .xs-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+             display: flex; flex-direction: column; }
+  .xs-card .xs-photo { height: 200px; overflow: hidden; background: var(--raised); }
+  .xs-card .xs-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .xs-card .xs-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .xs-card .tag { align-self: flex-start; margin: 0; }
+  .xs-card h3 { font: 600 22px/1.15 var(--display); margin: 0; }
+  .xs-card .finding { font: 500 15px/1.4 var(--display); margin: 0; }
+  .xs-card .xs-chart { margin-top: 4px; }
+  .xs-card .xs-chart .series-unit { display: none; }
+  .xs-card .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; }
+  .xs-card .read-btn { background: var(--accent); color: var(--on-accent); }
+  /* the home page's way in: a row of cards */
+  .xp-teaser { margin-top: 40px; }
+  body.answered .xp-teaser { display: none; }
+  .kicker-link { order: 3; font: 600 12px var(--label); letter-spacing: .04em; text-transform: none; color: var(--accent); text-decoration: none; }
+  .kicker-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .xp-teaser .kicker::after { order: 2; }
+  .xp-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 900px) { .xp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .xp-card { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px;
+             cursor: pointer; color: var(--text); display: flex; flex-direction: column; gap: 6px; min-height: 128px;
+             transition: border-color .18s ease, transform .18s ease; }
+  .xp-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .xp-card .xc-k { font: 600 11px var(--label); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .xp-card b { font: 600 17px/1.2 var(--display); }
+  .xp-card span.xc-d { font: 500 13px/1.4 var(--label); color: var(--muted); }
+  .xp-card .xc-go { margin-top: auto; font: 600 12px var(--label); color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .xp-card, .xp-card:hover { transition: none; transform: none; } }
+
   /* findings: a rotating feature at the top of the home page */
   .findings { margin-top: 40px; }
   body.answered .findings { display: none; }
@@ -213,6 +254,15 @@
   .hicon.trophy { color: var(--accent-2); }
   .hicon.select { color: var(--accent); }
   .games { margin-top: 28px; }
+  .gmeet { margin-top: 18px; }
+  .gm-row { display: grid; grid-template-columns: 56px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .gm-date { font: 600 12px var(--label); color: var(--muted); padding-top: 3px; }
+  .gm-row b { font: 600 16px var(--display); }
+  .gm-row p { margin: 2px 0; font: 400 14px/1.45 var(--body); }
+  .gm-row small { font: 500 12px var(--label); color: var(--muted); }
+  .gm-key { font: 600 14px var(--label); margin: 8px 0 0; }
+  .gseries { margin: 4px 0 0; font: 600 11px var(--label); color: var(--muted); letter-spacing: .02em; }
+  .gseries.big { font-size: 14px; text-align: center; margin: 10px 0 0; }
   .wl-chips { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: 2px; }
   .wl-chips i { font: 700 9px/1 var(--label); font-style: normal; width: 14px; height: 14px; border-radius: 3px;
               display: inline-grid; place-items: center; color: var(--on-accent); }
@@ -434,6 +484,7 @@
   .rarity .cut { stroke: var(--surface); stroke-width: 2; }
   .rarity .over { font-size: 10px; fill: var(--text); }
   .rarity .now-label { font-size: 12px; fill: var(--text); font-weight: 600; }
+  .rarity-sub { font: 500 12px/1.45 var(--label); color: var(--muted); margin: -4px 0 8px; max-width: 640px; }
   .rarity-title { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
   .eras { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 14px; }
   .era { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
@@ -448,7 +499,7 @@
   .tabs a:hover { color: var(--text); background: var(--accent-soft); }
   .tabs a[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
   body.on-proj .hero, body.on-proj .findings, body.on-proj .signals, body.on-proj .result,
-  body.on-proj .explore, body.on-proj .history, body.on-proj .games { display: none !important; }
+  body.on-proj .explore, body.on-proj .history, body.on-proj .games, body.on-proj .xp-teaser { display: none !important; }
   /* leaders tab */
   /* trade breakdown */
   .tr-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
@@ -550,6 +601,110 @@
                     transition: background-color .18s ease, width .18s ease; }
   .yc-dots button[aria-current="true"] { background: var(--p1); width: 18px; border-radius: 4px; }
   @media (prefers-reduced-motion: reduce) { .yc-track { scroll-behavior: auto; } }
+  /* shot comparison: one court, a switch between where they shoot and where they score */
+  .sc { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 22px; margin-top: 6px; }
+  @media (max-width: 760px) { .sc { padding: 16px; } }
+  .sc-mode { display: flex; justify-content: center; margin: 0 0 6px; }
+  .sc-court-note { font: 500 12px var(--label); color: var(--muted); text-align: center; margin: 2px 0 0; }
+  .sz { display: grid; grid-template-columns: 120px 1fr; column-gap: 10px; row-gap: 3px; align-items: center;
+        padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .sz-name { grid-row: span 2; font: 600 13px var(--label); }
+  .sz-line { display: grid; grid-template-columns: minmax(60px, 1fr) auto; gap: 8px; align-items: center; }
+  .sz-bar { height: 8px; background: var(--raised); border-radius: 4px; overflow: hidden; }
+  .sz-bar i { display: block; height: 100%; border-radius: 4px; }
+  .sz-bar.a i { background: var(--p1); } .sz-bar.b i { background: var(--p2); }
+  .sz-n { font: 500 12px var(--label); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sz-n b { color: var(--text); font-weight: 600; }
+  @media (max-width: 420px) { .sz { grid-template-columns: 86px 1fr; } }
+  .yc-zone .pps { font: 500 11px var(--label); color: var(--muted); }
+  .yc-zone .pps b { color: var(--text); font-weight: 600; }
+  .sc-tool { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 12px; align-items: end; margin-bottom: 14px; }
+  @media (max-width: 760px) { .sc-tool { grid-template-columns: 1fr; } .sc-tool .yc-vs { display: none; } }
+  .sc-pick { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 6px; position: relative; }
+  .sc-pick label { grid-column: 1 / -1; font: 600 11px var(--label); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .sc-pick input, .sc-pick select { font: 500 14px var(--body); padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border);
+                                    background: var(--surface); color: var(--text); min-width: 0; }
+  .sc-pick.a input { border-bottom: 3px solid var(--p1); } .sc-pick.b input { border-bottom: 3px solid var(--p2); }
+  .sc-pick ul { position: absolute; z-index: 6; left: 0; right: 126px; top: 100%; margin: 4px 0 0; padding: 4px; list-style: none;
+                background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .15); }
+  .sc-pick li { padding: 7px 10px; border-radius: 7px; cursor: pointer; display: flex; justify-content: space-between; font: 500 14px var(--label); }
+  .sc-pick li small { color: var(--muted); }
+  .sc-pick li[aria-selected="true"], .sc-pick li:hover { background: var(--raised); }
+  .sc-go { font: 600 14px var(--label); padding: 10px 18px; border-radius: 999px; border: 0; background: var(--accent);
+           color: var(--on-accent); cursor: pointer; }
+  .sc-go:disabled { opacity: .5; cursor: default; }
+  .sc-ideas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+  .sc-ideas span { font: 600 11px var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); align-self: center; margin-right: 4px; }
+  .sc-ideas button { font: 500 12px var(--label); border: 1px solid var(--border); background: var(--surface); color: var(--text);
+                     border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+  .sc-ideas button:hover { border-color: var(--accent); }
+  /* how rare was that night: a stat line in, a question out */
+  .rr { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 14px; }
+  .rr-fields { display: flex; flex-wrap: wrap; gap: 10px; }
+  .rr-fields label { display: grid; gap: 4px; font: 600 11px var(--label); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .rr-fields input { width: 78px; font: 600 20px var(--label); padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border);
+                     background: var(--surface); color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
+  .rr-fields input:focus { border-color: var(--accent); outline: none; }
+  /* the home page's ways in: stories and tools, under the search */
+  .home-stories { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 900px) { .home-stories { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .hs-card { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+             cursor: pointer; color: var(--text); display: flex; flex-direction: column; padding: 0;
+             transition: border-color .18s ease, transform .18s ease; }
+  .hs-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .hs-card .hs-img { height: 110px; background: var(--raised); overflow: hidden; }
+  .hs-card .hs-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hs-card .hs-img .series-unit { display: none; }
+  .hs-card .hs-img .series { padding: 8px 10px 0; }
+  .hs-card .hs-img .readout, .hs-card .hs-img .court-readout { display: none; }
+  .thumb-chart { height: 100%; padding: 8px 12px 0; box-sizing: border-box; background: var(--surface); overflow: hidden; }
+  .thumb-chart .series-unit, .thumb-chart .readout { display: none; }
+  .xs-photo .thumb-chart { padding: 14px 18px 4px; }
+  /* a story's type banner, when it has no photo */
+  .banner { height: 100%; box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; justify-content: center; gap: 4px;
+            background: linear-gradient(135deg, var(--accent) 0%, color-mix(in oklab, var(--accent) 70%, #000) 100%); color: var(--on-accent); }
+  .banner .bk { font: 600 10px var(--label); letter-spacing: .14em; text-transform: uppercase; opacity: .75; }
+  .banner b, .hs-card .banner b { font: 600 clamp(26px, 3vw, 36px)/1 var(--display); letter-spacing: -.01em; }
+  .banner.long b, .hs-card .banner.long b { font-size: clamp(20px, 2.2vw, 28px); white-space: nowrap; }
+  .banner .bs { font: 500 12px/1.35 var(--label); opacity: .9; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .xs-card .xs-photo .banner b { font-size: clamp(34px, 4vw, 48px); }
+  .xs-photo .banner .bs { font-size: 14px; }
+  .hs-card .hs-img .pairs, .hs-card .hs-img .dv, .hs-card .hs-img .chart { transform: scale(.62); transform-origin: top left; width: 160%; padding: 6px 8px; }
+  .hs-card .hs-body { padding: 10px 12px 12px; display: grid; gap: 4px; }
+  .hs-card .xc-k { font: 600 10px var(--label); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .hs-card b { font: 600 16px/1.2 var(--display); }
+  .home-tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  @media (max-width: 900px) { .home-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .ht-card { text-align: left; background: none; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; cursor: pointer;
+             color: var(--text); display: grid; gap: 2px; transition: border-color .18s ease, background-color .18s ease; }
+  .ht-card:hover { border-color: var(--accent); background: var(--surface); }
+  .ht-card b { font: 600 14px var(--label); }
+  .ht-card span { font: 500 12px/1.35 var(--label); color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { .hs-card, .hs-card:hover { transition: none; transform: none; } }
+  /* diverging bars: helps right of the line, hurts left */
+  .dv { display: grid; gap: 8px; }
+  .dv-row { display: grid; grid-template-columns: 110px 1fr 54px; gap: 10px; align-items: center; font: 500 13px var(--label); cursor: default; }
+  .dv-track { position: relative; height: 16px; }
+  .dv-zero { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .5; }
+  .dv-bar { position: absolute; top: 0; bottom: 0; }
+  .dv-bar.pos { background: var(--div-lo); border-radius: 0 4px 4px 0; }
+  .dv-bar.neg { background: var(--div-hi); border-radius: 4px 0 0 4px; }
+  .dv-val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* games played and missed: a block per team game */
+  .av { display: grid; gap: 6px; }
+  .av-row { display: grid; grid-template-columns: 74px 1fr 92px; gap: 10px; align-items: center; }
+  .av-season b { display: block; font: 600 13px var(--label); }
+  .av-season small { font: 500 11px var(--label); color: var(--muted); }
+  .av-strip { display: flex; flex-wrap: wrap; gap: 2px; }
+  .av-strip i, .av-key i { width: 6px; height: 12px; border-radius: 2px; display: inline-block; }
+  .av-strip i.p, .av-key i.p { background: var(--accent); }
+  .av-strip i.m, .av-key i.m { background: var(--div-hi); opacity: .85; }
+  .av-strip i:hover { outline: 2px solid var(--text); outline-offset: 1px; }
+  .av-strip.sk i { width: 12px; height: 16px; }
+  .av-n { font: 600 12px var(--label); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .av-key { display: flex; gap: 14px; font: 500 12px var(--label); color: var(--muted); margin-bottom: 4px; }
+  .av-key i { margin-right: 5px; vertical-align: -2px; }
+  @media (max-width: 640px) { .av-row { grid-template-columns: 56px 1fr; } .av-n { grid-column: 2; text-align: left; } .av-strip i { width: 5px; height: 10px; } }
   /* record chases: a quiet list at the bottom */
   .chases-quiet { margin-top: 40px; border-top: 1px solid var(--border); padding-top: 10px; }
   .chases-quiet summary { cursor: pointer; font: 600 13px var(--label); color: var(--muted); list-style: none; }
@@ -571,6 +726,15 @@
   .lb-conf .lb-table th, .lb-points .lb-table th { padding: 6px 4px; }
   .lb-conf tr.cut td { border-bottom: 2px solid var(--muted); }
   .lb-conf .pos { color: var(--accent); } .lb-conf .neg { color: var(--div-hi); }
+  .lb-live { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 7px; border-radius: 999px;
+             font: 700 11px var(--label); font-variant-numeric: tabular-nums; background: var(--raised); color: var(--text); white-space: nowrap; }
+  .lb-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--div-hi); animation: livepulse 1.6s ease-in-out infinite; }
+  .lb-live[hidden] { display: none; }
+  .lb-live small { font-weight: 500; color: var(--muted); font-size: 10px; }
+  .lb-live.up { color: var(--accent); }
+  @keyframes livepulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .lb-live i { animation: none; } }
+  @media (max-width: 640px) { .lb-live small { display: none; } }
   .lb-points { margin-bottom: 26px; }
   .lb-points ol { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 28px; }
   @media (max-width: 640px) { .lb-points ol { columns: 1; } }
@@ -628,6 +792,11 @@
   .pr-intro { color: var(--muted); font-size: 14px; margin: -4px 0 12px; max-width: 640px; }
   .pr-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
   .pr-eras { flex-wrap: wrap; }
+  .pr-range { align-items: center; font: 600 13px var(--label); color: var(--muted); }
+  .pr-range label { display: inline-flex; align-items: center; gap: 6px; }
+  .pr-range select { font: 600 13px var(--label); padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+                     background: var(--surface); color: var(--text); }
+  .pr-len-label { margin-left: 8px; }
   .seg button.pr-custom { cursor: default; }
   /* an on/off switch, like a phone's settings */
   .pr-switch { display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--label); color: var(--muted); cursor: pointer; }
@@ -747,7 +916,8 @@
   @media (max-width: 640px) { .tabs { margin-right: 6px; } .tabs a { padding: 6px 8px; } .live { display: none; } }
   /* stories: each finding as a short article */
   body.on-story .hero, body.on-story .findings, body.on-story .signals, body.on-story .result,
-  body.on-story .explore, body.on-story .history, body.on-story .projections { display: none !important; }
+  body.on-story .explore, body.on-story .history, body.on-story .xp, body.on-story .leaders,
+  body.on-story .games, body.on-story .xp-teaser { display: none !important; }
   .reader { max-width: 720px; margin: 0 auto; padding: 28px 0 64px; }
   .reader .tag { display: inline-flex; }
   .reader > .back { display: block; }
@@ -820,20 +990,73 @@
     </a>
     <nav class="tabs" aria-label="Sections">
       <a href="/" data-tab="ask" aria-current="page">Ask</a>
+      <a href="#explore" data-tab="explore">Explore</a>
       <a href="#leaders" data-tab="leaders">Leaders</a>
-      <a href="#projections" data-tab="projections">Projections</a>
     </nav>
     <span class="live"><i></i><span id="season-badge">Live stats</span></span>
   </header>
   <main id="main">
 
-  <section class="projections" id="projections" hidden>
+  <section class="xp" id="xp" hidden>
     <header class="proj-head">
-      <h1>Projections</h1>
-      <p>Not who, but when. Each estimate comes from a model built on the league's whole history, checked
-         against what actually happened, and explained step by step: open any card to see how it was made.</p>
+      <h1>Explore</h1>
+      <p>Things to browse: stories the numbers tell, the best primes ever, who today's young players are tracking like,
+         and what the models say is coming.</p>
     </header>
-    <div id="proj-body"><p class="status">Running the models: this takes about a minute the first time each day…</p></div>
+    <nav class="xp-nav" id="xp-nav" aria-label="Explore sections">
+      <button type="button" data-panel="stories" aria-current="true">Stories</button>
+      <button type="button" data-panel="shots">Shot comparison</button>
+      <button type="button" data-panel="primes">Best primes</button>
+      <button type="button" data-panel="rarity">How rare?</button>
+      <button type="button" data-panel="young">Young players</button>
+      <button type="button" data-panel="projections">Projections</button>
+    </nav>
+    <div class="xp-panel" data-panel="stories">
+      <p class="xp-intro">Short reads built on the league's box scores, each with the method behind it.</p>
+      <div class="xp-stories" id="xp-stories"><p class="status">Loading…</p></div>
+    </div>
+    <div class="xp-panel" data-panel="shots" hidden>
+      <p class="xp-intro">Any two players since 1996-97, a season each or their careers: where on the court they shoot,
+        and how well from each spot.</p>
+      <div class="sc-tool" id="sc-form"><p class="status">Loading players…</p></div>
+      <div class="sc-ideas" id="sc-ideas"></div>
+      <div id="sc-out"></div>
+    </div>
+    <div class="xp-panel" data-panel="primes" hidden>
+      <p class="xp-intro">Points for what a player won and how far above his league he played, over a stretch of straight seasons.
+        Pick a formula or set your own weights.</p>
+    <div class="pr-controls">
+      <div class="seg" role="group" aria-label="Formula" id="pr-preset"></div>
+      <div class="seg pr-eras" role="group" aria-label="Era" id="pr-era"></div>
+    </div>
+    <div class="pr-controls pr-range">
+      <label>From <select id="pr-from" aria-label="First season"></select></label>
+      <label>to <select id="pr-to" aria-label="Last season"></select></label>
+      <span class="pr-len-label">Stretch</span>
+      <div class="seg" role="group" aria-label="Seasons in a stretch" id="pr-len"></div>
+      <label class="pr-switch"><span>One stretch per player</span>
+        <button type="button" role="switch" aria-checked="false" id="pr-one" aria-label="One stretch per player"><i></i></button>
+      </label>
+    </div>
+    <details class="pr-weights" id="pr-weights"><summary>Adjust the weights</summary><div class="pr-groups" id="pr-groups"></div></details>
+    <div id="pr-body"><p class="status">Loading…</p></div>
+    </div>
+    <div class="xp-panel" data-panel="rarity" hidden>
+      <p class="xp-intro">Type a stat line and see how often it has happened: this season, in history, by whom, and the last time.</p>
+      <form class="rr" id="rr-form">
+        <div class="rr-fields" id="rr-fields"></div>
+        <button type="submit" class="sc-go">How rare?</button>
+      </form>
+      <div class="sc-ideas" id="rr-ideas"></div>
+    </div>
+    <div class="xp-panel" data-panel="young" hidden>
+      <div id="xp-young"><p class="status">Loading…</p></div>
+    </div>
+    <div class="xp-panel" data-panel="projections" hidden>
+      <p class="xp-intro">Not who, but when. Each estimate comes from a model built on the league's whole history, checked
+         against what actually happened, and explained step by step: open any card to see how it was made.</p>
+      <div id="proj-body"><p class="status">Running the models: this takes about a minute the first time each day…</p></div>
+    </div>
   </section>
 
   <section class="leaders" id="leaders" hidden>
@@ -846,7 +1069,7 @@
       <div class="lb-conf" id="lb-west"></div>
     </div>
     <div class="lb-points" id="lb-points"></div>
-    <h2 class="kicker lb-explore"><span class="dot"></span>Explore any stat</h2>
+    <h2 class="kicker lb-explore"><span class="dot"></span>Rank any stat</h2>
     <div class="lb-controls">
       <div class="seg" role="group" aria-label="Players or teams" id="lb-who">
         <button type="button" data-v="players" aria-pressed="true">Players</button>
@@ -869,18 +1092,6 @@
     <div class="lb-chips" id="lb-chips"></div>
     <div id="lb-body"><p class="status">Loading…</p></div>
 
-    <h2 class="kicker pr-head" id="primes"><span class="dot"></span>Best three-year primes</h2>
-    <p class="pr-intro">Points for what a player won and how far above his league he played, over three straight seasons.
-      Pick a formula or set your own weights.</p>
-    <div class="pr-controls">
-      <div class="seg" role="group" aria-label="Formula" id="pr-preset"></div>
-      <div class="seg pr-eras" role="group" aria-label="Era" id="pr-era"></div>
-      <label class="pr-switch"><span>One stretch per player</span>
-        <button type="button" role="switch" aria-checked="false" id="pr-one" aria-label="One stretch per player"><i></i></button>
-      </label>
-    </div>
-    <details class="pr-weights" id="pr-weights"><summary>Adjust the weights</summary><div class="pr-groups" id="pr-groups"></div></details>
-    <div id="pr-body"><p class="status">Loading…</p></div>
   </section>
 
   <article class="reader" id="story" hidden aria-live="polite"></article>
@@ -907,17 +1118,6 @@
     </form>
   </section>
 
-  <section class="findings" id="findings" hidden aria-roledescription="carousel" aria-label="Findings">
-    <h2 class="kicker"><span class="dot"></span>Findings
-      <span class="controls">
-        <span class="dots" id="findings-dots"></span>
-        <button type="button" class="arrow" id="findings-prev" aria-label="Previous finding">‹</button>
-        <button type="button" class="arrow" id="findings-next" aria-label="Next finding">›</button>
-      </span>
-    </h2>
-    <div class="slides" id="findings-slides"></div>
-  </section>
-
   <section class="signals" id="signals" hidden>
     <h2 class="kicker"><span class="dot"></span><span class="signals-label">From today's headlines</span>
       <span class="controls">
@@ -926,6 +1126,13 @@
       </span>
     </h2>
     <div class="ticker" id="signals-list"></div>
+  </section>
+
+  <section class="xp-teaser" id="xp-teaser">
+    <h2 class="kicker"><span class="dot"></span>Stories from the numbers
+      <a class="kicker-link" href="#explore" data-xp="stories">All stories →</a></h2>
+    <div class="home-stories" id="home-stories"></div>
+    <div class="home-tools" id="home-tools"></div>
   </section>
 
 
@@ -945,22 +1152,22 @@
 
 <script>
 const EXAMPLES = [
-  { title: "Players", blurb: "Averages, splits, recent form, head to head", items: [
-    "Curry vs Luka points per game",
-    "How has Wembanyama played lately?",
-    "Anthony Edwards scoring average at home vs away" ] },
-  { title: "Big nights", blurb: "How rare a stat line is, now and in other eras", items: [
-    "How rare is a 46-point, 15-rebound game?",
-    "LeBron career high",
-    "What's Luka's record when he scores 40+?" ] },
-  { title: "Shot value", blurb: "Points per shot by spot vs a league-average shooter", items: [
-    "Where does Julius Randle shoot best?",
-    "Curry points per shot from the corner three",
-    "Randle points per shot at the buzzer" ] },
-  { title: "History", blurb: "Records, streaks, All-NBA, the long view", items: [
-    "Jokic's longest streak of triple-doubles",
+  { title: "Players & teams", blurb: "What a player means to his team, and what a team is made of", items: [
+    "How much do the Warriors win when Curry takes 10 threes?",
+    "What do the Lakers struggle with?",
+    "Which team does LeBron lose the most to?" ] },
+  { title: "Big nights", blurb: "How rare a stat line is, who does it, and what it costs", items: [
+    "How rare is a 40-point triple-double?",
+    "Who has the most 40-point games this season?",
+    "Luka Dončić usage and turnovers" ] },
+  { title: "Shooting", blurb: "Where players shoot, and how well, spot by spot", items: [
+    "Curry vs Klay shooting 2015-16",
+    "Where does Wembanyama shoot best?",
+    "Curry points per shot from the corner three" ] },
+  { title: "History", blurb: "Records, chases, health and the long view", items: [
+    "Where does Wemby rank all-time in blocks?",
     "Will anyone beat Curry's 3-point record?",
-    "Are superstars older now than earlier?" ] },
+    "How many games has Embiid missed?" ] },
 ];
 
 const LABELS = {
@@ -1331,7 +1538,7 @@ function renderRarity(chart) {
     const who = r.leader ? ` (${r.leader_games === r.games ? "all" : r.leader_games} by ${r.leader})` : "";
     const pace = now && chart.partial ? " so far; on pace for" : ",";
     const range = now && chart.partial && r.range ? ` (likely ${r.range[0]} to ${r.range[1]}: ${r.games} game${r.games === 1 ? "" : "s"} is a small sample)` : "";
-    const text = `${r.season}: ${r.games} game${r.games === 1 ? "" : "s"}${who}${pace} ${r.rate} per season at today's league size${range}` +
+    const text = `${r.season}: ${r.games} game${r.games === 1 ? "" : "s"}${who}${pace} about ${r.rate} in a 30-team, 82-game season${range}` +
       (r.recorded ? "" : " (box scores incomplete: a floor)");
     g.append(svg("title", {}, text));
     g.addEventListener("mouseenter", () => { readout.textContent = text; });
@@ -1339,8 +1546,8 @@ function renderRarity(chart) {
     root.append(g);
     if (now) root.append(svg("text", { class: "now-label", x: W - R, y: r.games ? Math.max(T - 6, top - 6) : T - 6,
                                        "text-anchor": "end" },
-      r.games ? `${r.season}${chart.partial ? " pace" : ""}: ${r.rate}` +
-                (chart.partial && r.range ? ` (${r.range[0]}–${r.range[1]})` : "") : `${r.season}: none yet`));
+      r.games ? (chart.partial ? `${r.season}: on pace for about ${Math.round(r.rate)}` : `${r.season}: ${r.rate}`)
+              : `${r.season}: none yet`));
   });
   const legend = el("div", { class: "legend" },
     el("span", {}, el("i", { style: "background: var(--accent)" }), chart.partial ? "This season, on pace" : "This season"),
@@ -1351,14 +1558,16 @@ function renderRarity(chart) {
   if (rows.some((r) => r.games && !r.recorded))
     legend.append(el("span", {}, el("i", { style: "background: var(--muted); opacity: .25" }), "Incomplete box scores (a floor)"));
   const out = el("div", { class: "chart rarity" },
-    el("p", { class: "rarity-title" }, `Games with ${chart.line}, per season at today's league size (30 teams × 82 games)`),
+    el("p", { class: "rarity-title" }, `How often ${chart.line} happens each season`),
+    el("p", { class: "rarity-sub" }, "Older seasons had fewer teams and games, so each one is counted as if it had today's 30 teams playing 82 games."),
     root, readout, legend);
   const eras = chart.eras.filter((e) => !chart.current.startsWith(e.decade.slice(0, 3)));
   if (eras.length) out.append(el("p", { class: "rarity-title", style: "margin-top: 16px" },
-    "The same line scaled to each decade's league averages"),
+    "The same standout night in other decades"),
+    el("p", { class: "rarity-sub" }, "Each decade had more or less scoring, rebounding and passing; this is what matched the same night then, and how many games reached it."),
     el("div", { class: "eras" }, ...eras.map((e) => el("div", { class: "era" },
       el("b", {}, e.decade), el("span", {}, e.equivalent),
-      el("small", {}, e.games == null ? "" : `${e.games} such game${e.games === 1 ? "" : "s"} then`)))));
+      el("small", {}, e.games == null ? "" : `${e.games} game${e.games === 1 ? "" : "s"} reached it`)))));
   return out;
 }
 
@@ -1405,7 +1614,8 @@ function render(data) {
   scoreboard.append(body);
 
   const card = el("article", { class: "card" }, scoreboard);
-  const renderers = { court: renderCourt, rarity: renderRarity, multiples: renderMultiples, horizon: renderHorizon, trends: renderTrends, honors: renderHonors, pairs: renderPairs, courts: renderCourts, shot_diff: renderShotDiff, trade: renderTrade };
+  const renderers = { court: renderCourt, rarity: renderRarity, multiples: renderMultiples, horizon: renderHorizon, trends: renderTrends, honors: renderHonors, pairs: renderPairs, courts: renderCourts, shot_diff: renderShotDiff, shot_compare: renderShotCompare, trade: renderTrade, availability: renderAvailability, streak: renderStreak,
+                      bars: renderBars, diverging: renderDiverging };
   if (data.chart) card.append(el("div", { class: "panel" }, (renderers[data.chart.type] || renderChart)(data.chart)));
   if (data.rows.length) card.append(el("div", { class: "panel" }, renderTable(data)));
   if (data.method && data.method.length) card.append(el("div", { class: "panel" }, renderMethod(data.method)));
@@ -1413,6 +1623,8 @@ function render(data) {
                                  "Read the full story →"));
   if (data.game) body.append(el("button", { type: "button", class: "explore-btn story-link", onclick: () => openGame(data.game) },
                                 "Open the game preview →"));
+  if (data.related) body.append(el("button", { type: "button", class: "explore-btn story-link read-btn",
+    onclick: () => openStory(data.related.id) }, `Read the story: ${data.related.title} →`));
   if (data.leaders && data.leaders.stat) body.append(el("button", { type: "button", class: "explore-btn story-link",
     onclick: () => openLeaders(data.leaders.stat, data.leaders.scope, data.leaders.per) }, "See the full leaderboard →"));
   result.replaceChildren(card);
@@ -1684,7 +1896,7 @@ function renderSeries(chart) {
     dot.append(svg("title", {}, `${chart.current.season} pace: ${chart.current.value}`));
     root.append(dot, svg("text", { class: "pace-label", x: cx - 8, y: cy - 10, "text-anchor": "end" }, `this season's pace: ${Math.round(chart.current.value)}`));
   }
-  return el("div", { class: "series" }, el("p", { class: "series-unit" }, chart.label || `Games per season at today's league size, ${pts[0].season.slice(0, 4)} to now`), root);
+  return el("div", { class: "series" }, el("p", { class: "series-unit" }, chart.label || `Games per season (as if every season had 30 teams and 82 games), ${pts[0].season.slice(0, 4)} to now`), root);
 }
 
 // "when will the record fall?": chance it has fallen by each year
@@ -1768,41 +1980,62 @@ function photo(img) {
   return el("figure", { class: "photo" }, pic, el("figcaption", {}, el("span", {}, img.caption), credit));
 }
 
+// a story without a photo gets a type banner: its key number, big, and a line
+// on what it is ("3 of 1,083" / "Stephen Curry games without a three-point attempt")
+// what goes at the top of a story card: its photo; its chart when the story
+// says the chart reads well small (f.thumb === "chart"); otherwise its banner
+function storyThumb(f, charts) {
+  if (f.thumb === "chart" && f.chart && charts[f.chart.type]) return el("div", { class: "thumb-chart" }, charts[f.chart.type](f.chart));
+  return storyBanner(f);
+}
+function storyBanner(f) {
+  const b = f.banner || { big: f.kicker, small: f.headline };
+  // a long figure ("29.5% → 34.6%") steps down a size so it stays on one line
+  return el("div", { class: "banner" + (String(b.big).length > 11 ? " long" : "") }, el("b", {}, b.big),
+            el("span", { class: "bs" }, b.small));   // the card shows the kicker
+}
+
+// Explore > Stories: every finding as a card; the home page's teaser row
+// leads with the newest one
 async function loadFindings() {
-  try {
-    const items = await loadFindingsData();
-    if (!Array.isArray(items) || !items.length) return;
-    const charts = { multiples: renderMultiples, series: renderSeries, bars: renderBars, lines: renderLines };
-    $("findings-slides").replaceChildren(...items.map((f, i) => {
-      const text = el("div", {},
+  const items = await loadFindingsData();
+  const charts = { multiples: renderMultiples, series: renderSeries, bars: renderBars, lines: renderLines, diverging: renderDiverging,
+                   pairs: renderPairs };
+  if (Array.isArray(items) && items.length) {
+    $("xp-stories").replaceChildren(...items.map((f) => el("article", { class: "xs-card" },
+      el("div", { class: "xs-photo" }, f.image ? el("img", { src: f.image.src, alt: f.image.alt, loading: "lazy",
+                                                       style: `object-position: ${f.image.position || "50% 20%"}` }) : storyThumb(f, charts)),
+      el("div", { class: "xs-body" },
         el("span", { class: "tag" }, f.kicker),
         el("h3", {}, f.title),
         el("p", { class: "finding" }, f.headline),
-        el("p", { class: "detail" }, f.detail),
+        "",
         el("div", { class: "actions" },
           f.article ? el("button", { type: "button", class: "explore-btn read-btn", onclick: () => openStory(f.id) }, "Read the story →") : "",
-          el("button", { type: "button", class: "explore-btn", onclick: () => askQuestion(f.ask) }, "Ask it →")));
-      const chart = (charts[f.chart.type] || (() => el("div")))(f.chart);
-      const attrs = { class: "slide" + (f.image ? " has-photo" : ""), "aria-roledescription": "slide",
-                      "aria-label": `${i + 1} of ${items.length}` };
-      if (!f.image) return el("article", attrs, text, chart);
-      return el("article", attrs, photo(f.image), el("div", { class: "slide-main" }, text, chart));
-    }));
-    $("findings-dots").replaceChildren(...items.map((f, i) =>
-      el("button", { type: "button", "aria-label": `Show finding ${i + 1}: ${f.title}`, onclick: () => { showFinding(i); startRotation(); } })));
-    $("findings-prev").onclick = () => { showFinding(findingIndex - 1); startRotation(); };
-    $("findings-next").onclick = () => { showFinding(findingIndex + 1); startRotation(); };
-    const section = $("findings");
-    section.addEventListener("mouseenter", stopRotation);
-    section.addEventListener("mouseleave", startRotation);
-    section.addEventListener("focusin", stopRotation);
-    section.addEventListener("focusout", startRotation);
-    section.hidden = false;
-    showFinding(0);
-    startRotation();
-  } catch {}
+          el("button", { type: "button", class: "explore-btn", onclick: () => { showTab("ask"); askQuestion(f.ask); } }, "Ask it →"))))));
+  } else {
+    $("xp-stories").replaceChildren(el("p", { class: "status" }, "No stories yet."));
+  }
+  // home: every story as a small card (photo or its chart), then the tools
+  const list = Array.isArray(items) ? items : [];
+  // four on the home page (the timeliest come first); Explore has them all
+  $("home-stories").replaceChildren(...list.slice(0, 4).map((f) => el("button", { type: "button", class: "hs-card",
+      onclick: () => (f.article ? openStory(f.id) : askQuestion(f.ask)) },
+    el("div", { class: "hs-img" }, f.image
+      ? el("img", { src: f.image.src, alt: f.image.alt, loading: "lazy", style: `object-position: ${f.image.position || "50% 20%"}` })
+      : storyThumb(f, charts)),
+    el("div", { class: "hs-body" }, el("span", { class: "xc-k" }, f.kicker), el("b", {}, f.title)))));
+  const tool = (title, desc, panel) => el("button", { type: "button", class: "ht-card",
+    onclick: () => { showTab("explore", panel); window.scrollTo(0, 0); } }, el("b", {}, title + " →"), el("span", {}, desc));
+  $("home-tools").replaceChildren(
+    tool("Shot comparison", "Any two players: where they shoot and how well", "shots"),
+    tool("Best primes", "Rank every star's best stretch your way", "primes"),
+    tool("How rare?", "Type a stat line, see how often it happens", "rarity"),
+    tool("Young players", "Who today's young stars are tracking like", "young"),
+    tool("Projections", "Records and milestones: not who, but when", "projections"));
 }
 loadFindings();
+
 // ---------------------------------------------------------------- stories
 // Each finding also comes as a short article: paragraphs, subheads and figures.
 const SERIES_COLORS = ["var(--accent)", "var(--accent-2)", "var(--div-lo)", "var(--faint)"];
@@ -1910,8 +2143,11 @@ function renderLines(chart) {
 }
 
 function renderPairs(chart) {
+  // each row on its own scale (rows in different units), or one scale for all
+  // when every row is the same measure (chart.shared)
+  const all = Math.max(1, ...chart.items.flatMap((d) => [d.then, d.now]));
   return el("div", { class: "pairs" }, ...chart.items.map((d) => {
-    const max = Math.max(d.then, d.now) || 1;
+    const max = chart.shared ? all : (Math.max(d.then, d.now) || 1);
     const bar = (cls, label, v) => el("div", { class: "b " + cls }, el("span", {}, label),
       el("span", { class: "fill", style: `width: ${(v / max * 60).toFixed(1)}%` }), el("em", {}, fmtNum(v)));
     return el("div", { class: "row" }, el("b", {}, d.label),
@@ -1919,7 +2155,28 @@ function renderPairs(chart) {
   }));
 }
 
-const FIGURES = { bars: renderBars, lines: renderLines, pairs: renderPairs,
+// values above and below zero ("worth +5.0 points a game", "costs -9.1"):
+// horizontal bars from a center line, the site's diverging pair for helps/hurts
+function renderDiverging(chart) {
+  const items = chart.items;
+  const max = Math.max(1, ...items.map((d) => Math.abs(d.value)));
+  const fmt = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
+  const readout = el("div", { class: "readout" }, "Hover or tap a bar for the details");
+  return el("div", { class: "chart dv" }, ...items.map((d) => {
+    const w = (Math.abs(d.value) / max * 50).toFixed(1);
+    const bar = el("span", { class: `dv-bar ${d.value >= 0 ? "pos" : "neg"}`,
+      style: d.value >= 0 ? `left: 50%; width: ${w}%` : `right: 50%; width: ${w}%` });
+    const row = el("div", { class: "dv-row", tabindex: "0", title: `${d.label}: ${fmt(d.value)} ${chart.unit}${d.note ? " (" + d.note + ")" : ""}` },
+      el("span", { class: "dv-label" }, d.label),
+      el("span", { class: "dv-track" }, el("i", { class: "dv-zero" }), bar),
+      el("span", { class: "dv-val" }, fmt(d.value)));
+    const show = () => { readout.textContent = `${d.label}: ${fmt(d.value)} ${chart.unit}${d.note ? " · " + d.note : ""}`; };
+    row.addEventListener("mouseenter", show); row.addEventListener("focus", show); row.addEventListener("click", show);
+    return row;
+  }), readout);
+}
+
+const FIGURES = { diverging: renderDiverging, bars: renderBars, lines: renderLines, pairs: renderPairs,
                   series: (c) => renderSeries(c), multiples: (c) => renderMultiples(c) };
 
 var findingsLoaded;  // promise of the findings list (var: loadFindings runs before this line)
@@ -1963,8 +2220,10 @@ async function openStory(id, push = true) {
   if (!f) { closeStory(false); return; }
   stopRotation();
   renderStory(f);
+  storyFrom = location.hash.startsWith("#explore") ? location.hash : storyFrom;
   document.body.classList.remove("on-proj");
-  $("projections").hidden = true;
+  $("xp").hidden = true;
+  $("leaders").hidden = true;
   document.body.classList.add("on-story");
   $("story").hidden = false;
   document.title = `${f.title} · Courtside`;
@@ -1974,10 +2233,17 @@ async function openStory(id, push = true) {
   $("story").querySelector("h1").focus({ preventScroll: true });
 }
 
+var storyFrom = null;   // "#explore..." when a story was opened from Explore: Back returns there
 function closeStory(push) {
+  const wasOpen = !$("story").hidden;
   document.body.classList.remove("on-story");
   $("story").hidden = true;
   document.title = "Courtside";
+  if (push && wasOpen && storyFrom) {
+    const back = storyFrom; storyFrom = null;
+    showTab("explore", back.split("/")[1] || "stories");
+    return;
+  }
   if (push && (location.hash.startsWith("#story/") || location.hash.startsWith("#game/")))
     window.history.pushState(null, "", location.pathname + location.search);
 }
@@ -1993,15 +2259,24 @@ function loadPreviewsData() {
 function renderGame(g) {
   const side = (t, where) => el("div", { class: "gside", "data-side": where },
     el("img", { src: t.logo, alt: t.name + " logo", width: 64, height: 64 }),
-    el("b", {}, t.name), el("span", { class: "rec" }, t.record), seriesChips(t.series));
+    el("b", {}, t.name), el("span", { class: "rec" }, t.record));
   $("story").replaceChildren(
     el("button", { type: "button", class: "back", onclick: () => closeStory(true) }, "← Back to Courtside"),
     el("span", { class: "tag" }, "Game preview"),
     el("h1", {}, g.title),
     el("div", { class: "gcard", "data-key": `${g.away.abbr}@${g.home.abbr}`, "data-start": g.start_utc },
        side(g.away, "away"), el("span", { class: "at" }, "at"), side(g.home, "home")),
+    el("p", { class: "gseries big" }, seriesText(g, true)),
     el("p", { class: "dek" }, el("span", { class: "when" }, g.time), ` · ${g.arena}`),
-    g.edge ? el("p", { class: "edge" }, g.edge) : "",
+    // this season's meetings: the score, what decided each, the top scorers
+    (g.meetings && g.meetings.length) ? el("div", { class: "gmeet" },
+      el("h2", { class: "gq-title" }, "This season's meetings"),
+      ...g.meetings.map((m) => el("div", { class: "gm-row" },
+        el("span", { class: "gm-date" }, m.date),
+        el("div", {}, el("b", {}, m.score), el("p", {}, `What decided it: ${m.key}.`),
+          el("small", {}, `Top scorers: ${m.scorers.filter(Boolean).join(" · ")}`)))),
+      g.meetings_key ? el("p", { class: "gm-key" }, g.meetings_key) : "") : "",
+    g.edge ? el("div", {}, el("h2", { class: "gq-title" }, "Key to this game"), el("p", { class: "edge" }, g.edge)) : "",
     el("h2", { class: "gq-title" }, "Ask about this game"),
     el("div", { class: "gqs" }, ...(g.questions || []).map((q) =>
       el("button", { type: "button", class: "q", onclick: () => { closeStory(true); askQuestion(q); } }, q + " →"))));
@@ -2018,7 +2293,8 @@ async function openGame(id, push = true) {
   renderGame(g);
   pollLive();
   document.body.classList.remove("on-proj");
-  $("projections").hidden = true;
+  $("xp").hidden = true;
+  $("leaders").hidden = true;
   document.body.classList.add("on-story");
   $("story").hidden = false;
   document.title = `${g.title} · Courtside`;
@@ -2064,7 +2340,7 @@ async function loadGames() {
   if (!Array.isArray(games) || !games.length) return;
   const side = (t, where) => el("span", { class: "side", "data-side": where },
     el("img", { src: t.logo, alt: "", width: 20, height: 20, loading: "lazy" }),
-    el("b", {}, t.abbr), seriesChips(t.series),
+    el("b", {}, t.abbr),
     el("span", { class: "rec", title: `${t.record} this season` }, t.record));
   $("games-list").replaceChildren(...games.map((g) => {
     const qs = g.questions || [];
@@ -2073,6 +2349,7 @@ async function loadGames() {
       el("div", { class: "top" },
         el("div", { class: "teams" }, side(g.away, "away"), side(g.home, "home")),
         el("span", { class: "when" }, shortTime(g))),
+      seriesText(g) ? el("p", { class: "gseries" }, seriesText(g)) : "",
       qs.length ? el("button", { type: "button", class: "q in", "aria-live": "polite",
                                  onclick: () => askQuestion(card._questions[card._at]) }) : "",
       qs.length > 1 ? el("div", { class: "qdots" }, ...qs.map((q, j) =>
@@ -2095,6 +2372,16 @@ async function loadGames() {
 loadGames();
 
 // This season's meetings between the two, oldest first, as W/L chips by the name
+// the season series in words: "Heat lead the season series 2-1", "Season series
+// tied 1-1", "First meeting this season" (null on cards when they haven't met)
+function seriesText(g, always = false) {
+  const hs = (g.home && g.home.series) || [];
+  if (!hs.length) return always ? "First meeting this season" : null;
+  const hw = hs.filter((r) => r === "W").length, aw = hs.length - hw;
+  const nick = (t) => t.name.split(" ").pop();
+  if (hw === aw) return `Season series tied ${hw}-${aw}`;
+  return hw > aw ? `${nick(g.home)} lead the season series ${hw}-${aw}` : `${nick(g.away)} lead the season series ${aw}-${hw}`;
+}
 function seriesChips(series) {
   if (!series || !series.length) return null;
   const w = series.filter((r) => r === "W").length;
@@ -2106,6 +2393,11 @@ function seriesChips(series) {
 // Live scores: /api/live (ESPN, cached on the server) every 30 seconds, only
 // while a game on screen is live or starts within half an hour.
 let liveTimer = null;
+// which part of the game, no clock: "3rd", "Half", "End 4th", "OT"
+function liveQuarter(g) {
+  const d = (g.detail || "").replace(/^[\d:.]+\s*-\s*/, "").replace(/ of /, " ").replace("Halftime", "Half");
+  return d || (g.period > 4 ? "OT" : `Q${g.period}`);
+}
 function applyLive(scores) {
   const byKey = Object.fromEntries((scores || []).map((g) => [g.key, g]));
   let watching = false;
@@ -2117,7 +2409,7 @@ function applyLive(scores) {
     card.classList.toggle("is-live", g.state === "in");
     card.classList.toggle("is-final", g.state === "post");
     const when = card.querySelector(".when");
-    if (when) when.textContent = g.state === "in" ? `Live · ${g.detail}` : g.detail;
+    if (when) when.textContent = g.state === "in" ? `Live · ${liveQuarter(g)}` : g.detail;
     for (const where of ["away", "home"]) {
       const node = card.querySelector(`[data-side="${where}"]`);
       if (!node) continue;
@@ -2252,6 +2544,247 @@ function renderChases(chases) {
     el("ul", {}, ...chases.map((c) => el("li", { title: c.text },
       el("b", {}, c.label), ` · ${c.leader.player} ${fmt(c, c.leader.value)} · record ${fmt(c, c.record.value)} `,
       `(${c.record.player}, ${c.record.season}) · ${Math.round(c.closeness * 100)}% of the way`))));
+}
+
+// A team's season as wins and losses, a block per game in order; runs read at a glance
+function renderStreak(chart) {
+  return el("div", { class: "chart av" },
+    el("p", { class: "rarity-title" }, `The ${chart.team}' season, game by game`),
+    el("div", { class: "av-key" }, el("span", {}, el("i", { class: "p" }), "Win"), el("span", {}, el("i", { class: "m" }), "Loss")),
+    el("div", { class: "av-strip sk" }, ...chart.results.map((r, i) => el("i", { class: r === "W" ? "p" : "m", title: `Game ${i + 1}: ${r === "W" ? "win" : "loss"}` }))));
+}
+
+// Games played and missed: one block per team game, a row per season (newest
+// first). Played is solid; missed is red. Hover a block for the date.
+function renderAvailability(chart) {
+  const readout = el("div", { class: "readout" }, "Hover a block for the game");
+  const rows = chart.seasons.map((s) => {
+    const strip = el("div", { class: "av-strip", role: "img",
+      "aria-label": `${s.season}: played ${s.gp} of ${s.games.length}` },
+      ...s.games.map(([date, played]) => {
+        const b = el("i", { class: played ? "p" : "m", title: `${date}: ${played ? "played" : "missed"}` });
+        b.addEventListener("mouseenter", () => { readout.textContent = `${s.season} · ${date}: ${played ? "played" : "missed"}`; });
+        return b;
+      }));
+    return el("div", { class: "av-row" },
+      el("span", { class: "av-season" }, el("b", {}, s.season), el("small", {}, s.team)),
+      strip,
+      el("span", { class: "av-n" }, s.gp === 0 ? "missed the season" : `${s.gp} of ${s.games.length}`));
+  });
+  return el("div", { class: "chart av" },
+    el("p", { class: "rarity-title" }, `${chart.player}: every team game, played or missed`),
+    el("div", { class: "av-key" }, el("span", {}, el("i", { class: "p" }), "Played"), el("span", {}, el("i", { class: "m" }), "Missed")),
+    ...rows, readout);
+}
+
+// ---------------------------------------------------------------- how rare was that night
+// A stat line in, the rarity question out: it runs on Ask like any question
+// ("How rare is a 40-point, 10-rebound, 10-assist game?").
+const RR_FIELDS = [["pts", "Points", "point"], ["reb", "Rebounds", "rebound"], ["ast", "Assists", "assist"],
+                   ["fg3m", "Threes", "three"], ["stl", "Steals", "steal"], ["blk", "Blocks", "block"]];
+const RR_IDEAS = [["40-point triple-double", { pts: 40, reb: 10, ast: 10 }], ["30-10-5 blocks", { pts: 30, reb: 10, blk: 5 }],
+                  ["10 threes", { fg3m: 10 }], ["20-20", { pts: 20, reb: 20 }], ["60 points", { pts: 60 }],
+                  ["5x5 (5 of everything)", { pts: 5, reb: 5, ast: 5, stl: 5, blk: 5 }]];
+let rrReady = false;
+function rrQuestion(line) {
+  const parts = RR_FIELDS.filter(([k]) => line[k] > 0).map(([k, , word]) => `${line[k]}-${word}`);
+  return parts.length ? `How rare is a ${parts.join(", ")} game?` : null;
+}
+function loadRarityTool() {
+  if (rrReady) return;
+  rrReady = true;
+  $("rr-fields").replaceChildren(...RR_FIELDS.map(([k, label]) => el("label", {}, label,
+    el("input", { type: "number", min: "0", max: "100", inputmode: "numeric", name: k, placeholder: "–" }))));
+  const fill = (line) => $("rr-fields").querySelectorAll("input").forEach((i) => { i.value = line[i.name] || ""; });
+  const run = (line) => { const q = rrQuestion(line); if (q) { showTab("ask"); askQuestion(q); window.scrollTo(0, 0); } };
+  $("rr-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const line = {};
+    $("rr-fields").querySelectorAll("input").forEach((i) => { line[i.name] = Math.max(0, Math.round(Number(i.value) || 0)); });
+    run(line);
+  });
+  $("rr-ideas").replaceChildren(el("span", {}, "Try"), ...RR_IDEAS.map(([label, line]) =>
+    el("button", { type: "button", onclick: () => { fill(line); run(line); } }, label)));
+  fill({ pts: 40, reb: 10, ast: 10 });
+}
+
+// ---------------------------------------------------------------- shot comparison
+// Two players' shooting, for the tool (Explore > Shot comparison) and for
+// typed answers ("Curry vs Klay shooting 2015-16"): who they are, one line on
+// the difference, the shooting splits, one court that switches between where
+// each shoots more and where each scores more per shot, and five zones.
+function scCourt(chart, mode, A, B) {
+  const score = mode === "score";
+  const src = score ? chart.better : chart;
+  const r = src.radius, hexes = src.hexes;
+  const corners = (cx, cy, rad) => [0, 1, 2, 3, 4, 5].map((i) => {
+    const a = Math.PI / 180 * (60 * i - 30);
+    return `${(cx + rad * Math.cos(a)).toFixed(1)},${(cy + rad * Math.sin(a)).toFixed(1)}`;
+  }).join(" ");
+  const vol = hexes.map((h) => h.a_fga + h.b_fga).sort((x, y) => y - x);
+  const ref = Math.max(6, vol[Math.floor(vol.length * 0.1)] || 1);
+  const val = (h) => (score ? h.better : h.more);
+  const limit = score ? 0.25 : Math.max(0.004, ...hexes.map((h) => Math.abs(h.more))) * 0.6;
+  const root = svg("svg", { viewBox: "-252 -52 504 402", role: "img",
+    "aria-label": score ? `Where ${A} and ${B} score more per shot` : `Where ${A} and ${B} shoot more` });
+  const readout = el("div", { class: "court-readout" }, score ? "Hover a spot for both players' points per shot" : "Hover a spot for both players' shares");
+  const layer = svg("g", {});
+  const pct = (v) => (v * 100).toFixed(1) + "%";
+  [...hexes].filter((h) => val(h) != null).sort((x, y) => (y.a_fga + y.b_fga) - (x.a_fga + x.b_fga)).forEach((h) => {
+    const v = val(h);
+    const scale = score ? 0.92 : 0.45 + 0.55 * Math.min(1, Math.sqrt((h.a_fga + h.b_fga) / ref));
+    const t = Math.round(30 + 70 * Math.min(1, Math.abs(v) / limit));
+    const poly = svg("polygon", { class: "hex", points: corners(h.x, h.y, r * scale),
+      style: `fill: color-mix(in oklab, var(${v >= 0 ? "--p1" : "--p2"}) ${t}%, var(--surface))` });
+    const text = score
+      ? `${A}: ${h.a_pps.toFixed(2)} a shot (${h.a_fga} shots) · ${B}: ${h.b_pps.toFixed(2)} (${h.b_fga})`
+      : `${A}: ${pct(h.a_share)} of his shots · ${B}: ${pct(h.b_share)}`;
+    poly.append(svg("title", {}, text));
+    poly.addEventListener("mouseenter", () => { readout.textContent = text; });
+    layer.append(poly);
+  });
+  root.append(courtLines(), layer, svg("circle", { class: "rim", cx: 0, cy: 0, r: 7.5 }));
+  return el("div", { class: "chart court" }, root, readout,
+    el("div", { class: "yc-key" },
+      el("span", {}, el("i", { style: "background: var(--p1)" }), score ? `${A} scores more` : `${A} shoots more`),
+      el("span", {}, el("i", { style: "background: var(--p2)" }), score ? `${B} scores more` : `${B} shoots more`)),
+    score ? el("p", { class: "sc-court-note" }, "Only spots where both took enough shots; deeper color = bigger gap") : "");
+}
+
+function renderShotCompare(chart) {
+  const [P, Q] = chart.players, A = P.short, B = Q.short;
+  const one = (v) => v.toFixed(1), pct = (v) => (v * 100).toFixed(1) + "%", two = (v) => v.toFixed(2);
+  const row = (label, a, b, fmt, higher = true) => {
+    const ok = higher != null && a != null && b != null && a !== b;
+    const aWin = ok && (higher ? a > b : a < b), bWin = ok && !aWin;
+    return el("tr", {}, el("td", { class: "l" + (aWin ? " win" : "") }, a == null ? "–" : fmt(a)),
+      el("td", { class: "m" }, label), el("td", { class: "r" + (bWin ? " win" : "") }, b == null ? "–" : fmt(b)));
+  };
+  const ps = P.splits || {}, qs = Q.splits || {};
+  const who = (p, cls) => el("div", { class: "yc-who" + cls },
+    el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${p.id}.png`, alt: "" }),
+    el("div", {}, el("b", {}, p.name), el("span", {}, `${p.label} · ${p.shots.toLocaleString()} shots`)));
+  const left = el("div", {},
+    el("p", { class: "yc-h" }, "Shooting, per game"),
+    el("table", { class: "yc-vt" }, el("tbody", {},
+      row("Points", ps.ppg, qs.ppg, one, null), row("FGA", ps.fga, qs.fga, one, null), row("3PA", ps.fg3a, qs.fg3a, one, null),
+      row("FTA", ps.fta, qs.fta, one, null), row("FG%", ps.fg_pct, qs.fg_pct, pct), row("3P%", ps.fg3_pct, qs.fg3_pct, pct),
+      row("FT%", ps.ft_pct, qs.ft_pct, pct), row("True shooting", ps.ts_pct, qs.ts_pct, pct),
+      row("Points per shot", P.pps, Q.pps, two))),
+    el("p", { class: "yc-h" }, "Five zones: how much he shoots there, and points per shot"),
+    el("div", { class: "yc-zones" }, ...chart.areas.map((z) => {
+      // one line per player: a bar for his share of shots, then the numbers
+      const line = (cls, share, pps, name) => el("div", { class: "sz-line", title: `${name}: ${pct(share)} of his shots` },
+        el("span", { class: `sz-bar ${cls}` }, el("i", { style: `width: ${Math.min(100, share * 100 / 0.5).toFixed(1)}%` })),
+        el("span", { class: "sz-n" }, el("b", {}, `${(share * 100).toFixed(0)}%`), pps != null ? ` · ${two(pps)} a shot` : ""));
+      return el("div", { class: "sz" }, el("span", { class: "sz-name" }, z.area),
+        line("a", z.a_share, z.a_pps, P.name), line("b", z.b_share, z.b_pps, Q.name));
+    })));
+  let mode = "shoot";
+  const courtBox = el("div", {});
+  const seg = el("div", { class: "seg", role: "group", "aria-label": "Court view" });
+  const draw = () => {
+    courtBox.replaceChildren(scCourt(chart, mode, A, B));
+    seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === mode ? "true" : "false"));
+  };
+  [["shoot", "Where they shoot"], ["score", "Where they score"]].forEach(([v, label]) =>
+    seg.append(el("button", { type: "button", "data-v": v, onclick: () => { mode = v; draw(); } }, label)));
+  draw();
+  const right = el("div", {}, el("div", { class: "sc-mode" }, seg), courtBox);
+  return el("div", { class: "sc yc" },
+    el("div", { class: "yc-face" }, who(P, ""), el("span", { class: "yc-vs" }, "VS"), who(Q, " right")),
+    el("p", { class: "yc-text" }, chart.text),
+    el("div", { class: "yc-body" }, left, right));
+}
+
+// Explore > Shot comparison: pick two players and a season each (or career)
+const SC = { players: null, a: null, b: null };
+const scNorm = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function scPicker(side, label) {
+  const box = el("div", { class: `sc-pick ${side}` });
+  const input = el("input", { type: "search", autocomplete: "off", placeholder: "Search a player", "aria-label": `${label}: player` });
+  const season = el("select", { "aria-label": `${label}: season` });
+  const list = el("ul", { role: "listbox", hidden: "" });
+  let shown = [], active = 0;
+  const close = () => { list.hidden = true; };
+  const choose = (p, keepSeason) => {
+    SC[side] = { id: p[0], name: p[1], from: p[2], to: p[3], season: keepSeason || p[3] };
+    input.value = p[1];
+    const seasons = [];
+    for (let y = Number(p[3].slice(0, 4)); y >= Number(p[2].slice(0, 4)); y--) seasons.push(`${y}-${String(y + 1).slice(-2)}`);
+    season.replaceChildren(...seasons.map((x) => el("option", { value: x }, x)), el("option", { value: "career" }, "Career"));
+    season.value = SC[side].season;
+    close();
+  };
+  const render = () => {
+    const q = scNorm(input.value.trim());
+    if (!q || !SC.players) { close(); return; }
+    shown = SC.players.filter((p) => scNorm(p[1]).split(" ").some((w) => w.startsWith(q)) || scNorm(p[1]).startsWith(q)).slice(0, 8);
+    active = 0;
+    list.replaceChildren(...shown.map((p, i) => el("li", { role: "option", "aria-selected": i === 0 ? "true" : "false",
+      onmousedown: (e) => { e.preventDefault(); choose(p); } }, p[1], el("small", {}, `${p[2].slice(0, 4)}–${Number(p[3].slice(0, 4)) + 1}`))));
+    list.hidden = !shown.length;
+  };
+  input.addEventListener("input", render);
+  input.addEventListener("blur", () => setTimeout(close, 120));
+  input.addEventListener("keydown", (e) => {
+    const items = [...list.children];
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % Math.max(1, items.length);
+      items.forEach((li, i) => li.setAttribute("aria-selected", i === active ? "true" : "false"));
+    } else if (e.key === "Enter" && shown[active] && !list.hidden) { e.preventDefault(); choose(shown[active]); }
+    else if (e.key === "Escape") close();
+  });
+  season.addEventListener("change", () => { if (SC[side]) SC[side].season = season.value; });
+  box.append(el("label", {}, label), input, season, list);
+  box.choose = choose;
+  return box;
+}
+
+async function scRun(push = true) {
+  if (!SC.a || !SC.b) return;
+  const out = $("sc-out"), btn = $("sc-go");
+  btn.disabled = true;
+  out.style.opacity = ".5";
+  const q = new URLSearchParams({ a: SC.a.id, as: SC.a.season, b: SC.b.id, bs: SC.b.season });
+  const res = await fetch(`/api/shot_compare?${q}`).catch(() => null);
+  const body = res ? await res.json().catch(() => null) : null;
+  btn.disabled = false;
+  out.style.opacity = "";
+  if (!res || !res.ok || !body) {
+    out.replaceChildren(el("p", { class: "status" }, (body && body.error) || "Couldn't compare those two."));
+    return;
+  }
+  out.replaceChildren(renderShotCompare(body));
+  if (push) window.history.replaceState(null, "", `#explore/shots?${q}`);
+}
+
+const SC_IDEAS = [["Stephen Curry", "2015-16", "Klay Thompson", "2015-16"], ["Cooper Flagg", "2026-27", "LeBron James", "2004-05"],
+                  ["Kobe Bryant", "2005-06", "Michael Jordan", "1996-97"], ["Nikola Jokić", "2023-24", "Joel Embiid", "2022-23"],
+                  ["Luka Dončić", "2023-24", "James Harden", "2018-19"], ["Kevin Durant", "career", "Dirk Nowitzki", "career"]];
+async function loadShotTool() {
+  if (SC.players) return;
+  SC.players = await fetch("/api/shot_players").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  const a = scPicker("a", "Player 1"), b = scPicker("b", "Player 2");
+  const find = (name) => SC.players.find((p) => p[1] === name);
+  const pick = (idea) => {
+    const pa = find(idea[0]), pb = find(idea[2]);
+    if (!pa || !pb) return false;
+    a.choose(pa, idea[1]); b.choose(pb, idea[3]);
+    return true;
+  };
+  $("sc-form").replaceChildren(a, el("span", { class: "yc-vs" }, "VS"), b,
+    el("button", { type: "button", class: "sc-go", id: "sc-go", onclick: () => scRun() }, "Compare"));
+  $("sc-ideas").replaceChildren(el("span", {}, "Try"), ...SC_IDEAS.filter((i) => find(i[0]) && find(i[2])).map((i) =>
+    el("button", { type: "button", onclick: () => { if (pick(i)) scRun(); } },
+       `${i[0].split(" ").pop()} ${i[1] === "career" ? "career" : "'" + i[1].slice(5)} vs ${i[2].split(" ").pop()} ${i[3] === "career" ? "career" : "'" + i[3].slice(5)}`)));
+  // a shared link (#explore/shots?a=..&as=..&b=..&bs=..) or the first idea
+  const qs = new URLSearchParams(location.hash.split("?")[1] || "");
+  const byId = (id) => SC.players.find((p) => String(p[0]) === id);
+  if (qs.get("a") && qs.get("b") && byId(qs.get("a")) && byId(qs.get("b"))) {
+    a.choose(byId(qs.get("a")), qs.get("as")); b.choose(byId(qs.get("b")), qs.get("bs"));
+  } else pick(SC_IDEAS[0]);
+  scRun(false);
 }
 
 // Young players against who they're tracking like: one slide per player, a
@@ -2405,7 +2938,8 @@ async function loadProjections() {
     if (data.status === "building") { setTimeout(loadProjections, 4000); return; }
     if (!res.ok || !data.items) throw new Error();
     projLoaded = true;
-    $("proj-body").replaceChildren(...[renderYoung(data.young), renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
+    $("xp-young").replaceChildren(renderYoung(data.young) || el("p", { class: "status" }, "No young players to compare yet."));
+    $("proj-body").replaceChildren(...[renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
       const items = data.items.filter((it) => it.group === g.id);
       if (!items.length) return null;
       return el("section", { class: "proj-group" },
@@ -2418,22 +2952,57 @@ async function loadProjections() {
   }
 }
 
-function showTab(name) {
+// Tabs: Ask (home), Explore (stories, best primes, young players, projections;
+// one section at a time) and Leaders. The hash keeps the place: #explore/primes.
+const XP_PANELS = ["stories", "shots", "primes", "rarity", "young", "projections"];
+let xpPanel = "stories";
+function showTab(name, panel) {
   closeStory(false);
-  const away = name === "projections" || name === "leaders";   // any tab other than Ask
+  if (name === "projections") { name = "explore"; panel = "projections"; }   // the old tab's links
+  const away = name !== "ask";
   document.body.classList.toggle("on-proj", away);
-  for (const id of ["projections", "leaders"]) {
-    const sec = $(id), show = name === id;
+  for (const [id, tab] of [["xp", "explore"], ["leaders", "leaders"]]) {
+    const sec = $(id), show = name === tab;
     if (show && sec.hidden) { sec.classList.remove("view-in"); void sec.offsetWidth; sec.classList.add("view-in"); }
     sec.hidden = !show;
   }
   document.querySelectorAll(".tabs a").forEach((a) =>
     a.dataset.tab === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  if (name === "projections") loadProjections();
-  if (name === "leaders") loadLeaders();
-  if (away) { if (location.hash !== `#${name}`) window.history.pushState(null, "", `#${name}`); }
-  else if (location.hash === "#projections" || location.hash === "#leaders")
-    window.history.pushState(null, "", location.pathname + location.search);
+  let hash = away ? `#${name}` : "";
+  if (name === "explore") {
+    showPanel(XP_PANELS.includes(panel) ? panel : xpPanel);
+    if (xpPanel !== "stories") hash += `/${xpPanel}`;
+  }
+  if (name === "leaders") { loadLeaders(); if (lbTopLoaded) lbLive(); }
+  // a section's own state rides after "?" (a shot comparison's players): keep it
+  if (location.hash !== hash && !(hash && location.hash.startsWith(hash + "?")))
+    window.history.pushState(null, "", hash || location.pathname + location.search);
+}
+function showPanel(panel) {
+  xpPanel = panel;
+  document.querySelectorAll("#xp-nav button").forEach((b) => b.setAttribute("aria-current", b.dataset.panel === panel ? "true" : "false"));
+  document.querySelectorAll(".xp-panel").forEach((p) => {
+    const show = p.dataset.panel === panel;
+    if (show && p.hidden) { p.classList.remove("view-in"); void p.offsetWidth; p.classList.add("view-in"); }
+    p.hidden = !show;
+  });
+  if (panel === "primes") loadPrimes();
+  if (panel === "shots") loadShotTool();
+  if (panel === "rarity") loadRarityTool();
+  if (panel === "young" || panel === "projections") loadProjections();
+}
+document.querySelectorAll("#xp-nav button").forEach((b) => b.addEventListener("click", () => showTab("explore", b.dataset.panel)));
+document.querySelectorAll("[data-xp]").forEach((a) => a.addEventListener("click", (e) => {
+  e.preventDefault(); showTab("explore", a.dataset.xp); window.scrollTo(0, 0);
+}));
+function routeFromHash() {
+  const h = location.hash;
+  if (h.startsWith("#story/")) openStory(h.slice(7), false);
+  else if (h.startsWith("#game/")) openGame(h.slice(6), false);
+  else if (h === "#projections") showTab("explore", "projections");
+  else if (h.startsWith("#explore")) showTab("explore", (h.split("/")[1] || "stories").split("?")[0]);
+  else if (h === "#leaders") showTab("leaders");
+  else showTab("ask");
 }
 
 // ---------------------------------------------------------------- leaders tab
@@ -2471,7 +3040,8 @@ async function loadLeaderTop() {
       const rows = (st[conf] || []).map((r) => el("tr", { class: "click" + (r.rank === 6 || r.rank === 10 ? " cut" : ""), tabindex: "0",
           title: `Ask: ${r.name} record this season`, onclick: () => { showTab("ask"); askQuestion(`${r.name} record this season`); } },
         el("td", { class: "num" }, String(r.rank)),
-        el("td", {}, el("span", { class: "who" }, el("img", { class: "logo", src: r.logo, alt: "", loading: "lazy" }), r.name.split(" ").pop())),
+        el("td", {}, el("span", { class: "who" }, el("img", { class: "logo", src: r.logo, alt: "", loading: "lazy" }), r.name.split(" ").pop(),
+          el("span", { class: "lb-live", "data-team": r.team, hidden: "" }))),
         el("td", { class: "num" }, `${r.w}-${r.l}`), el("td", { class: "num" }, r.gb),
         el("td", { class: "num" }, r.l10), el("td", { class: "num" }, r.streak),
         el("td", { class: "num " + (r.margin > 0 ? "pos" : r.margin < 0 ? "neg" : "") }, (r.margin > 0 ? "+" : r.margin < 0 ? "−" : "") + Math.abs(r.margin).toFixed(1))));
@@ -2483,6 +3053,7 @@ async function loadLeaderTop() {
           el("tbody", {}, ...rows)));
     }
   }
+  lbLive();
   if (pts) {
     $("lb-points").replaceChildren(el("h3", {}, `Points per game, ${st ? st.season : ""}`),
       el("ol", {}, ...pts.rows.slice(0, 10).map((r) => el("li", { title: `Ask: ${r.name} stats this season`,
@@ -2492,9 +3063,36 @@ async function loadLeaderTop() {
         el("span", {}, r.name), el("b", {}, r.value.toFixed(1))))));
   }
 }
+// Live games in the standings, like a search engine's: a chip by each team
+// playing now with its score first and the quarter; refreshed every 30
+// seconds while a game is on and the Leaders tab is open.
+let lbLiveTimer = null;
+async function lbLive() {
+  clearTimeout(lbLiveTimer);
+  if (document.hidden || $("leaders").hidden) return;
+  const data = await fetch("/api/live").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const live = {};
+  for (const g of (data && data.games) || []) {
+    if (g.state !== "in") continue;
+    const q = liveQuarter(g);
+    live[g.home] = { us: g.home_score, them: g.away_score, opp: g.away, q, home: true };
+    live[g.away] = { us: g.away_score, them: g.home_score, opp: g.home, q, home: false };
+  }
+  document.querySelectorAll(".lb-live").forEach((chip) => {
+    const g = live[chip.dataset.team];
+    chip.hidden = !g;
+    if (!g) return;
+    const lead = g.us > g.them ? "up" : g.us < g.them ? "down" : "tied";
+    chip.className = `lb-live ${lead}`;
+    chip.title = `Live: ${chip.dataset.team} ${g.us}, ${g.opp} ${g.them} · ${g.q}`;
+    chip.replaceChildren(el("i"), `${g.us}–${g.them}`, el("small", {}, ` ${g.q}`));
+  });
+  if (Object.keys(live).length) lbLiveTimer = setTimeout(lbLive, 30000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) lbLive(); });
+
 async function loadLeaders() {
   loadLeaderTop();
-  loadPrimes();
   if (!LB.catalog) {
     LB.catalog = await fetch("/api/leaders/catalog").then((r) => (r.ok ? r.json() : [])).catch(() => []);
     ["who", "scope", "per"].forEach((key) => document.querySelectorAll(`#lb-${key} button`).forEach((b) =>
@@ -2648,7 +3246,8 @@ const PR_PRESETS = {
   "Numbers only": { title: 0, fmvp: 0, mvp1: 0, mvp2: 0, mvp3: 0, dpoy: 0, nba1: 0, nba2: 0, nba3: 0, def1: 0, def2: 0, star: 0, scoring: 0,
                     pts: 1.5, reb: 1, ast: 1, stl: 0.5, blk: 0.5, per: 1, ws: 1.5, bpm: 1, reg: 0, po: 0 },
 };
-const PR = { data: null, preset: "Balanced", w: { ...PR_PRESETS.Balanced }, era: 0, seasons: null, one: false };
+const PR = { data: null, preset: "Balanced", w: { ...PR_PRESETS.Balanced }, era: 0, seasons: null, one: false,
+             lo: null, hi: null, len: 3, all: [] };   // lo/hi: the season range picked; len: seasons in a stretch
 const prColor = { team: "var(--g-team)", honors: "var(--g-honors)", numbers: "var(--g-numbers)", record: "var(--g-record)" };
 
 function prSeasonScore(r, w) {
@@ -2684,15 +3283,15 @@ function prSeasonText(r) {
 }
 
 function prRank() {
-  const { lo, hi } = (() => { const e = PR.data.eras[PR.era]; return { lo: e.from || "0000", hi: e.to || "9999" }; })();
+  const lo = PR.lo, hi = PR.hi, L = PR.len;
   // every three-season window, then per player the best ones that share no
   // season: take his top window, drop any that overlap it, take the next...
   const best = [];
   for (const [id, seasons] of PR.seasons) {
     const windows = [];
-    for (let i = 0; i + 2 < seasons.length; i++) {
-      const three = seasons.slice(i, i + 3);
-      if (three[0].season < lo || three[2].season > hi) continue;
+    for (let i = 0; i + L - 1 < seasons.length; i++) {
+      const three = seasons.slice(i, i + L);
+      if (three[0].season < lo || three[L - 1].season > hi) continue;
       const parts = three.map((r) => prSeasonScore(r, PR.w));
       const sum = { team: 0, honors: 0, numbers: 0, record: 0, total: 0 };
       parts.forEach((p) => Object.keys(sum).forEach((k) => { sum[k] += p[k]; }));
@@ -2701,7 +3300,7 @@ function prRank() {
     windows.sort((a, b) => b.sum.total - a.sum.total);
     const taken = [];
     for (const w of windows) {
-      if (taken.every((t) => Math.abs(t.start - w.start) >= 3)) taken.push(w);
+      if (taken.every((t) => Math.abs(t.start - w.start) >= L)) taken.push(w);
       if (PR.one) break;   // "One per player": just his best
     }
     best.push(...taken);
@@ -2715,12 +3314,19 @@ function prRank() {
 
 function prDraw() {
   const list = prRank();
-  if (!list.length) { $("pr-body").replaceChildren(el("p", { class: "status" }, "Nothing scores with these weights.")); return; }
+  if (!list.length) {
+    const seasons = PR.all.filter((x) => x >= PR.lo && x <= PR.hi).length;
+    $("pr-body").replaceChildren(el("p", { class: "status" }, seasons < PR.len
+      ? `${PR.lo} to ${PR.hi} is ${seasons} season${seasons === 1 ? "" : "s"}: pick a longer range or a shorter stretch.`
+      : "Nothing scores with these weights."));
+    return;
+  }
   const max = list[0].sum.total;
   const legend = el("p", { class: "pr-legend" }, ...PR_GROUPS.map((g) => el("span", {}, el("i", { style: `background: ${prColor[g.id]}` }), g.label)));
   const rows = list.map((p, i) => {
     const [name, nbaId] = PR.data.players[p.id] || [p.id, null];
-    const span = `${p.three[0].season} to ${p.three[2].season}`;
+    const last = p.three[p.three.length - 1];
+    const span = `${p.three[0].season} to ${last.season}`;
     const bar = el("span", { class: "pr-bar", role: "img",
       "aria-label": PR_GROUPS.map((g) => `${g.label} ${p.sum[g.id].toFixed(1)}`).join(", ") },
       ...PR_GROUPS.filter((g) => p.sum[g.id] > 0).map((g) => el("span", {
@@ -2730,14 +3336,13 @@ function prDraw() {
       el("summary", {},
         el("span", { class: "pr-rank" }, String(i + 1)),
         nbaId ? el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${nbaId}.png`, alt: "", loading: "lazy" }) : el("span", {}),
-        el("span", { class: "pr-who" }, el("b", {}, name, p.nth > 1 ? el("small", { class: "pr-nth" }, ` ${p.nth === 2 ? "2nd" : p.nth === 3 ? "3rd" : p.nth + "th"} stretch`) : ""), el("span", {}, `${span} · ages ${p.three[0].age}-${p.three[2].age} · ${p.three.map((r) => r.team).filter((t, j, a) => a.indexOf(t) === j).join(", ")}`)),
+        el("span", { class: "pr-who" }, el("b", {}, name, p.nth > 1 ? el("small", { class: "pr-nth" }, ` ${p.nth === 2 ? "2nd" : p.nth === 3 ? "3rd" : p.nth + "th"} stretch`) : ""), el("span", {}, `${span} · ages ${p.three[0].age}-${last.age} · ${p.three.map((r) => r.team).filter((t, j, a) => a.indexOf(t) === j).join(", ")}`)),
         bar, el("span", { class: "pr-pts" }, p.sum.total.toFixed(1))),
       el("ul", { class: "pr-seasons" }, ...p.three.map((r, j) => el("li", {}, el("b", {}, `${r.season} · ${p.parts[j].total.toFixed(1)}`), prSeasonText(r))))));
   });
-  const era = PR.data.eras[PR.era];
   $("pr-body").replaceChildren(legend, el("ol", { class: "pr-list" }, ...rows),
-    el("p", { class: "pr-note" }, (PR.one ? "Each player's best stretch only" : "A player can appear more than once, for stretches that share no season")
-      + `${era.from ? `; all three seasons within ${era.label.toLowerCase()}` : ""}. `
+    el("p", { class: "pr-note" }, `Best ${PR.len}-season stretches with every season from ${PR.lo} to ${PR.hi}. `
+      + (PR.one ? "Each player's best stretch only. " : "A player can appear more than once, for stretches that share no season. ")
       + "Click a player for each season. Numbers are measured against each season's league, so eras compare fairly; "
       + "some pieces didn't exist early on (steals, blocks and BPM before 1973-74, All-Defensive before 1968-69, "
       + "Finals MVP before 1969, MVP before 1955-56, Defensive Player of the Year before 1982-83), so older primes score less on those. Basketball-Reference and NBA.com, "
@@ -2767,9 +3372,27 @@ async function loadPrimes() {
   $("pr-preset").replaceChildren(...[...Object.keys(PR_PRESETS), "Custom"].map((n) => el("button", { type: "button", "data-v": n,
     "aria-pressed": n === PR.preset ? "true" : "false", ...(n === "Custom" ? { tabindex: "-1", class: "pr-custom" } : {}),
     onclick: () => { if (n !== "Custom") { prSetPreset(n); prDraw(); } } }, n)));
-  $("pr-era").replaceChildren(...d.eras.map((e, i) => el("button", { type: "button", "aria-pressed": i === PR.era ? "true" : "false",
-    onclick: (ev) => { PR.era = i; ev.currentTarget.parentNode.querySelectorAll("button").forEach((b, j) => b.setAttribute("aria-pressed", j === i ? "true" : "false")); prDraw(); } },
-    e.label)));
+  // the range: era shortcuts set it; From/To pick any seasons; a stretch is 2 to 5 seasons
+  PR.all = [...new Set(d.rows.map((r) => r[d.columns.indexOf("season")]))].sort();
+  const first = PR.all[0], lastSeason = PR.all[PR.all.length - 1];
+  PR.lo = first; PR.hi = lastSeason;
+  const opts = (sel) => sel.replaceChildren(...PR.all.map((x) => el("option", { value: x }, x)));
+  opts($("pr-from")); opts($("pr-to"));
+  const syncRange = () => {
+    $("pr-from").value = PR.lo; $("pr-to").value = PR.hi;
+    $("pr-era").querySelectorAll("button").forEach((b, i) => {
+      const e = d.eras[i];
+      b.setAttribute("aria-pressed", (e.from || first) === PR.lo && (e.to || lastSeason) === PR.hi ? "true" : "false");
+    });
+  };
+  $("pr-era").replaceChildren(...d.eras.map((e) => el("button", { type: "button",
+    onclick: () => { PR.lo = e.from || first; PR.hi = e.to || lastSeason; syncRange(); prDraw(); } }, e.label)));
+  $("pr-from").addEventListener("change", (ev) => { PR.lo = ev.target.value; if (PR.hi < PR.lo) PR.hi = PR.lo; syncRange(); prDraw(); });
+  $("pr-to").addEventListener("change", (ev) => { PR.hi = ev.target.value; if (PR.lo > PR.hi) PR.lo = PR.hi; syncRange(); prDraw(); });
+  $("pr-len").replaceChildren(...[2, 3, 4, 5].map((n) => el("button", { type: "button", "aria-pressed": n === PR.len ? "true" : "false",
+    onclick: (ev) => { PR.len = n; ev.currentTarget.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.textContent === `${n} seasons` ? "true" : "false")); prDraw(); } },
+    `${n} seasons`)));
+  syncRange();
   $("pr-one").addEventListener("click", (ev) => {
     PR.one = !PR.one;
     ev.currentTarget.setAttribute("aria-checked", PR.one ? "true" : "false");
@@ -2806,15 +3429,8 @@ document.querySelectorAll(".tabs a").forEach((a) => a.addEventListener("click", 
   showTab(a.dataset.tab);
   window.scrollTo(0, 0);
 }));
-window.addEventListener("popstate", () => {
-  if (location.hash.startsWith("#story/")) openStory(location.hash.slice(7), false);
-  else if (location.hash.startsWith("#game/")) openGame(location.hash.slice(6), false);
-  else showTab(location.hash === "#projections" ? "projections" : location.hash === "#leaders" ? "leaders" : "ask");
-});
-if (location.hash === "#projections") showTab("projections");
-else if (location.hash === "#leaders") showTab("leaders");
-else if (location.hash.startsWith("#story/")) openStory(location.hash.slice(7), false);
-else if (location.hash.startsWith("#game/")) openGame(location.hash.slice(6), false);
+window.addEventListener("popstate", routeFromHash);
+if (location.hash) routeFromHash();
 </script>
 </body>
 </html>

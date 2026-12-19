@@ -18,6 +18,8 @@ Routes:
     GET /api/leaders       JSON: one leaderboard (?stat=&who=players|teams&scope=season|career&per=game|total)
     GET /api/leaders/catalog  JSON: the stats a leaderboard can show (for the searchable picker)
     GET /api/primes        JSON: stars' seasons in pieces, for the best-primes formula
+    GET /api/shot_players  JSON: players since 1996-97, for the shot-comparison picker
+    GET /api/shot_compare  JSON: two players' shooting (?a=id&as=season|career&b=id&bs=...)
     GET /api/standings     JSON: East and West standings (record, games back, last 10, streak, margin)
     GET /api/live          JSON: today's live scores (ESPN, shared 30-second cache; engine/live.py)
 """
@@ -202,6 +204,21 @@ def answer_players(result):
     return out
 
 
+def related_story(result):
+    """A current story about this answer's team or players ("what are the
+    Hornets good at?" -> the Hornets story), from the findings in memory."""
+    params = result.get("params") or {}
+    keys = {params.get("team"), params.get("opponent"), params.get("player"), *(params.get("players") or [])}
+    keys.discard(None)
+    if not keys:
+        return None
+    stories = SNAPSHOTS["findings"].data or []
+    for f in stories if isinstance(stories, list) else []:
+        if f.get("article") and keys & set(f.get("subjects") or []):
+            return {"id": f["id"], "title": f["title"], "kicker": f.get("kicker")}
+    return None
+
+
 def rules_json(question, result):
     columns, rows = _table_json(result.get("table"))
     return {
@@ -219,6 +236,7 @@ def rules_json(question, result):
         "leaders": (result.get("data") or {}).get("leaders"),
         "fallback": result.get("fallback"),
         "players": answer_players(result) if result.get("category") != "unknown" else [],
+        "related": related_story(result) if result.get("category") != "unknown" else None,
     }
 
 
@@ -251,6 +269,14 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
 
+    def end_headers(self):
+        # the page itself is always rechecked (a changed index.html shows up on a
+        # plain reload); images and logos can be cached
+        path = urlparse(self.path).path
+        if path == "/" or path.endswith(".html"):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def do_GET(self):
         url = urlparse(self.path)
         if url.path == "/api/signals":
@@ -275,6 +301,47 @@ class Handler(SimpleHTTPRequestHandler):
             with _db() as conn:
                 body = leaders.standings(conn)
             _LEADERS_CACHE["standings"] = (time.time(), body)
+            return self._json(200, body)
+
+        if url.path == "/api/shot_players":
+            # everyone since 1996-97, sent once; the picker filters as you type
+            hit = _LEADERS_CACHE.get("shot_players")
+            if hit and time.time() - hit[0] < 24 * 3600:
+                return self._json(200, hit[1])
+            from engine import shots
+            with _db() as conn:
+                body = shots.shot_players(conn)
+            _LEADERS_CACHE["shot_players"] = (time.time(), body)
+            return self._json(200, body)
+
+        if url.path == "/api/shot_compare":
+            # two players' shooting; a season each, or "career" (since 1996-97)
+            qs = parse_qs(url.query)
+            arg = lambda k: (qs.get(k) or [""])[0]
+            from engine import roster, shots
+            by_id = {p["id"]: p for p in roster.get_players()}
+            try:
+                sides = []
+                for k in ("a", "b"):
+                    pid = int(arg(k))
+                    season = arg(k + "s")
+                    season = None if season in ("", "career") else season
+                    if pid not in by_id:
+                        raise ValueError("Unknown player.")
+                    if season and season < shots.FIRST_SHOT_SEASON:
+                        raise ValueError(f"Shot charts start in {shots.FIRST_SHOT_SEASON}.")
+                    sides.append((by_id[pid], season))
+                with _db() as conn:
+                    body = shots.compare(conn, *sides)
+                    conn.commit()
+            except shots.NoShots as e:
+                return self._json(404, {"error": f"No shot chart stored for {e.args[0] if e.args else 'that season'}: "
+                                                 "it may not exist (shot charts start in 1996-97) or NBA.com couldn't be reached."})
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            except Exception:
+                traceback.print_exc()
+                return self._json(500, {"error": "Couldn't compare those two."})
             return self._json(200, body)
 
         if url.path == "/api/primes":
