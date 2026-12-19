@@ -1606,15 +1606,18 @@ def availability(params):
     if not rows:
         raise QueryError(f"No games found for {player['full_name']}.")
     # a whole season missed leaves no games at all: add it, against the team he
-    # was with before (Haliburton's 2025-26)
+    # played for the next season (Haliburton's 2025-26 with Indiana, Durant's
+    # 2019-20 with Brooklyn)
     have = {r["season"] for r in rows}
     lab = lambda y: f"{y}-{str(y + 1)[-2:]}"
     first_y, last_y = int(min(have)[:4]), int(max(have)[:4])
     for y in range(first_y + 1, last_y):
         if lab(y) in have:
             continue
-        prev = max((r for r in rows if r["season"] < lab(y)), key=lambda r: r["season"])
-        t = prev["_team"]
+        # the team he played for next: a whole season out usually follows an
+        # offseason move (Durant signed with Brooklyn, then missed 2019-20)
+        nxt = min((r for r in rows if r["season"] > lab(y)), key=lambda r: r["season"])
+        t = nxt["team"].split("/")[0]
         with _connect() as conn:
             sched = pd.read_sql("SELECT game_date FROM team_games WHERE season = ? AND team = ?", conn, params=[lab(y), t])
         if sched.empty:
