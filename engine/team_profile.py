@@ -47,7 +47,7 @@ def game_factors(conn, season=CURRENT_SEASON):
     per = g.groupby(["game_id", "team"]).agg(**{c: (c, "sum") for c in STATS}, wl=("wl", "first")).reset_index()
     opp = per.rename(columns={"team": "opp", "wl": "owl", **{c: f"o_{c}" for c in STATS}})
     d = per.merge(opp, on="game_id")
-    d = d[d["team"] != d["opp"]].copy()
+    d = d[(d["team"] != d["opp"]) & d["wl"].isin(["W", "L"])].copy()   # finished games only
     d["win"] = d["wl"] == "W"
 
     def f(p, o):
@@ -58,6 +58,8 @@ def game_factors(conn, season=CURRENT_SEASON):
             "ftr": d[f"{p}ftm"] / d[f"{p}fga"],
             "fg3": d[f"{p}fg3m"] / d[f"{p}fg3a"].where(d[f"{p}fg3a"] > 0),
         }
+    # the rates below take the raw stats' names ("tov"): keep the counts too
+    d["tov_n"], d["o_tov_n"] = d["tov"], d["o_tov"]
     for k, v in f("", "o_").items():
         d[k] = v
     for k, v in f("o_", "").items():
@@ -159,3 +161,49 @@ def verb(label, singular, plural):
 FACTOR_BATTLE = {"off_efg": "efg", "def_efg": "efg", "efg": "efg", "off_tov_pct": "tov", "def_tov_pct": "tov",
                  "tov_pct": "tov", "off_orb_pct": "orb", "def_orb_pct": "orb", "orb_pct": "orb",
                  "off_ft_rate": "ftr", "ft_rate": "ftr", "off_3p": "fg3"}
+
+
+# ---------------------------------------------------------------- what each factor is worth in points
+
+FACTOR_NAMES = {"efg": "Shooting", "tov": "Turnovers", "orb": "Rebounding", "ftr": "Free throws"}
+
+
+def point_values(d, team):
+    """Each of the four factors in points a game against a league-average team,
+    offense and defense together (from a team-game frame, game_factors):
+
+    - shooting: effective FG% above average x field-goal attempts x 2
+    - turnovers: turnover rate below average x plays x the league's points a play
+    - rebounding: offensive-rebound rate above average x rebound chances x the
+      league's points a play (each extra offensive rebound is another try)
+    - free throws: free throws made per shot above average x shots
+
+    Defense is the same from the opponents' side, with the sign flipped. The
+    four add up to roughly the team's actual point margin."""
+    lg = d.sum(numeric_only=True)
+    plays = lambda s, p="": s[f"{p}fga"] + 0.44 * s[f"{p}fta"] + s[f"{p}tov_n"]
+    lg_efg = (lg["fgm"] + 0.5 * lg["fg3m"]) / lg["fga"]
+    lg_tov = lg["tov_n"] / plays(lg)
+    lg_orb = lg["oreb"] / (lg["oreb"] + lg["o_dreb"])
+    lg_ftr = lg["ftm"] / lg["fga"]
+    lg_ppp = lg["pts"] / (plays(lg) - lg["tov_n"])       # points a play that isn't a turnover
+    mine = d[d["team"] == team]
+    n = len(mine)
+    if not n:
+        return None
+    t = mine.sum(numeric_only=True)
+
+    def side(p, o):
+        efg = (t[f"{p}fgm"] + 0.5 * t[f"{p}fg3m"]) / t[f"{p}fga"]
+        tov = t[f"{p}tov_n"] / plays(t, p)
+        orb = t[f"{p}oreb"] / (t[f"{p}oreb"] + t[f"{o}dreb"])
+        ftr = t[f"{p}ftm"] / t[f"{p}fga"]
+        return {"efg": (efg - lg_efg) * t[f"{p}fga"] * 2 / n,
+                "tov": (lg_tov - tov) * plays(t, p) * lg_ppp / n,
+                "orb": (orb - lg_orb) * (t[f"{p}oreb"] + t[f"{o}dreb"]) * lg_ppp / n,
+                "ftr": (ftr - lg_ftr) * t[f"{p}fga"] / n}
+    off, de = side("", "o_"), side("o_", "")
+    out = {k: {"offense": off[k], "defense": -de[k], "total": off[k] - de[k]} for k in FACTOR_NAMES}
+    margin = (t["pts"] - t["o_pts"]) / n
+    return {"factors": out, "margin": margin, "explained": sum(v["total"] for v in out.values()), "games": n,
+            "record": (int(mine["win"].sum()), int((~mine["win"]).sum()))}

@@ -130,10 +130,57 @@ def test_missing_data_skips():
     assert findings.findings(conn) == []
 
 
+def test_breakout_split():
+    """A scoring jump splits into minutes, shots per minute and points per shot,
+    adding up to the whole change."""
+    from engine import breakout as B
+    then = {"pts": 18.0, "min": 33.0, "shots": 16.0, "pps": 18.0 / 16.0}
+    now = {"pts": 28.0, "min": 35.0, "shots": 25.0, "pps": 28.0 / 25.0}
+    sp = B.split(then, now)
+    assert abs(sum(sp.values()) - 1) < 1e-9, sp
+    assert B.main_reason(sp) == "more shots", sp
+
+
+def test_point_values():
+    """Four factors in points a game: an average team is zero on each."""
+    import pandas as pd
+    from engine import team_profile as TP
+    row = dict(fgm=40, fga=88, fg3m=12, ftm=17, fta=22, oreb=10, dreb=33, tov_n=13, pts=113)
+    rows = []
+    for gid, (a, b) in enumerate([("AAA", "BBB"), ("BBB", "AAA")] * 3):
+        r = {"game_id": gid // 2, "team": a, "opp": b, "win": a == "AAA", **row}
+        r.update({f"o_{k}": v for k, v in row.items()})
+        rows.append(r)
+    v = TP.point_values(pd.DataFrame(rows), "AAA")
+    assert all(abs(x["total"]) < 1e-9 for x in v["factors"].values()), v
+
+
+def test_subject_photos():
+    """A story about a changing subject gets that subject's photo, or none."""
+    from engine.images import image_for
+    assert image_for("breakouts", "Scottie Barnes")["src"].endswith("breakout-barnes.jpg")
+    assert image_for("breakouts", "Somebody Else") is None
+    assert image_for("stars_age")["src"].endswith("age.jpg")
+
+
+def test_streak_math():
+    """The chance of a streak is exact; three straight losses inside a season
+    break a stretch, across a season break they don't."""
+    import pandas as pd
+    from engine import streaks as S
+    assert abs(S.p_run(10, 0.5, 10) - 0.5 ** 10) < 1e-12
+    assert S.p_run(5, 0.5, 6) == 0.0
+    g = pd.DataFrame({"date": pd.date_range("2000-01-01", periods=8), "season": ["a"] * 4 + ["b"] * 4,
+                      "wl": ["W", "W", "L", "L", "L", "W", "W", "W"]})
+    assert S.no_three_run(g)["games"] == 8, S.no_three_run(g)     # L, L | L crosses seasons
+    g2 = g.assign(season=["a"] * 8)
+    assert S.no_three_run(g2)["games"] < 8
+
+
 if __name__ == "__main__":
     failed = 0
     for test in (test_ages, test_age_groups, test_age_story, test_partial_fetch_hides_awards,
-                 test_rebound_breakdown, test_missing_data_skips):
+                 test_rebound_breakdown, test_missing_data_skips, test_breakout_split, test_point_values, test_subject_photos, test_streak_math):
         try:
             test()
             print(f"PASS {test.__name__}")

@@ -9,6 +9,10 @@ public-domain files are credited anyway.
 
 COMMONS = "https://commons.wikimedia.org/wiki/File:"
 
+# "position" is the CSS object-position for wide crops (the Explore cards'
+# banner and the story's lead photo): set so faces land in the upper third.
+# Rodman's face sits at about 58% across and 18% down; Curry's at 49%/15%; in
+# the age photo LeBron is at 47%/13% and Curry at 76%/42%, so the crop keeps both.
 IMAGES = {
     "twenty_rebound_games": {
         "src": "/img/rebounding.jpg",
@@ -18,7 +22,7 @@ IMAGES = {
         "license": "Public domain (published in the US in 1989 without a copyright notice)",
         "license_url": "https://commons.wikimedia.org/wiki/Template:PD-US-1989",
         "source": COMMONS + "Dennis_Rodman-Jackson_Citizen_Patriot-3_February_1989.jpg",
-        "position": "50% 25%",
+        "position": "56% 3%",
     },
     "eight_three_games": {
         "src": "/img/fg3m8.jpg",
@@ -29,7 +33,7 @@ IMAGES = {
         "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
         "source": COMMONS + "Stephen_Curry,_Olympic_Games_2024.jpg",
         "changes": "cropped",
-        "position": "48% 30%",
+        "position": "50% 5%",
     },
     "stars_age": {
         "src": "/img/age.jpg",
@@ -40,10 +44,55 @@ IMAGES = {
         "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
         "source": COMMONS + "Curry_and_James,_Team_USA,_Olympic_Games_2024.jpg",
         "changes": "cropped",
-        "position": "62% 40%",
+        "position": "50% 12%",
     },
 }
 
 
-def image_for(finding_id):
+# stories whose subject changes (the breakouts leader, the team paradox) get
+# the photo for whoever they're about, keyed "<story>:<subject>"; none if
+# there isn't one. Barnes's face sits at about 68% across, 24% down; Bridges's
+# at 48%, 18%.
+IMAGES.update({
+    "no_three": {
+        "src": "/img/jordan-1997.jpg",
+        "alt": "Michael Jordan in a red Chicago Bulls uniform, number 23, holding a ball at the free-throw line",
+        "caption": "Michael Jordan, Chicago Bulls, 1997",
+        "author": "Steve Lipofsky",
+        "license": "CC BY-SA 3.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+        "source": COMMONS + "Steve_Lipfosky_--_Michael_Jordan_(1997).jpg",
+        "changes": "resized",
+        "position": "57% 13%",     # face at about 57% across, 20% down
+    },
+    "breakouts:Scottie Barnes": {
+        "src": "/img/breakout-barnes.jpg",
+        "alt": "Scottie Barnes in a red Toronto Raptors uniform, number 4, dribbling up the court",
+        "caption": "Scottie Barnes, Raptors at Wizards, October 12, 2021",
+        "author": "All-Pro Reels",
+        "license": "CC BY-SA 2.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+        "source": COMMONS + "Scottie_Barnes,_Wizards_vs_Raptors_on_October_12,_2021.jpg",
+        "changes": "resized",
+        "position": "62% 18%",
+    },
+    "team_paradox:CHA": {
+        "src": "/img/team-cha.jpg",
+        "alt": "Miles Bridges in a teal Charlotte Hornets jersey, number 0",
+        "caption": "Miles Bridges, Charlotte Hornets, 2019",
+        "author": "Erik Drost",
+        "license": "CC BY 2.0",
+        "license_url": "https://creativecommons.org/licenses/by/2.0",
+        "source": COMMONS + "Miles_Bridges_2019.jpg",
+        "changes": "resized",
+        "position": "50% 10%",
+    },
+})
+
+
+def image_for(finding_id, subject=None):
+    """The story's photo: its subject's if it has one ("breakouts:Scottie
+    Barnes"), else the story's own, else None."""
+    if subject and f"{finding_id}:{subject}" in IMAGES:
+        return IMAGES[f"{finding_id}:{subject}"]
     return IMAGES.get(finding_id)
