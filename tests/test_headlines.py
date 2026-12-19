@@ -133,8 +133,9 @@ def test_frame_cache():
     # ... and upgraded once a model is available; model frames are then kept
     model_frame = dict(headlines.FRAME_EXAMPLES[0][1])
     client = FakeClient(model_frame)
-    assert frame_for(post, conn, use_model=True, client=client) == model_frame
-    assert frame_for(post, conn, use_model=True, client=FakeClient()) == model_frame
+    no_title = lambda f: {k: v for k, v in f.items() if k != "title"}   # frames carry their headline
+    assert no_title(frame_for(post, conn, use_model=True, client=client)) == no_title(model_frame)
+    assert no_title(frame_for(post, conn, use_model=True, client=FakeClient())) == no_title(model_frame)
     assert conn.execute("SELECT source FROM headline_frames").fetchone()[0] == "model"
 
 

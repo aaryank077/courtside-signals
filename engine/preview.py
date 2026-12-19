@@ -251,6 +251,69 @@ def head_to_head(conn, home_id, away_id):
     return m.sort_values("game_date", ascending=False).reset_index(drop=True)
 
 
+def meetings(conn, game_ids, names):
+    """This season's meetings explained: for each game the score, what decided
+    it (the battle the winner won by the widest margin, scaled by how much
+    each battle usually varies) and each side's top scorer; then what the
+    winners had in common. names: {abbr: nickname}."""
+    from engine import team_profile as TP
+    if not game_ids:
+        return [], ""
+    d = TP.game_factors(conn)
+    if d.empty:
+        return [], ""
+    d = d[d["game_id"].isin(game_ids)]
+    g = pd.read_sql(f"SELECT game_id, player_name, matchup, pts FROM games WHERE game_id IN ({','.join('?' * len(game_ids))})",
+                    conn, params=list(game_ids))
+    dates = pd.read_sql(f"SELECT game_id, game_date FROM team_games WHERE game_id IN ({','.join('?' * len(game_ids))})",
+                        conn, params=list(game_ids)).drop_duplicates("game_id")
+    dates["date"] = pd.to_datetime(dates["game_date"], format="mixed")
+    spread = {"efg": 0.06, "tov": 0.035, "orb": 0.08, "ftr": 0.08}
+    out, won, shown = [], {k: 0 for k in spread}, {}
+    for gid in game_ids:
+        rows = d[(d["game_id"] == gid) & d["win"]]
+        if rows.empty:
+            continue
+        r = rows.iloc[0]
+        W, L = names.get(r["team"], r["team"]), names.get(r["opp"], r["opp"])
+        edge = {"efg": (r["efg"] - r["o_efg"]) / spread["efg"], "tov": (r["o_tov"] - r["tov"]) / spread["tov"],
+                "orb": (r["orb"] - r["o_orb"]) / spread["orb"], "ftr": (r["ftr"] - r["o_ftr"]) / spread["ftr"]}
+        for k, v in edge.items():
+            won[k] += v > 0
+        # the winner's two biggest edges, each scaled by how much it usually varies
+        say = {"efg": f"out-shot them {r['efg']:.0%} to {r['o_efg']:.0%} (effective FG)",
+               "tov": f"turned it over less ({r['tov']:.0%} of plays to {r['o_tov']:.0%})",
+               "orb": f"won the glass ({r['orb']:.0%} of their misses back to {r['o_orb']:.0%})",
+               "ftr": f"made more free throws ({int(r['ftm'])} to {int(r['o_ftm'])})"}
+        edges = [k for k in sorted(edge, key=lambda kk: -edge[kk]) if edge[k] > 0][:2]
+        for k in edges:
+            shown[k] = shown.get(k, 0) + 1
+        say = f"the {W} " + " and ".join(say[k] for k in edges) if edges else f"the {W} won without a clear edge"
+        top = {}
+        for team in (r["team"], r["opp"]):
+            gg = g[(g["game_id"] == gid) & (g["matchup"].str[:3] == team)].sort_values("pts", ascending=False)
+            if len(gg):
+                top[team] = f"{names.get(team, team)}: {gg.iloc[0]['player_name']} {int(gg.iloc[0]['pts'])}"
+        when = dates.loc[dates["game_id"] == gid, "date"]
+        out.append({"date": when.iloc[0].strftime("%b %-d") if len(when) else "",
+                    "score": f"{W} {int(r['pts'])}, {L} {int(r['o_pts'])}", "winner": r["team"],
+                    "key": say, "scorers": [top.get(r["team"], ""), top.get(r["opp"], "")]})
+    n = len(out)
+    if not n:
+        return [], ""
+    # the common thread: the edge that shows up most among those named above
+    label = {"efg": "out-shot the other side", "tov": "turned it over less", "orb": "won the glass", "ftr": "made more free throws"}
+    out.sort(key=lambda m: m["date"])
+    if n < 2 or not shown:
+        return out, ""          # one game: its own edges say it
+    best = max(shown, key=lambda k: shown[k])
+    winners = {m["winner"] for m in out}
+    who = f"the {names.get(next(iter(winners)), '')}" if len(winners) == 1 else "the winner"
+    common = (f"The common thread: {who} {label[best]} in {shown[best]} of the {n} meetings." if shown[best] >= 2 else "")
+    out.sort(key=lambda m: m["date"])
+    return out, common
+
+
 # ---------------------------------------------------------------- players
 
 def key_players(conn, team, limit=5, season=CURRENT_SEASON):
@@ -430,6 +493,10 @@ def build(conn, game):
     meet = head_to_head(conn, game["home_id"], game["away_id"])
     meet = meet[meet["season"] == CURRENT_SEASON].sort_values("game_date")
     home_series = ["W" if wl == "W" else "L" for wl in meet["wl_a"]]
+    nick = {home: hname, away: aname}
+    for t, nm in ((home, hname), (away, aname)):
+        nick[t] = nm
+    meet_list, meet_key = meetings(conn, list(meet["game_id"]), nick)
     away_series = ["L" if r == "W" else "W" for r in home_series]
     # player questions only about stars (stars() below): nobody asks about a
     # role player's head-to-head. A team with none gets team questions.
@@ -458,7 +525,15 @@ def build(conn, game):
     qs += [(f"{p['player_name']} record vs the {opp}", "record")
            for side, opp in ((ap, hw), (hp, aw)) if len(side) for p in [side.iloc[0]]]
     qs += met[1:]
-    qs += [(f"{side.iloc[0]['player_name']} last 5 games", "recent_games") for side in (ap, hp) if len(side)]
+    # recent form; a player scoring far more than last season gets the why instead
+    from engine import breakout as B
+    for side in (ap, hp):
+        if not len(side):
+            continue
+        p = side.iloc[0]
+        j = B.jump(conn, int(p["player_id"]))
+        qs.append((f"Is {p['player_name']} breaking out?", "breakout") if j is not None and j >= 5
+                  else (f"{p['player_name']} last 5 games", "recent_games"))
     questions = _gate(qs)[:8]
 
     return {
@@ -474,6 +549,7 @@ def build(conn, game):
         "away": {"abbr": away, "name": f"{game['away_city']} {aname}", "record": rec(away),
                  "logo": f"/img/teams/{away}.svg", "series": away_series},
         "edge": edge,
+        "meetings": meet_list, "meetings_key": meet_key,
         "questions": questions,
     }
 

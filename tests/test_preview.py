@@ -204,9 +204,23 @@ def test_deciding_factor():
     assert pick["off"] == "AAA" and pick["k"] == "efg", pick
 
 
+def test_headline_checks():
+    """A team's numbers aren't a player's line; impossible stats are dropped;
+    injury and feature headlines get the question that fits the story."""
+    from engine import headlines as HL
+    f = HL.frame_with_rules("Hornets hit 23 3-pointers to beat Thunder 121-109 for 4th straight win",
+                            "Kon Knueppel had 28 points and 13 rebounds.")
+    assert f["kind"] == "team_streak" and not any(f["stat_line"].values()), f
+    assert HL.plausible({"pts": 30, "fg3m": 23})["fg3m"] == 0
+    f = HL.frame_with_rules("Pacers' Tyrese Haliburton to miss extended time with hamstring strain", "")
+    assert [q for q, _ in HL.questions(f)][0] == "Tyrese Haliburton injury history", HL.questions(f)
+    f = HL.frame_with_rules("Why Luka Doncic's dominance is historic -- but dangerous", "")
+    assert [q for q, _ in HL.questions(f)][0] == "Luka Dončić usage and turnovers", HL.questions(f)
+
+
 if __name__ == "__main__":
     failed = 0
-    for test in (test_profiles_and_mismatch, test_player_vs_player, test_live_parse, test_stars, test_sunset, test_trade_parse, test_trade_merge, test_multi_team_and_headlines, test_team_profile, test_deciding_factor):
+    for test in (test_profiles_and_mismatch, test_player_vs_player, test_live_parse, test_stars, test_sunset, test_trade_parse, test_trade_merge, test_multi_team_and_headlines, test_team_profile, test_deciding_factor, test_headline_checks):
         try:
             test()
             print(f"PASS {test.__name__}")

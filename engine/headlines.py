@@ -152,6 +152,16 @@ STAT_PATTERNS = {"pts": r"points?", "reb": r"rebounds?|boards", "ast": r"assists
                  "fg3m": r"3-pointers?|three-pointers?|threes"}
 
 
+# single-game records: a number above one is a team's, or a misreading
+# ("Hornets hit 23 3-pointers" isn't anyone's 23 threes)
+SINGLE_GAME_RECORD = {"pts": 100, "reb": 55, "ast": 30, "stl": 11, "blk": 17, "fg3m": 14}
+
+
+def plausible(line):
+    """The line with any stat above its single-game record dropped."""
+    return {s: (v if v <= SINGLE_GAME_RECORD.get(s, 999) else 0) for s, v in line.items()}
+
+
 def _number(token):
     return int(token) if token.isdigit() else NUMBER_WORDS.get(token.lower())
 
@@ -218,8 +228,13 @@ def frame_with_rules(title, body=""):
                       if any(re.search(rf"\b{re.escape(w)}\b", low) for w in words)][:2]
     # the headline's numbers, topped up from the lede ("15 of Spurs' last 16 points"
     # in the title, "19 of his 39 points" in the body): the larger of each
-    head, lede = stat_line(title), stat_line(_first_sentence(body))
-    line = {s: max(head[s], lede[s]) for s in LINE_STATS}
+    # a headline that names no player ("Hornets hit 23 3-pointers to beat
+    # Thunder") gives the team's numbers: they're nobody's stat line, and the
+    # lede's player line isn't what the story is about
+    title_players = _players(title)
+    head = stat_line(title) if title_players else {s: 0 for s in LINE_STATS}
+    lede = stat_line(_first_sentence(body)) if title_players or not frame["players"] else {s: 0 for s in LINE_STATS}
+    line = plausible({s: max(head[s], lede[s]) for s in LINE_STATS})
     has_line = line["pts"] >= 20 or line["reb"] >= 12 or line["ast"] >= 10 or line["blk"] >= 5
     frame["career_high"] = [s for s in LINE_STATS if line[s] and re.search(
         rf"career[- ]high (?:{line[s]} )?(?:{STAT_PATTERNS[s]})|career[- ]high[^.]{{0,20}}{line[s]} (?:{STAT_PATTERNS[s]})",
@@ -270,6 +285,7 @@ def frame_with_rules(title, body=""):
     if frame["kind"] in ("big_game", "season_high"):
         frame["stat_line"] = line
     frame["legend"] = _legend(title, _players(title))
+    frame["title"] = title
     return frame
 
 
@@ -353,19 +369,49 @@ QUESTIONS_BY_KIND = {
     "season_high": _big_game_questions,
     "game_winner": _game_winner_questions,
     "debut": lambda f: [(f"{f['main_player']} career stats", "career_stat")] if f["main_player"] else [],
-    "injury_out": lambda f: [(f"{f['main_player']} stats this season", "player_averages")]
+    # an injury: his season so far and how often he's missed time (one answer),
+    # then his line; a return: how he's played since, and the history
+    "injury_out": lambda f: [(f"{f['main_player']} injury history", "availability"),
+                             (f"{f['main_player']} stats this season", "player_averages")]
                             if f["main_player"] else [],
     "injury_return": lambda f: [(f"{f['main_player']} last 5 games", "recent_games"),
-                                (f"{f['main_player']} stats this season", "player_averages")]
+                                (f"{f['main_player']} injury history", "availability")]
                                if f["main_player"] else [],
-    "team_streak": lambda f: [(f"Which {_team_word(f['streak']['team'] or (f['teams'] or [''])[0])}"
-                               " player leads in points?", "league_leaders")]
+    # a team on a run: what it's good at, then who's scoring
+    "team_streak": lambda f: [q for q in [
+        (f"What are the {_team_word(f['streak']['team'] or (f['teams'] or [''])[0])} good at?", "team_profile"),
+        (f"Which {_team_word(f['streak']['team'] or (f['teams'] or [''])[0])} player leads in points?", "league_leaders")]]
                              if _team_word(f["streak"]["team"] or (f["teams"] or [""])[0]) else [],
     "preview": lambda f: [(f"{f['main_player']} last 5 games", "recent_games")]
                          if f["main_player"] else [],
-    "feature": lambda f: [(f"{p} stats this season", "player_averages") for p in f["players"][:2]],
+    "feature": lambda f: _feature_questions(f),
     "fantasy": lambda f: [(f"{p} last 10 games", "recent_games") for p in f["players"][:2]],
 }
+
+
+# what a feature story is about, from its headline: the question that answers it
+FEATURE_ANGLES = [
+    (r"\b(danger\w*|burden|load|heliocentric|usage|carry\w*|ball[- ]dominan\w*|exhaust\w*|tired|"
+     r"turnovers?|sustainab\w*|wear)\b", "{p} usage and turnovers", "usage"),
+    (r"\b(injur\w*|health\w*|durab\w*|availability|load management|missed time|fragile)\b",
+     "{p} injury history", "availability"),
+    (r"\b(shoot\w*|threes?|3-point\w*|jumper|range|efficien\w*)\b", "{p} shooting this season", "shooting"),
+]
+
+
+def _feature_questions(frame):
+    """A feature's angle decides the first question ("dominance is historic --
+    but dangerous": usage and turnovers); then each player's season."""
+    out = []
+    title = (frame.get("title") or "").lower()
+    p = frame["main_player"]
+    if p:
+        for pattern, template, category in FEATURE_ANGLES:
+            if re.search(pattern, title):
+                out.append((template.format(p=p), category))
+                break
+    out += [(f"{q} stats this season", "player_averages") for q in frame["players"][:2]]
+    return out
 
 
 LEGEND_WORDS = (r"\b(territory|joins|joined|like|company|since|echoes|shades of|reminiscent|"
@@ -449,12 +495,15 @@ def frame_for(post, conn=None, use_model=None, client=None):
         # model frames cost a call, so they're kept; rules frames are cheap and
         # rebuilt, so better name matching (new rookies) reaches old headlines
         if row and row[1] == "model":
-            return json.loads(row[0])
+            cached = json.loads(row[0])
+            cached.setdefault("title", post["title"])
+            return cached
     frame, source = None, "rules"
     if use_model:
         frame = frame_with_model(post["title"], post.get("body", ""), client=client)
         source = "model" if frame else "rules"
     frame = frame or frame_with_rules(post["title"], post.get("body", ""))
+    frame.setdefault("title", post["title"])     # a feature's angle is read from it
     blob = json.dumps(frame)
     if conn is not None and not (row and row[0] == blob and row[1] == source):
         # a cache, so a busy database (another server writing) never costs the headlines

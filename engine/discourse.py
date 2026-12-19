@@ -407,6 +407,30 @@ def fetch_signals(sort="hot", limit=25):
 
     # questions with a story angle (how rare a line is, what a shot is worth)
     # before plain look-ups, then by how many posts raised them
-    angle = {"big_game": 0, "shot_value": 0}
-    return sorted(signals, key=lambda s: (angle.get(s["category"], 1), -s["mentions"],
+    angle = {"big_game": 0, "shot_value": 0, "availability": 0, "usage": 0, "team_profile": 0,
+             "compare_at_age": 0}
+    # who it's about comes first: a story about Giannis leads one about Aaron
+    # Gordon (engine/marquee.py's list), then the angle, then how many posts
+    return sorted(signals, key=lambda s: (-profile(s), angle.get(s["category"], 1), -s["mentions"],
                                           -s["score"]))
+
+
+def profile(signal):
+    """How big the names in a headline are: 3 for a marquee player in the
+    question, 2 for one in the headline, 1 for a marquee team, 0 otherwise;
+    fantasy and betting roundups drop below everything."""
+    from engine import marquee as M
+    from engine.vocab import TEAMS
+    q, title = signal.get("question", ""), signal.get("source_title", "")
+    if signal.get("kind") == "fantasy" or re.search(r"\b(fantasy|bets?|betting|odds|picks|dfs|parlay|props?)\b", title.lower()):
+        return -1
+    if any(p in q for p in M.PLAYERS):
+        return 3
+    ascii_ = lambda t: t.encode("ascii", "ignore").decode().lower()
+    t = ascii_(title)
+    if any(ascii_(p) in t or ascii_(p.split()[-1]) in t.split() for p in M.PLAYERS):
+        return 2
+    words = {w for team in M.TEAMS for w in TEAMS.get(team, [])}
+    if any(re.search(rf"\b{re.escape(w)}\b", t) for w in words):
+        return 1
+    return 0
