@@ -448,7 +448,7 @@ def build(conn, game):
     from engine.vocab import TEAMS
     home, away = game["home"], game["away"]
     hname, aname = game["home_name"], game["away_name"]
-    table = T.season_table(T.load(conn))
+    table = T.seasons(conn)
     now = table[table["season"] == CURRENT_SEASON].set_index("team")
 
     def rec(t):

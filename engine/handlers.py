@@ -164,6 +164,11 @@ def _game_filters(params):
         clauses.append("matchup LIKE '% @ %'")
     elif home_away:
         raise QueryError("home_away should be 'home' or 'away'.")
+    if params.get("result"):
+        if params["result"] not in ("W", "L"):
+            raise QueryError("result should be 'W' or 'L'.")
+        clauses.append("wl = ?")
+        args.append(params["result"])
 
     return player, " AND ".join(clauses), args
 
@@ -253,6 +258,8 @@ def _describe_filters(params):
         parts.append(f"in {params['season']}")
     if params.get("home_away"):
         parts.append("at home" if params["home_away"] == "home" else "on the road")
+    if params.get("result"):
+        parts.append("in wins" if params["result"] == "W" else "in losses")
     return (" " + " ".join(parts)) if parts else ""
 
 
@@ -433,6 +440,11 @@ def player_averages(params):
                         for s, v in averages.items())
     answer = (f"{player['full_name']}{_describe_filters(params)}: {summary} "
               f"over {len(df)} games.")
+    counted = [s for s in stats if s in COUNTING_STATS]
+    if params.get("totals") and counted:
+        # "how many total points did LeBron score in 2019-20?": the sum, then the average
+        sums = ", ".join(f"{int(totals[s]):,} {STAT_WORDS.get(s, s)}" for s in counted)
+        answer = f"{player['full_name']} had {sums}{_describe_filters(params)} over {len(df)} games, or {summary}."
     if _age_window(player, params) is not None:
         seasons = sorted(set(df["season"]))
         span = seasons[0] if len(seasons) == 1 else f"{seasons[0]} to {seasons[-1]}"
@@ -452,8 +464,8 @@ def _split_averages(params, stats):
     {"home_away": ["home", "away"]}.
     """
     (key, values), = params["split"].items()
-    if key not in ("season", "home_away") or len(values) < 2:
-        raise QueryError("A split needs two seasons, or home and away.")
+    if key not in ("season", "home_away", "result") or len(values) < 2:
+        raise QueryError("A split needs two seasons, home and away, or wins and losses.")
     rows, parts, player = [], [], None
     for value in values:
         sub = {k: v for k, v in params.items() if k != "split"}
@@ -462,14 +474,16 @@ def _split_averages(params, stats):
             player, df = _player_games(sub)
         except QueryError:
             df = None
-        label = (value if key == "season" else "home" if value == "home" else "road")
+        label = (value if key == "season" else "in wins" if value == "W" else "in losses" if value == "L"
+                 else "home" if value == "home" else "road")
         if df is None or df.empty:
             parts.append(f"{label}: no games")
             continue
         avg = _averages(df, stats)
         parts.append(f"{label} " + ", ".join(f"{_fmt(s, v)} {STAT_LABELS.get(s, s.upper())}"
                                              for s, v in avg.items()) + f" ({len(df)} games)")
-        rows.append({key if key == "season" else "where": label, "games": len(df),
+        rows.append({"season" if key == "season" else "games_in" if key == "result" else "where": label,
+                     "games": len(df),
                      **{s: round(float(v), 3) for s, v in avg.items()}})
     if not rows:
         raise QueryError("No games for either side of that comparison in the database.")
@@ -1546,8 +1560,12 @@ def availability(params):
     player, df = _player_games(params)
     df = df.assign(date=pd.to_datetime(df["game_date"]), team=df["matchup"].str[:3])
     with _connect() as conn:
-        tg = pd.read_sql("SELECT season, team, game_date FROM team_games WHERE season IN (%s)"
-                         % ",".join("?" * df["season"].nunique()), conn, params=list(df["season"].unique()))
+        try:
+            tg = pd.read_sql("SELECT season, team, game_date FROM team_games WHERE season IN (%s)"
+                             % ",".join("?" * df["season"].nunique()), conn, params=list(df["season"].unique()))
+        except Exception as e:
+            raise QueryError("Games missed needs every team's schedule. "
+                             "Run: venv/bin/python seed.py --teams") from e
         names = champions.team_names(conn)
     tg["date"] = pd.to_datetime(tg["game_date"], format="mixed")
     rows, current_out, now_line = [], None, None
@@ -1655,21 +1673,23 @@ def availability(params):
     first, last = player["full_name"], player["full_name"].split()[-1]
     nick = lambda t, ssn: champions.team_name(names, t, ssn).split()[-1]
     fmt = lambda d: f"{d.strftime('%b')} {d.day}"
+    # the headline is the question asked: games played and missed this season
     parts = []
-    if now_line:
-        parts.append(f"{first} is averaging {now_line} this season.")
     cur = table[table["season"] == CURRENT_SEASON]
     if len(cur) and cur.iloc[0]["missed"]:
         r = cur.iloc[0]
-        line = f"He has missed {r['missed']} of the {nick(r['_team'], CURRENT_SEASON)}' {r['team_games']} games"
+        line = (f"{first} has played {r['gp']} of the {nick(r['_team'], CURRENT_SEASON)}' {r['team_games']} "
+                f"games this season and missed {r['missed']}")
         if r["longest_out"] >= 3 and r["_span"]:
-            line += f", including {r['longest_out']} straight ({fmt(r['_span'][0])} to {fmt(r['_span'][1])})"
+            line += f", including {r['longest_out']} straight from {fmt(r['_span'][0])} to {fmt(r['_span'][1])}"
         if current_out and current_out[0] >= 2:
             n, since, _ = current_out
-            line += f", and hasn't played since {fmt(since)} ({n} games)"
+            line += f". He hasn't played since {fmt(since)}, {n} games ago"
         parts.append(line + ".")
     elif len(cur):
-        parts.append("He hasn't missed a game this season.")
+        r = cur.iloc[0]
+        parts.append(f"{first} has played all {r['team_games']} of the "
+                     f"{nick(r['_team'], CURRENT_SEASON)}' games this season.")
     past = table[table["season"] != CURRENT_SEASON]
     if "retired" in past:
         past = past[~past["retired"].fillna(False).astype(bool)]
@@ -1677,26 +1697,28 @@ def availability(params):
         total, sched = int(past["missed"].sum()), int(past["team_games"].sum())
         worst = past.loc[past["missed"].idxmax()]
         active = (table["season"] == CURRENT_SEASON).any()
-        line = ((f"Before this season he missed" if active else f"Over his career he missed")
-                + f" {total} of his teams' {sched} games ({total / sched:.0%})" if sched else "")
+        line = ((f"Before this season he missed" if active else f"{first} missed")
+                + f" {total:,} of his teams' {sched:,} games, {total / sched:.0%}" if sched else "")
         whole = past[(past["gp"] == 0) & (past["team_games"] >= 30)]     # a real season, not a few games before a retirement
         if len(whole):
-            line += ", including all of " + " and ".join(whole["season"]) + f" ({int(whole['missed'].sum())} games)"
+            line += ", including all of " + " and ".join(whole["season"]) + f", {int(whole['missed'].sum())} games"
             worst = past[past["gp"] > 0].loc[lambda d: d["missed"].idxmax()] if (past["gp"] > 0).any() else worst
             if worst["gp"] > 0 and worst["missed"] >= 10:
                 line += f"; otherwise the most in {worst['season']}, {worst['missed']} games"
         elif worst["missed"] >= 5:
             span = worst["_span"]
             line += (f"; the most in {worst['season']}, {worst['missed']} games"
-                     + (f", including {worst['longest_out']} straight ({fmt(span[0])} to {fmt(span[1])})"
+                     + (f", including {worst['longest_out']} straight from {fmt(span[0])} to {fmt(span[1])}"
                         if span and worst["longest_out"] >= 5 else ""))
         parts.append(line + ".")
+    if now_line:
+        parts.append(f"When he plays this season he's averaging {now_line}.")
     if windows:
         ret = "; ".join(f"{label}, {pd.Timestamp(a).strftime('%b %Y')} to {pd.Timestamp(b).strftime('%b %Y')}"
                         for a, b, label in windows)
         parts.append(f"He retired {'twice' if len(windows) == 2 else 'once' if len(windows) == 1 else f'{len(windows)} times'} "
                      f"({ret}); those games don't count as missed.")
-    parts.append("Games missed for any reason (injury, rest, suspension), from box scores.")
+    parts.append("Games missed count any reason: injury, rest or suspension.")
     show = table.drop(columns=["_span", "_team", "_strip"] + (["retired"] if "retired" in table else []),
                       errors="ignore").sort_values("season", ascending=False)
     chart = {"type": "availability", "player": first,
@@ -1952,17 +1974,43 @@ def league_leaders(params):
     top = table.iloc[0]
     season = df["season"].iloc[0] if "season" in df else "this season"
     label = STAT_LABELS.get(stat, stat.upper()) if per == "game" else f"total {stat}"
-    answer = (f"{top['player_name']} ({top['team_abbreviation']}) leads in {label} "
-              f"in {season} with {_fmt(stat, top[value_col])}")
-    answer += f" (min {min_games} games)." if min_games else "."
-    if len(table) > 1:
-        answer += " Next: " + "; ".join(f"{r['player_name']} {_fmt(stat, r[value_col])}"
-                                         for _, r in table.iloc[1:4].iterrows()) + "."
+    answer = _leader_sentence(df, table, stat, value_col, label, season)
+    if min_games:
+        answer += f" Players with {min_games}+ games."
+    rest = table.iloc[1:4]
+    rest = rest[~rest["player_name"].isin(_tied_with_leader(df, stat, value_col))]
+    if len(rest):
+        answer += " Next: " + ", ".join(f"{r['player_name']} {_fmt(stat, r[value_col])}"
+                                        for _, r in rest.iterrows()) + "."
     board = stat if stat in ("pts", "reb", "ast", "stl", "blk", "fg3m", "oreb", "dreb", "tov", "min",
                              "fg_pct", "fg3_pct", "ft_pct", "plus_minus", "ts_pct") else None
     return {"answer": answer, "table": table,
             "data": {"leader": top["player_name"], "value": float(top[value_col]),
                      "leaders": {"stat": board, "scope": "season", "per": per} if board and not params.get("team") else None}}
+
+
+def _tied_with_leader(df, stat, value_col):
+    """Names after the leader whose value shows the same as his when rounded."""
+    shown = df[value_col].map(lambda v: _fmt(stat, v))
+    return list(df.loc[(shown == shown.iloc[0]) & (df.index > df.index[0]), "player_name"])
+
+
+def _leader_sentence(df, table, stat, value_col, label, season):
+    """"Trae Young leads in APG in 2026-27 with 8.9." When the next player
+    shows the same number, say so: a true tie, or the leader's edge in more
+    decimals ("8.94 to Davion Mitchell's 8.91")."""
+    top = table.iloc[0]
+    name, value = top["player_name"], df[value_col].iloc[0]
+    tied = _tied_with_leader(df, stat, value_col)
+    if not tied:
+        return f"{name} leads in {label} in {season} with {_fmt(stat, top[value_col])}."
+    second = df[value_col].iloc[1]
+    if abs(value - second) < 1e-9:
+        others = " and ".join([name, *tied[:2]])
+        return f"{others} are tied for the lead in {label} in {season} at {_fmt(stat, top[value_col])}."
+    fine = (lambda v: f"{v:.2%}") if stat in PCT_STATS or stat == "ts_pct" else (lambda v: f"{v:.2f}")
+    return (f"{name} leads in {label} in {season} with {fine(value)}, just ahead of "
+            f"{tied[0]}'s {fine(second)}.")
 
 
 def _career_totals(player):
@@ -2408,15 +2456,17 @@ def chase_candidates(totals, seasons, births, stat, holder, n_candidates=10):
     recent = totals[totals["season"] >= f"{int(latest[:4]) - 2}"]
     active_ids = set(totals.loc[totals["season"] == latest, "player_id"])
     now_year = int(latest[:4]) + 1
+    # rough ceiling: career so far + average of the last 3 seasons for each year left before 37
+    careers = totals.groupby("player_id")[stat].sum()
+    rates = (recent[recent["player_id"].isin(active_ids)]
+             .groupby(["player_id", "season"])[stat].sum().groupby("player_id").mean())
     rows = []
-    for pid, g in recent[recent["player_id"].isin(active_ids)].groupby("player_id"):
+    for pid, rate in rates.items():
         if pid == int(holder["player_id"]):
             continue
-        career = totals.loc[totals["player_id"] == pid, stat].sum()
-        rate = g.groupby("season")[stat].sum().mean()
         age = now_year - births[pid] if pid in births else None
         left = max(0.0, 37 - age) if age else 8.0
-        rows.append((career + rate * left, pid))
+        rows.append((careers[pid] + rate * left, pid))
     picks = [pid for _, pid in sorted(rows, reverse=True)[:n_candidates]]
     if not picks:
         return [], record
@@ -3136,7 +3186,7 @@ def team_record(params):
         raise QueryError("kind should be 'best', 'worst' or 'season'.")
     with _connect() as conn:
         try:
-            table = T.season_table(T.load(conn))
+            table = T.seasons(conn)
         except Exception:
             raise QueryError("Team results aren't loaded (run seed.py --teams).")
     if table.empty:
@@ -3164,7 +3214,7 @@ def team_record(params):
         abbr = params["team"].upper()
         ids = table.loc[table["team"] == abbr, "team_id"].unique()
         if not len(ids):
-            ids = T.season_table(T.load(_connect())).query("team == @abbr")["team_id"].unique()
+            ids = T.seasons(_connect()).query("team == @abbr")["team_id"].unique()
         table = table[table["team_id"].isin(ids)]
         if table.empty:
             raise QueryError("No seasons found for that team.")
@@ -3175,7 +3225,7 @@ def team_record(params):
         if not (season and params.get("team")):
             raise QueryError("Name a team and a season.")
         row = table.iloc[0]
-        everyone = T.season_table(T.load(_connect()))
+        everyone = T.seasons(_connect())
         league = everyone[everyone["season"] == season].sort_values("pct", ascending=False)
         rank = int((league["pct"] > row["pct"]).sum()) + 1
         so_far = season == CURRENT_SEASON
@@ -3970,7 +4020,24 @@ def team_profile(params):
             "data": {"ranks": ranks.to_dict("records")}}
 
 
+def playoffs_unsupported(params):
+    raise QueryError("That question works for the regular season only so far; playoff games aren't "
+                     "covered for it. Playoff runs are: try \"LeBron's best playoff run\".")
+
+
+def ambiguous(params):
+    """A surname several players share and none dominates ("Herro vs Murray"):
+    ask which one rather than guess."""
+    options = params.get("options") or []
+    named = options[:3]
+    choice = ", ".join(named[:-1]) + f" or {named[-1]}" if len(named) > 1 else (named[0] if named else "")
+    raise QueryError(f"Which {params.get('name', 'player')} do you mean: {choice}? "
+                     "Ask again with the full name.")
+
+
 HANDLERS = {
+    "ambiguous": ambiguous,
+    "playoffs_unsupported": playoffs_unsupported,
     "injuries": injuries,
     "shooting": shooting,
     "playmaking": playmaking,

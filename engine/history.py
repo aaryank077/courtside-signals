@@ -134,6 +134,12 @@ def backfill(conn, seasons=None, pause=0.6):
 # ---------------------------------------------------------------- analysis
 
 def load(conn):
+    """(notable games, league seasons), cached until either table changes."""
+    from engine.frames import cached
+    return cached(conn, "league_history", ["league_games", "league_seasons"], lambda: _load(conn))
+
+
+def _load(conn):
     try:
         games = pd.read_sql("SELECT * FROM league_games", conn)
         seasons = pd.read_sql("SELECT * FROM league_seasons", conn)

@@ -86,6 +86,12 @@ def fetch_sizes(conn):
 
 
 def load(conn):
+    """Every player's season totals (cached until the table changes)."""
+    from engine.frames import cached
+    return cached(conn, "season_totals_all", ["season_totals_all"], lambda: _load(conn))
+
+
+def _load(conn):
     try:
         df = pd.read_sql("SELECT * FROM season_totals_all", conn)
     except Exception:
@@ -97,6 +103,11 @@ def load(conn):
 
 def births(conn):
     """player_id -> birth year as a fraction (1998.4), from player_bio where known."""
+    from engine.frames import cached
+    return cached(conn, "births", ["player_bio"], lambda: _births(conn))
+
+
+def _births(conn):
     try:
         rows = conn.execute("SELECT player_id, birthdate FROM player_bio WHERE birthdate IS NOT NULL")
     except Exception:

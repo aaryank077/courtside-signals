@@ -69,20 +69,27 @@ def career_paths(totals, stat, factors, births=None):
     df["adj"] = df[stat] * df["season"].map(factors).fillna(1.0)
     df = df.groupby(["player_id", "player_name", "season"], as_index=False)[["adj", stat]].sum()
     df["year"] = df["season"].map(season_year)
-    df = df.sort_values(["player_id", "year"])
+    df = df.sort_values(["player_id", "year"]).reset_index(drop=True)
+    # one pass over plain arrays: grouping in pandas per player took ~2 s for 5,000 careers
+    pids, names = df["player_id"].to_numpy(), df["player_name"].to_numpy()
+    years, seasons = df["year"].to_numpy(), df["season"].to_numpy()
+    adj, raw = df["adj"].to_numpy(dtype=float), df[stat].to_numpy(dtype=float)
+    starts = np.flatnonzero(np.r_[True, pids[1:] != pids[:-1]])
+    ends = np.r_[starts[1:], len(pids)]
+    births = births or {}
     out = {}
-    for (pid, name), g in df.groupby(["player_id", "player_name"], sort=False):
-        last = int(g["year"].iloc[-1])
+    for a, b in zip(starts, ends):
+        last = int(years[b - 1])
         # the season in progress is partial: careers are matched and projected
         # from completed seasons, and the projection covers this one
-        if g["season"].iloc[-1] == CURRENT_SEASON:
-            g = g.iloc[:-1]
-            if g.empty:
-                continue
-        out[pid] = {"name": name, "debut": int(g["year"].iloc[0]), "last": last,
-                    "cum": np.cumsum(g["adj"].to_numpy()),      # today's terms
-                    "raw": float(g[stat].sum()),                 # actual career total
-                    "born": (births or {}).get(pid)}
+        stop = b - 1 if seasons[b - 1] == CURRENT_SEASON else b
+        if stop == a:
+            continue
+        pid = pids[a]
+        out[pid] = {"name": names[a], "debut": int(years[a]), "last": last,
+                    "cum": np.cumsum(adj[a:stop]),          # today's terms
+                    "raw": float(raw[a:stop].sum()),         # actual career total
+                    "born": births.get(pid)}
     return out
 
 
@@ -180,13 +187,17 @@ _SETUP_MEMO = {}
 def _setup(totals, league_seasons, stat, births=None):
     """Career paths and finished careers for a stat. Remembered for the same
     input frames, so projecting ten challengers builds the paths once."""
-    key = (id(totals), id(league_seasons), id(births), stat)
+    # keyed by a cheap fingerprint of the inputs, not their identity: the
+    # cached table reads hand out a fresh copy each time (engine/frames.py)
+    key = (stat, len(totals), float(pd.to_numeric(totals[stat], errors="coerce").sum()),
+           len(league_seasons), len(births or {}))
     hit = _SETUP_MEMO.get(key)
-    if hit and hit[0] is totals and hit[1] is league_seasons:
-        return hit[2]
+    if hit is not None:
+        return hit
     out = _setup_uncached(totals, league_seasons, stat, births)
-    _SETUP_MEMO.clear()
-    _SETUP_MEMO[key] = (totals, league_seasons, out)
+    if len(_SETUP_MEMO) > 8:
+        _SETUP_MEMO.clear()
+    _SETUP_MEMO[key] = out
     return out
 
 

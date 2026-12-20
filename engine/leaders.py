@@ -176,7 +176,7 @@ def _teams(conn, stat, limit):
     from engine import team_seasons as T
     from engine import champions
     label = CATALOG[stat][0]
-    table = T.season_table(T.load(conn))
+    table = T.seasons(conn)
     now = table[table["season"] == CURRENT_SEASON].set_index("team")
     prof = PV.team_profiles(conn)
     names = champions.team_names(conn)

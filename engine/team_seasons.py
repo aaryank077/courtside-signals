@@ -77,6 +77,18 @@ def fetch(conn, pause=0.6, progress=print):
 
 
 def load(conn):
+    """Every team game (cached until the table changes)."""
+    from engine.frames import cached
+    return cached(conn, "team_games", ["team_games"], lambda: _load(conn))
+
+
+def seasons(conn):
+    """season_table(load(conn)), cached the same way."""
+    from engine.frames import cached
+    return cached(conn, "team_seasons", ["team_games"], lambda: season_table(_load(conn)))
+
+
+def _load(conn):
     try:
         return pd.read_sql("SELECT * FROM team_games", conn)
     except Exception:
@@ -85,10 +97,10 @@ def load(conn):
 
 def season_table(games):
     """One row per team-season: games, wins, losses, net (average margin)."""
-    g = games.dropna(subset=["wl"])
+    g = games.dropna(subset=["wl"]).assign(win=lambda d: (d["wl"] == "W").astype(int))
     out = g.groupby(["season", "team_id"]).agg(
         team=("team", "last"), games=("wl", "size"),
-        wins=("wl", lambda s: int((s == "W").sum())), net=("plus_minus", "mean")).reset_index()
+        wins=("win", "sum"), net=("plus_minus", "mean")).reset_index()
     out["losses"] = out["games"] - out["wins"]
     out["pct"] = out["wins"] / out["games"]
     return out

@@ -300,6 +300,12 @@ def build(conn, progress=print):
 
 
 def load(conn):
+    """(coach games, coach stints), cached until either table changes."""
+    from engine.frames import cached
+    return cached(conn, "coaches", ["coach_games", "coach_stints"], lambda: _load(conn))
+
+
+def _load(conn):
     try:
         return (pd.read_sql("SELECT * FROM coach_games", conn), pd.read_sql("SELECT * FROM coach_stints", conn))
     except Exception:

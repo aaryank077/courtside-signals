@@ -15,8 +15,18 @@ question ─► engine/parser.py ─► (category, params) ─► engine/handler
   player-game since 1946-47 and per-season league averages (loaded once with
   `seed.py --history`, current season refreshed daily) for big-game questions.
 - **Query engine**: a rule-based parser (word lists in `engine/vocab.py`)
-  maps a question to one of fifteen categories and a params dict. One handler
-  per category turns that into SQL and returns `{answer, table, data}`.
+  maps a question to a category and a params dict. Each category's rules are
+  registered with `@rule(category, words=...)` in `engine/parser.py`: the
+  rule's function reads a `Question` (players, teams, stats, numbers, season,
+  filters) and returns params or passes, and its words are the ones it reads,
+  which `unread_words` uses. `RULES` is tried in order and the first match
+  wins. One handler per category (`HANDLERS` in `engine/handlers.py`) turns
+  the params into SQL and returns `{answer, table, data}`; a test checks every
+  rule has one. A surname several players share, with none far ahead in career
+  points, gets a "which one?" answer instead of a guess.
+- **Table cache** (`engine/frames.py`): questions that read whole tables
+  (season totals, notable games, team games, coaches) keep them in memory per
+  database file until the table's row count or last rowid changes.
 - **LLM fallback** (`engine/llm_sql.py`): when the parser returns `unknown`, a
   handler fails, or the chosen category skipped words of the question
   (`parser.unread_words`), Claude writes one SELECT from the schema notes and examples.

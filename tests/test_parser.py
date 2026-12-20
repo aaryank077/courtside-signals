@@ -288,6 +288,38 @@ PARSE_CASES = [
      {"player": "Jordan Poole", "stats": ["pts", "reb", "ast"], "season": "2026-27"}),
     ("Michael Jordan vs Kobe by age 30", "compare_at_age",
      {"players": ["Michael Jordan", "Kobe Bryant"], "stats": ["pts", "reb", "ast"], "age": 30}),
+    # games his team won or lost
+    ("What is Wembanyama's field goal percentage in wins?",
+     "player_averages", {"player": "Victor Wembanyama", "stats": ["fg_pct"], "result": "W"}),
+    ("Jokic points in losses",
+     "player_averages", {"player": "Nikola Jokić", "stats": ["pts"], "result": "L"}),
+    ("What did Curry average in wins vs losses in 2015-16?",
+     "player_averages", {"player": "Stephen Curry", "stats": ["pts", "reb", "ast"], "season": "2015-16",
+                         "split": {"result": ["W", "L"]}}),
+    # "vs last" is last season; Christmas is a date
+    ("Giannis free throw percentage this season vs last",
+     "player_averages", {"player": "Giannis Antetokounmpo", "stats": ["ft_pct"],
+                         "split": {"season": ["2026-27", "2025-26"]}}),
+    # the season / game a question asks for, not an average
+    ("In which season did Luka average the most assists?",
+     "best_season", {"player": "Luka Dončić", "stat": "ast"}),
+    ("Luka's highest-scoring game against the Celtics",
+     "best_games", {"player": "Luka Dončić", "stat": "pts", "opponent": "BOS"}),
+    ("How many total points did LeBron score in the 2019-20 season?",
+     "player_averages", {"player": "LeBron James", "stats": ["pts"], "season": "2019-20", "totals": True}),
+    ("Who has the most triple-doubles in the league this season?",
+     "big_game", {"line": {"pts": 10, "reb": 10, "ast": 10}, "most": True, "season": "2026-27"}),
+    ("When Wemby blocks 7 shots, does his team usually win?",
+     "record", {"player": "Victor Wembanyama", "conditions": {"blk": 7}}),
+    ("How many games has Embiid played this season?", "availability", {"player": "Joel Embiid"}),
+    # a surname several current players share: ask, don't guess
+    ("Herro vs Murray points per game in 2023-24",
+     "ambiguous", {"name": "Murray", "options": ["Jamal Murray", "Dejounte Murray", "Keegan Murray",
+                                                  "Kris Murray", "Lamond Murray"]}),
+    # ...unless one has far the bigger career
+    ("Edwards scoring at home vs away",
+     "player_averages", {"player": "Anthony Edwards", "stats": ["pts"],
+                         "split": {"home_away": ["home", "away"]}}),
 ]
 
 # question -> text the answer must contain (needs a seeded courtside.db)
@@ -305,7 +337,7 @@ ANSWER_CASES = [
     ("Jokic's longest streak of triple-doubles", r"is \d+, from \d{4}-\d\d-\d\d"),
     ("Curry's last 10 games", r"last 10 games \("),
     ("Who leads in assists last season?", r"only loaded for 2026-27"),
-    ("who leads the league in points", r"leads in PPG in 2026-27 with [\d.]+ \(min \d+ games\)"),
+    ("who leads the league in points", r"leads in PPG in 2026-27 with [\d.]+(, just ahead of .*)?\. Players with \d+\+ games\."),
     ("lebron vs kobe championships at 25",
      r"^Championships through age 25: LeBron James none; Kobe Bryant 3 \(2000, 2001, 2002\)"),
     ("Michael Jordan vs LeBron rings by 30", r"Michael Jordan 3 \(1991, 1992, 1993\); LeBron James 2"),
@@ -342,7 +374,9 @@ ANSWER_CASES = [
 # nba_api's bundled list. CI runs without the database, so these are skipped
 # there (and run anywhere seed.py has been run).
 NEEDS_DB = {"popovich record", "kerr record", "phil jackson record",
-            "Kidd's record when he scores 20", "Darius Acuff Jr. record vs the Thunder"}
+            "Kidd's record when he scores 20", "Darius Acuff Jr. record vs the Thunder",
+            # surnames are resolved by career points, from career_totals
+            "Herro vs Murray points per game in 2023-24", "Edwards scoring at home vs away"}
 
 
 def _cases():
@@ -387,7 +421,7 @@ def test_answer_cases():
 # words the rules skip, which send a question to the LLM fallback
 UNREAD_CASES = [
     ("How many games has Curry scored 30+ with zero turnovers?", ["zero"]),
-    ("What is Wembanyama's field goal percentage in wins?", ["wins"]),
+    ("What is Wembanyama's field goal percentage in blowouts?", ["blowouts"]),
     ("Who has more triple-doubles, Jokic or LeBron?", ["triple", "doubles"]),
     ("How many points did Curry score in the 2016 playoffs?", ["playoffs"]),
     ("LeBron points per game in his 23rd season", ["23rd"]),
@@ -405,6 +439,21 @@ def test_unread_words():
     assert unread_words("what is the meaning of life", "unknown") == []
 
 
+def test_rules_registry():
+    """Every rule's category has a handler, and the registry is the only route."""
+    from engine import parser as P
+    missing = {r.category for r in P.RULES} - set(handlers.HANDLERS)
+    assert not missing, f"rules with no handler: {missing}"
+    assert set(P.CATEGORY_WORDS) <= set(handlers.HANDLERS)
+    assert len({r.fn.__name__ for r in P.RULES}) == len(P.RULES), "two rules share a name"
+
+
+def test_dates_and_seasons():
+    from engine.parser import _date_range
+    since, _, rest = _date_range("LeBron stats since Christmas")
+    assert since.endswith("-12-25") and "christmas" not in rest.lower()
+
+
 def test_failures_are_logged_with_the_question():
     before = len(handlers.failed_queries)
     ask("Who leads in assists in 2025-26?")  # only 2026-27 league stats are loaded
@@ -420,7 +469,8 @@ def test_failures_are_logged_with_the_question():
 
 if __name__ == "__main__":
     failed = 0
-    for test in (test_parse_cases, test_unread_words, test_failures_are_logged_with_the_question,
+    for test in (test_parse_cases, test_unread_words, test_rules_registry, test_dates_and_seasons,
+                 test_failures_are_logged_with_the_question,
                  test_answer_cases):
         try:
             test()
