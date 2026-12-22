@@ -3930,6 +3930,12 @@ def team_profile(params):
         # shooting decides most teams' games; anything else is worth saying so
         lead = "Like most teams, their" if why["key"] == "efg" else "Unlike most teams, their"
         analysis.append(f"{lead} games turn on {why['label']}: {TP.record_text(why)}.")
+    with _connect() as conn:
+        pv = TP.point_values(TP.game_factors(conn), team)
+    if pv:
+        order = sorted(pv["factors"].items(), key=lambda kv: -kv[1]["total"])
+        analysis.append("In points a game against an average team: "
+                        + _and(f"{TP.FACTOR_NAMES[k].lower()} {v['total']:+.1f}" for k, v in order) + ".")
     d = rep["distinct"]
     if d:
         analysis.append(f"{d['label'].capitalize()} {TP.verb(d['label'], 'matters', 'matter')} more for them "

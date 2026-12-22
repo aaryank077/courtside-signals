@@ -441,6 +441,7 @@
     form { padding-left: 14px; }
     form kbd { display: none; }
     button.ask { padding: 12px 16px; }
+    th, td { padding: 10px; }
     .scoreboard { flex-direction: column; align-items: stretch; padding: 22px 20px 20px; gap: 18px; }
     .portraits { justify-content: center; }
     .panel { padding: 18px 20px 22px; }
@@ -1238,8 +1239,16 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// Player headshots are off until we have photos we're licensed to show: every
+// one is a blank the same size, so layouts don't move. All of them come from here.
+const SHOW_HEADSHOTS = false;
+const BLANK_PHOTO = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+const playerPhoto = (id, size = "260x190") =>
+  SHOW_HEADSHOTS ? `https://cdn.nba.com/headshots/nba/latest/${size}/${id}.png` : BLANK_PHOTO;
+
 function keyColumn(data) {
-  const stat = data.params && data.params.stat;
+  const { stat: one, stats } = data.params || {};
+  const stat = one || (stats && stats.length === 1 ? stats[0] : null);
   if (!stat) return null;
   return data.columns.find((c) => c === stat + "_pg") || data.columns.find((c) => c === stat) || null;
 }
@@ -1256,6 +1265,15 @@ function renderTable(data) {
              activeNote: marked };
   }
   const key = keyColumn(data);
+  if (key && matchMedia("(max-width: 640px)").matches) {
+    // phones: the stat asked about goes right after the name (or season, or
+    // date), not off the right edge
+    const order = data.columns.map((_, i) => i), from = data.columns.indexOf(key);
+    const names = data.columns.findIndex((c) => ["player_name", "player", "name", "coach"].includes(c));
+    order.splice(from, 1);
+    order.splice(order.indexOf(Math.max(names, 0)) + 1, 0, from);
+    data = { ...data, columns: order.map((i) => data.columns[i]), rows: data.rows.map((r) => order.map((i) => r[i])) };
+  }
   const numeric = data.columns.map((_, i) => data.rows.some((r) => typeof r[i] === "number"));
   const cls = (i, c) => [numeric[i] ? "num" : "", c === key ? "key" : ""].join(" ").trim();
 
@@ -1582,7 +1600,7 @@ function renderRarity(chart) {
 function headshot(p) {
   return el("div", { class: "portrait" },
     el("div", { class: "frame" },
-      el("img", { src: `https://cdn.nba.com/headshots/nba/latest/1040x760/${p.id}.png`, alt: "",
+      el("img", { src: playerPhoto(p.id, "1040x760"), alt: "",
                   referrerpolicy: "no-referrer", onerror: function () { this.remove(); } })),
     el("span", {}, p.name));
 }
@@ -1848,7 +1866,7 @@ function renderHonors(chart) {
               ...kinds.map((k) => el("span", { class: "hk", role: "columnheader" }, honorIcon(k), HONOR_NAMES[k])));
   chart.players.forEach((p) => {
     wrap.append(el("span", { class: "who", role: "rowheader", title: p.name },
-                   el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${p.id}.png`, alt: "", loading: "lazy" }), p.name),
+                   el("img", { src: playerPhoto(p.id), alt: "", loading: "lazy" }), p.name),
                 ...kinds.map((k) => {
                   const n = (p.honors[k] || []).length;
                   return el("span", { class: n ? "n" : "n zero", role: "cell", "aria-label": `${n} ${HONOR_NAMES[k]}` },
@@ -2468,7 +2486,7 @@ function curve(points) {
 function projCard(it) {
   const top = el("div", { class: "top" });
   if (it.player_id) top.append(el("div", { class: "face" }, el("img", {
-    src: `https://cdn.nba.com/headshots/nba/latest/260x190/${it.player_id}.png`, alt: "", loading: "lazy",
+    src: playerPhoto(it.player_id), alt: "", loading: "lazy",
     referrerpolicy: "no-referrer", onerror: function () { this.parentNode.remove(); } })));
   top.append(el("div", {}, el("h3", {}, it.title),
     it.question !== it.title ? el("p", { class: "q" }, it.question) : null));
@@ -2486,7 +2504,7 @@ function projCard(it) {
       : p >= 1e-6 ? `about 1 in ${Number(Math.round(1 / p).toPrecision(2)).toLocaleString()}`
       : `far under 1 in a million: even his best case, about ${(Math.round(u.best_case / 100) * 100).toLocaleString()}, falls ${(Math.round(u.short / 100) * 100).toLocaleString()} short`;
     card.append(el("p", { class: "usurper" },
-      el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${u.player_id}.png`, alt: "", loading: "lazy",
+      el("img", { src: playerPhoto(u.player_id), alt: "", loading: "lazy",
                   referrerpolicy: "no-referrer", onerror: function () { this.remove(); } }),
       el("span", {}, "Likeliest to pass it: ", el("b", {}, u.player), `, ${odds}`)));
   }
@@ -2503,7 +2521,7 @@ function renderUpcoming(up) {
   const row = (it) => el("li", {},
     el("time", { datetime: it.date }, fmtDate(it.date)),
     el("div", { class: "face" }, it.player_id ? el("img", {
-      src: `https://cdn.nba.com/headshots/nba/latest/260x190/${it.player_id}.png`, alt: "", loading: "lazy",
+      src: playerPhoto(it.player_id), alt: "", loading: "lazy",
       referrerpolicy: "no-referrer", onerror: function () { this.remove(); } }) : el("span", { class: "initials" },
       it.player.split(" ").map((w) => w[0]).filter((c) => /[A-Z]/.test(c)).slice(0, 2).join(""))),
     el("div", {}, el("b", {}, it.text.head), el("span", {}, it.text.how)));
@@ -2669,7 +2687,7 @@ function renderShotCompare(chart) {
   };
   const ps = P.splits || {}, qs = Q.splits || {};
   const who = (p, cls) => el("div", { class: "yc-who" + cls },
-    el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${p.id}.png`, alt: "" }),
+    el("img", { src: playerPhoto(p.id), alt: "" }),
     el("div", {}, el("b", {}, p.name), el("span", {}, `${seasonName(p.label)} · ${p.shots.toLocaleString()} shots`)));
   const left = el("div", {},
     el("p", { class: "yc-h" }, "Shooting, per game"),
@@ -2799,7 +2817,6 @@ async function loadShotTool() {
 // switch between his three closest comparisons, and for each the line through
 // the same number of seasons, this season's shooting against the comparison's
 // same season, where each shoots on the court, and how the comparison's career went.
-const ycPhoto = (id) => `https://cdn.nba.com/headshots/nba/latest/260x190/${id}.png`;
 const ycSurname = (n) => n.split(" ").filter((w) => !/^(Jr\.?|Sr\.?|II|III|IV)$/.test(w)).pop();
 function ycOrdinal(n) { return n === 1 ? "rookie season" : `${n}${n === 2 ? "nd" : n === 3 ? "rd" : "th"} season`; }
 
@@ -2885,10 +2902,10 @@ function ycSlide(y) {
   const draw = () => {
     const c = y.comps[on];
     face.replaceChildren(
-      el("div", { class: "yc-who" }, el("img", { src: ycPhoto(y.id), alt: "" }),
+      el("div", { class: "yc-who" }, el("img", { src: playerPhoto(y.id), alt: "" }),
         el("div", {}, el("b", {}, y.player), el("span", {}, `${y.season} · age ${y.age} · ${ycOrdinal(y.seasons)}`))),
       el("span", { class: "yc-vs" }, "VS"),
-      el("div", { class: "yc-who right" }, el("img", { src: ycPhoto(c.id), alt: "" }),
+      el("div", { class: "yc-who right" }, el("img", { src: playerPhoto(c.id), alt: "" }),
         el("div", {}, el("b", {}, c.player), el("span", {}, `${c.season} · age ${c.age} · ${ycOrdinal(y.seasons)}`))));
     comps.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", i === on ? "true" : "false"));
     body.replaceChildren(ycCompare(y, c));
@@ -2909,7 +2926,7 @@ function renderYoung(young) {
   const next = el("button", { type: "button", class: "yc-nav next", "aria-label": "Next player" }, "›");
   const go = (i) => track.scrollTo({ left: track.children[i].offsetLeft - track.offsetLeft });
   young.forEach((y, i) => {
-    picks.append(el("button", { type: "button", onclick: () => go(i) }, el("img", { src: ycPhoto(y.id), alt: "", loading: "lazy" }), y.player));
+    picks.append(el("button", { type: "button", onclick: () => go(i) }, el("img", { src: playerPhoto(y.id), alt: "", loading: "lazy" }), y.player));
     dots.append(el("button", { type: "button", "aria-label": y.player, onclick: () => go(i) }));
   });
   let current = -1;
@@ -3067,7 +3084,7 @@ async function loadLeaderTop() {
       el("ol", {}, ...pts.rows.slice(0, 10).map((r) => el("li", { title: `Ask: ${r.name} stats this season`,
           onclick: () => { showTab("ask"); askQuestion(`${r.name} stats this season`); } },
         el("span", { class: "r" }, String(r.rank)),
-        el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${r.player_id}.png`, alt: "", loading: "lazy" }),
+        el("img", { src: playerPhoto(r.player_id), alt: "", loading: "lazy" }),
         el("span", {}, r.name), el("b", {}, r.value.toFixed(1))))));
   }
 }
@@ -3178,7 +3195,7 @@ async function lbDraw() {
   const rows = b.rows.map((r) => {
     const who = el("span", { class: "who" },
       teams ? lbImg({ class: "logo", src: r.logo, alt: "", loading: "lazy" })
-            : r.player_id ? lbImg({ src: `https://cdn.nba.com/headshots/nba/latest/260x190/${r.player_id}.png`, alt: "", loading: "lazy" }) : "",
+            : r.player_id ? lbImg({ src: playerPhoto(r.player_id), alt: "", loading: "lazy" }) : "",
       r.name);
     const ask = teams ? `${r.name} record this season`
                       : LB.scope === "career" ? `${r.name} career stats` : `${r.name} stats this season`;
@@ -3343,7 +3360,7 @@ function prDraw() {
     return el("li", {}, el("details", { class: "pr-row" },
       el("summary", {},
         el("span", { class: "pr-rank" }, String(i + 1)),
-        nbaId ? el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${nbaId}.png`, alt: "", loading: "lazy" }) : el("span", {}),
+        nbaId ? el("img", { src: playerPhoto(nbaId), alt: "", loading: "lazy" }) : el("span", {}),
         el("span", { class: "pr-who" }, el("b", {}, name, p.nth > 1 ? el("small", { class: "pr-nth" }, ` ${p.nth === 2 ? "2nd" : p.nth === 3 ? "3rd" : p.nth + "th"} stretch`) : ""), el("span", {}, `${span} · ages ${p.three[0].age}-${last.age} · ${p.three.map((r) => r.team).filter((t, j, a) => a.indexOf(t) === j).join(", ")}`)),
         bar, el("span", { class: "pr-pts" }, p.sum.total.toFixed(1))),
       el("ul", { class: "pr-seasons" }, ...p.three.map((r, j) => el("li", {}, el("b", {}, `${r.season} · ${p.parts[j].total.toFixed(1)}`), prSeasonText(r))))));
