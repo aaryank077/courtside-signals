@@ -47,6 +47,7 @@ venv/bin/python tests/test_llm_sql.py
 ```
 
 ```bash
+venv/bin/python tests/test_wording.py
 venv/bin/python tests/test_shots.py
 venv/bin/python tests/test_history.py
 venv/bin/python tests/test_headlines.py
@@ -84,6 +85,11 @@ def _my_category(q):
 Put it where it belongs in the file: rules are tried top to bottom and the
 first that returns params wins. Add a handler with the same name to `HANDLERS`
 in `engine/handlers.py`, and the question to `PARSE_CASES`.
+
+A handler returns `answer`, one short sentence with just the stat asked for, and
+`analysis`, a list of short sentences of context the page shows under the table.
+No numbers in parentheses, and the current season is "this season";
+`tests/test_wording.py` checks both.
 
 When a new season starts, change `CURRENT_SEASON` in `engine/vocab.py`.
 

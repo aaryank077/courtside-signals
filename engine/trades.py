@@ -277,7 +277,7 @@ def store(conn, deal):
     return deal
 
 
-ANALYSIS_VERSION = 2   # bump when the breakdown changes, so stored ones are rebuilt
+ANALYSIS_VERSION = 3   # bump when the breakdown changes, so stored ones are rebuilt
 
 
 def _analyze_stored(conn, rid, deal):
@@ -285,7 +285,7 @@ def _analyze_stored(conn, rid, deal):
         out = analyze(conn, deal)
     except Exception:
         return
-    blob = {"v": ANALYSIS_VERSION, "answer": out["answer"], "chart": out["chart"],
+    blob = {"v": ANALYSIS_VERSION, "answer": out["answer"], "analysis": out["analysis"], "chart": out["chart"],
             "table": out["table"].to_dict("records")}
     conn.execute("UPDATE trade_deals SET analysis = ?, analyzed = ? WHERE id = ?",
                  (json.dumps(blob, default=str), datetime.now().isoformat(timespec="seconds"), rid))
@@ -408,8 +408,9 @@ def _side_value(rows, stat):
 
 
 def analyze(conn, deal):
-    """{"answer", "table", "chart"} for a deal with any number of teams."""
+    """{"answer", "analysis", "table", "chart"} for a deal with any number of teams."""
     from engine import champions
+    from engine.handlers import _and
     names = champions.team_names(conn)
     name = lambda t: champions.team_name(names, t, CURRENT_SEASON).split()[-1]
     teams = deal["teams"]
@@ -423,22 +424,24 @@ def analyze(conn, deal):
         return sum(r.get(key, 0) or 0 for r in rows)
     rated = [(r, t) for t in teams for r in gets[t] if r.get("bpm") is not None and (r.get("blend_min") or 0) >= 300]
     star = max(rated, key=lambda x: x[0]["bpm"]) if rated else None
-    lines = []
+    lines, blurbs = [], []
     for t in teams:
         bits = []
-        if star and star[1] == t:
-            bits.append(f"the best player in the deal ({star[0]['player']})")
         mi, mo = total(gets[t], "mpg"), total(gives[t], "mpg")
         if mi > mo + 10:
-            bits.append(f"more rotation minutes ({mi:.0f} a game to {mo:.0f})")
+            bits.append(f"{mi:.0f} minutes a game for {mo:.0f}")
         vi, vo = total(gets[t], "vorp"), total(gives[t], "vorp")
         if vi > vo + 0.3:
-            bits.append(f"more value over replacement ({vi:+.1f} VORP to {vo:+.1f})")
+            bits.append(f"{vi:+.1f} VORP for {vo:+.1f}")
         if picks[t]:
             bits.append(f"{len(picks[t])} draft pick{'s' if len(picks[t]) != 1 else ''}")
-        lines.append(f"the {name(t)} get " + (" and ".join(bits) if bits else
-                                             (", ".join(r["player"] for r in gets[t]) or "nothing named yet")))
-    parts = ["; ".join(lines)[0].upper() + "; ".join(lines)[1:] + "."]
+        if bits:
+            lines.append(f"The {name(t)} get {_and(bits)}.")
+        blurbs.append(f"the {name(t)} get " + (", ".join(r["player"] for r in gets[t])
+                                               or ("draft picks" if picks[t] else "nothing named yet")))
+    answer = (f"The {name(star[1])} get the best player in the deal, {star[0]['player']}." if star else
+              "; ".join(blurbs)[0].upper() + "; ".join(blurbs)[1:] + ".")
+    parts = lines
     if len(teams) == 2:
         a, b = teams
         def main(rows):
@@ -450,9 +453,9 @@ def analyze(conn, deal):
             line = (f"Straight up, {pa['player']} for {pb['player']}: {f(pa, 'ppg')} vs {f(pb, 'ppg')} points, "
                     f"{f(pa, 'rpg')} vs {f(pb, 'rpg')} rebounds, {f(pa, 'ts_pct', 'pct')} vs {f(pb, 'ts_pct', 'pct')} true shooting")
             if pa.get("bpm") is not None and pb.get("bpm") is not None:
-                edge = (f"edge {pa['player']}" if pa["bpm"] > pb["bpm"] + 0.5 else
-                        f"edge {pb['player']}" if pb["bpm"] > pa["bpm"] + 0.5 else "about even")
-                line += f", {pa['bpm']:+.1f} vs {pb['bpm']:+.1f} BPM ({edge})"
+                edge = (f"edge to {pa['player']}" if pa["bpm"] > pb["bpm"] + 0.5 else
+                        f"edge to {pb['player']}" if pb["bpm"] > pa["bpm"] + 0.5 else "about even")
+                line += f", {pa['bpm']:+.1f} vs {pb['bpm']:+.1f} BPM, {edge}"
             parts.append(line + ".")
     if deal.get("conflicts"):
         parts.append("Reports disagree on " + ", ".join(deal["conflicts"]) + ", so they're left out until it's clear.")
@@ -493,7 +496,7 @@ def analyze(conn, deal):
              "note": f"Read from {len(deal.get('sources', []))} report{'s' if len(deal.get('sources', [])) != 1 else ''}. "
                      "Value is Basketball-Reference's BPM over this season and last; picks aren't valued. "
                      "Weak spots: this season's bottom-12 ranks in the four factors and three-point shooting."}
-    return {"answer": " ".join(parts), "table": pd.DataFrame(table), "chart": chart}
+    return {"answer": answer, "analysis": " ".join(parts), "table": pd.DataFrame(table), "chart": chart}
 
 
 def _ordinal(n):

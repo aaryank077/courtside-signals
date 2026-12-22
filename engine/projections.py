@@ -220,20 +220,20 @@ def team_item(conn, kind):
     years = T.years_to(p)
     title, ask = TEAM_TEXT[kind]
     if kind == "wins74":
-        summary = (f"The best record ever is {b['wins']}-{b['losses']} ({b['team']}, {b['season']}). "
+        summary = (f"The best record ever is {b['wins']}-{b['losses']}, by {b['team']} in {b['season']}. "
                    f"In the simulated league some team wins {b['wins'] + 1}+ in {_pct(p)} of seasons; "
                    f"70+ wins happens in {_pct(m['p']['wins70'])}.")
     elif kind == "worst":
         title = f"When will a team finish worse than {w['wins']}-{w['losses']}?"
-        summary = (f"The worst 82-game record is {w['wins']}-{w['losses']} ({w['team']}, {w['season']}). "
+        summary = (f"The worst 82-game record is {w['wins']}-{w['losses']}, by {w['team']} in {w['season']}. "
                    f"A team finishes with {w['wins'] - 1} or fewer wins in {_pct(p)} of simulated seasons.")
     elif kind == "perfect":
-        summary = (f"Even a team as strong as the best ever (+{m['top_net']:.1f} points a game) loses "
+        summary = (f"Even a team as strong as the best ever, at +{m['top_net']:.1f} points a game, loses "
                    f"plenty: one game in {1 / (1 - _win_p(m['top_net'], cal)):.0f} against an average "
                    f"team. Winning all 82 needs that luck every night: about 1 in "
                    f"{_round_big(1 / p)} seasons.")
     else:
-        summary = (f"Even the worst team ever ({m['bottom_net']:.1f} points a game) wins about one game in "
+        summary = (f"Even the worst team ever, at {m['bottom_net']:.1f} points a game, wins about one game in "
                    f"{1 / _win_p(m['bottom_net'], cal):.0f} against an average team. Losing all 82: "
                    f"about 1 in {_round_big(1 / p)} seasons.")
     return {
@@ -331,7 +331,7 @@ def game100_item(conn):
         "id": "game100", "group": "nights", "title": "Another 100-point game",
         "question": "Will anyone score 100 points in a game again?",
         "when": when_text(r["years"]), "years": r["years"], "chances": chances(r["per_season"]),
-        "summary": (f"Wilt Chamberlain's 100 (1962) still stands; the closest since is {r['best']:.0f}. "
+        "summary": (f"Wilt Chamberlain's 100 in 1962 still stands; the closest since is {r['best']:.0f}. "
                     f"Today's league produces about {r['rate']:.0f} games of {r['u']}+ a season. Other "
                     f"reasonable fits put the wait anywhere from {r['range_years'][0]:,.0f} to "
                     f"{r['range_years'][1]:,.0f} years."),

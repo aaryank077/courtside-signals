@@ -11,8 +11,8 @@ LLM text-to-SQL fallback (engine.llm_sql.ask_hybrid). Otherwise rules only.
 
 Routes:
     GET /                  the search page (web/index.html)
-    GET /api/ask?q=...     JSON: {question, category, source, answer, columns, rows,
-                                  chart, sql, model, fallback}
+    GET /api/ask?q=...     JSON: {question, category, source, answer, analysis, columns,
+                                  rows, chart, season, sql, model, fallback}
     GET /api/popular       JSON: {questions}: the most-asked, for the search placeholder
     GET /api/previews      JSON: previews of the next two days' games (engine/preview.py)
     GET /api/leaders       JSON: one leaderboard (?stat=&who=players|teams&scope=season|career&per=game|total)
@@ -35,10 +35,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from engine import popular
+from engine.handlers import plain_season
 from engine.llm_sql import MODEL, ask_hybrid, llm_available, llm_usable
 from engine.parser import ask
 from engine.ratelimit import LIMITS, client_ip
 from engine.snapshots import Snapshot, start_warmer
+from engine.vocab import CURRENT_SEASON
 
 USE_LLM = "--no-llm" not in sys.argv and llm_available()
 
@@ -227,6 +229,8 @@ def rules_json(question, result):
         "source": "rules",
         "params": result.get("params", {}),
         "answer": result["answer"],
+        "analysis": result.get("analysis") or "",
+        "season": CURRENT_SEASON,
         "columns": columns,
         "rows": rows,
         "chart": (result.get("data") or {}).get("chart"),
@@ -253,14 +257,14 @@ def answer_json(question, visitor=None):
         out = rules_json(question, result["rules"])
         out.update(source="rules", fallback=result["fallback"])
         return out
-    base = {"question": question, "category": "llm", "source": "llm", "params": {}, "players": [],
-            "chart": None, "method": None, "sql": result["sql"], "model": result["model"],
+    base = {"question": question, "category": "llm", "source": "llm", "params": {}, "players": [], "analysis": "",
+            "season": CURRENT_SEASON, "chart": None, "method": None, "sql": result["sql"], "model": result["model"],
             "fallback": result["fallback"]}
     if result["status"] == "cannot_answer":
         return {**base, "answer": f"That isn't in this data: {result['reason']}",
                 "columns": [], "rows": [], "declined": True}
     rows = [[_plain(v) for v in r] for r in result["rows"]]
-    return {**base, "answer": llm_headline(result["columns"], rows),
+    return {**base, "answer": plain_season(llm_headline(result["columns"], rows)),
             "columns": result["columns"], "rows": rows,
             "truncated": result.get("truncated", False)}
 

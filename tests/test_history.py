@@ -93,9 +93,12 @@ def test_big_game_answer():
         a = r["answer"]
         assert a.startswith("46+ points and 15+ rebounds has happened 2 times this season, "
                             "all by Now Star."), a
-        assert "Before this season it had happened 3 times, going back to 1962-63" in a, a
-        assert "The last time before this season: Nineties, January 1, 2000" in a and "None of those came after 2000." in a, a
-        assert "in the 1960s, about 49 points and 24 rebounds (1 game that decade reached it)" in a, a  # 50/25 yes, 47/21 no
+        more = r["analysis"]
+        assert "It happened 3 times before this season, back to 1962-63" in more, more
+        assert "The last was Nineties on Jan 1, 2000." in more, more
+        sixties = r["table"].set_index("decade").loc["1960s"]
+        assert sixties["equivalent"] == "49 points and 24 rebounds", sixties
+        assert sixties["games_meeting_equivalent"] == 1, sixties        # 50/25 yes, 47/21 no
         chart = r["data"]["chart"]
         assert chart["type"] == "rarity" and chart["current"] == CURRENT_SEASON, chart
         rows = {x["season"]: x for x in chart["seasons"]}
@@ -110,7 +113,7 @@ def test_big_game_answer():
         assert r["answer"].startswith("Now Star has the most games with 46+ points"), r["answer"]
         r = handlers.follow_query("big_game", {"line": {"pts": 46}, "most": True,
                                                "season": CURRENT_SEASON})
-        assert "in " + CURRENT_SEASON + ": 2 of 2" in r["answer"], r["answer"]
+        assert r["answer"].endswith("this season: 2."), r["answer"]
     finally:
         handlers.DB_PATH, handlers._FAILED_PATH = old
 

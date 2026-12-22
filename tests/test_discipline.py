@@ -53,9 +53,9 @@ def test_parse():
 
 def test_leaders_and_ties():
     _db()
-    r = handlers.discipline({"stat": "tech"})
-    assert r["answer"].startswith("Dillon Brooks (PHX) leads the league with 12 technical fouls")
-    assert "3 players have at least one" in r["answer"]
+    r = handlers.follow_query("discipline", {"stat": "tech"})
+    assert r["answer"].startswith("Dillon Brooks leads the league with 12 technical fouls")
+    assert "3 players have at least one" in r["analysis"]
     assert list(r["table"]["rank"][:3]) == [1, 2, 2]
 
 
@@ -66,7 +66,7 @@ def test_player_and_team():
     r = handlers.discipline({"stat": "tech", "player": "Dillon Brooks"})
     assert "the most in the league" in r["answer"]
     r = handlers.discipline({"stat": "ejections", "team": "GSW"})
-    assert r["answer"].startswith("Draymond Green (GSW) leads the Warriors with 1 ejection ")
+    assert r["answer"].startswith("Draymond Green leads the Warriors with 1 ejection ")
 
 
 if __name__ == "__main__":

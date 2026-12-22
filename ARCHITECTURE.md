@@ -21,8 +21,8 @@ question ─► engine/parser.py ─► (category, params) ─► engine/handler
   filters) and returns params or passes, and its words are the ones it reads,
   which `unread_words` uses. `RULES` is tried in order and the first match
   wins. One handler per category (`HANDLERS` in `engine/handlers.py`) turns
-  the params into SQL and returns `{answer, table, data}`; a test checks every
-  rule has one. A surname several players share, with none far ahead in career
+  the params into SQL and returns `{answer, analysis, table, data}`: a one-line
+  answer, and the context shown under the table. A test checks every rule has one. A surname several players share, with none far ahead in career
   points, gets a "which one?" answer instead of a guess.
 - **Table cache** (`engine/frames.py`): questions that read whole tables
   (season totals, notable games, team games, coaches) keep them in memory per

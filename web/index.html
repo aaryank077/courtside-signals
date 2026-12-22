@@ -365,7 +365,9 @@
   .scoreboard .body { flex: 1; min-width: 0; }
   .question { font: 600 13px var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
   .answer { font: 600 clamp(26px, 3.6vw, 36px)/1.15 var(--display); letter-spacing: -.015em; margin: 0; }
-  .detail { margin: 12px 0 0; color: var(--muted); font-size: 15px; max-width: 64ch; }
+  /* context for the answer: under the table, never under the headline */
+  .analysis { margin: 14px 4px 0; color: var(--muted); font-size: 14px; line-height: 1.55; max-width: 72ch; }
+  .panel > .analysis:first-child { margin-top: 0; }
   .answer.error { color: var(--error); font-size: 26px; }
   .tag { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px;
          font: 600 11px var(--label); letter-spacing: .14em; text-transform: uppercase;
@@ -1208,8 +1210,13 @@ function label(col) {
   return col.replace(/_/g, " ");
 }
 
+// the current season reads "This season" everywhere in an answer
+let thisSeason = null;
+const seasonName = (s) => (s === thisSeason ? "This season" : s);
+
 function format(col, v) {
   if (v === null || v === undefined) return "–";
+  if (v === thisSeason) return "This season";
   if (typeof v !== "number") return String(v);
   if (PCT.has(col)) return (v * 100).toFixed(1) + "%";
   if (col === "win_pct") return v.toFixed(3).replace(/^0/, "");
@@ -1536,10 +1543,10 @@ function renderRarity(chart) {
       if (i === 0 || rows[i - 1].rate <= hi || i % 3 === 0)
         g.append(svg("text", { class: "over", x: x + bw / 2, y: T - 6, "text-anchor": "middle" }, Math.round(r.rate)));
     }
-    const who = r.leader ? ` (${r.leader_games === r.games ? "all" : r.leader_games} by ${r.leader})` : "";
+    const who = r.leader ? `, ${r.leader_games === r.games ? "all" : r.leader_games} by ${r.leader}` : "";
     const pace = now && chart.partial ? " so far; on pace for" : ",";
-    const range = now && chart.partial && r.range ? ` (likely ${r.range[0]} to ${r.range[1]}: ${r.games} game${r.games === 1 ? "" : "s"} is a small sample)` : "";
-    const text = `${r.season}: ${r.games} game${r.games === 1 ? "" : "s"}${who}${pace} about ${r.rate} in a 30-team, 82-game season${range}` +
+    const range = now && chart.partial && r.range ? `, likely ${r.range[0]} to ${r.range[1]}` : "";
+    const text = `${seasonName(r.season)}: ${r.games} game${r.games === 1 ? "" : "s"}${who}${pace} about ${r.rate} in a 30-team, 82-game season${range}` +
       (r.recorded ? "" : " (box scores incomplete: a floor)");
     g.append(svg("title", {}, text));
     g.addEventListener("mouseenter", () => { readout.textContent = text; });
@@ -1547,8 +1554,8 @@ function renderRarity(chart) {
     root.append(g);
     if (now) root.append(svg("text", { class: "now-label", x: W - R, y: r.games ? Math.max(T - 6, top - 6) : T - 6,
                                        "text-anchor": "end" },
-      r.games ? (chart.partial ? `${r.season}: on pace for about ${Math.round(r.rate)}` : `${r.season}: ${r.rate}`)
-              : `${r.season}: none yet`));
+      r.games ? (chart.partial ? `This season: on pace for about ${Math.round(r.rate)}` : `This season: ${r.rate}`)
+              : "This season: none yet"));
   });
   const legend = el("div", { class: "legend" },
     el("span", {}, el("i", { style: "background: var(--accent)" }), chart.partial ? "This season, on pace" : "This season"),
@@ -1582,17 +1589,10 @@ function headshot(p) {
 
 function render(data) {
   const unknown = data.category === "unknown";
-  // long answers: first sentence as the headline, the rest as normal text
-  let headline = data.answer, detail = "";
-  const split = data.answer.search(/\.\s+[A-Z]/);
-  if (data.answer.length > 110 && split > 0) {
-    headline = data.answer.slice(0, split + 1);
-    detail = data.answer.slice(split + 1).trim();
-  }
+  thisSeason = data.season || thisSeason;
   const body = el("div", { class: "body" },
     el("p", { class: "question" }, data.question),
-    el("p", { class: "answer" + ((data.rows.length || !unknown) && !data.declined ? "" : " error") }, headline));
-  if (detail) body.append(el("p", { class: "detail" }, detail));
+    el("p", { class: "answer" + ((data.rows.length || !unknown) && !data.declined ? "" : " error") }, data.answer));
   if (data.source === "llm") {
     body.append(el("span", { class: "tag" }, data.declined ? "no data for this" : "written query"));
     if (data.sql) body.append(el("details", { class: "sql" },
@@ -1618,7 +1618,10 @@ function render(data) {
   const renderers = { court: renderCourt, rarity: renderRarity, multiples: renderMultiples, horizon: renderHorizon, trends: renderTrends, honors: renderHonors, pairs: renderPairs, courts: renderCourts, shot_diff: renderShotDiff, shot_compare: renderShotCompare, trade: renderTrade, availability: renderAvailability, streak: renderStreak,
                       bars: renderBars, diverging: renderDiverging };
   if (data.chart) card.append(el("div", { class: "panel" }, (renderers[data.chart.type] || renderChart)(data.chart)));
-  if (data.rows.length) card.append(el("div", { class: "panel" }, renderTable(data)));
+  // the headline is only the answer; its context sits with the table
+  if (data.rows.length || data.analysis) card.append(el("div", { class: "panel" },
+    data.rows.length ? renderTable(data) : null,
+    data.analysis ? el("p", { class: "analysis" }, data.analysis) : null));
   if (data.method && data.method.length) card.append(el("div", { class: "panel" }, renderMethod(data.method)));
   if (data.story) body.append(el("button", { type: "button", class: "explore-btn story-link", onclick: () => openStory(data.story) },
                                  "Read the full story →"));
@@ -1633,7 +1636,7 @@ function render(data) {
 
 // "How we got this": the model's steps, with this answer's own numbers
 function renderMethod(steps) {
-  const box = el("details", { class: "method", open: "" },
+  const box = el("details", { class: "method" },
     el("summary", {}, el("span", { class: "kicker-inline" }, "Method"), " How we got this"));
   box.append(el("ol", {}, ...steps.map((s) =>
     el("li", {}, el("h4", {}, s.title), el("p", {}, s.text)))));
@@ -2561,15 +2564,15 @@ function renderAvailability(chart) {
   const readout = el("div", { class: "readout" }, "Hover a block for the game");
   const rows = chart.seasons.map((s) => {
     const strip = el("div", { class: "av-strip", role: "img",
-      "aria-label": `${s.season}: played ${s.gp} of ${s.games.length}` },
+      "aria-label": `${seasonName(s.season)}: played ${s.gp} of ${s.games.length}` },
       ...s.games.map(([date, played]) => {
         const word = played === 2 ? "retired" : played ? "played" : "missed";
         const b = el("i", { class: played === 2 ? "r" : played ? "p" : "m", title: `${date}: ${word}` });
-        b.addEventListener("mouseenter", () => { readout.textContent = `${s.season} · ${date}: ${word}`; });
+        b.addEventListener("mouseenter", () => { readout.textContent = `${seasonName(s.season)} · ${date}: ${word}`; });
         return b;
       }));
     return el("div", { class: "av-row" },
-      el("span", { class: "av-season" }, el("b", {}, s.season), el("small", {}, s.retired ? "" : s.team)),
+      el("span", { class: "av-season" }, el("b", {}, seasonName(s.season)), el("small", {}, s.retired ? "" : s.team)),
       strip,
       el("span", { class: "av-n" }, s.retired ? "retired" : s.gp === 0 ? "missed the season"
         : `${s.gp} of ${s.games.filter((gm) => gm[1] !== 2).length}`));
@@ -2667,7 +2670,7 @@ function renderShotCompare(chart) {
   const ps = P.splits || {}, qs = Q.splits || {};
   const who = (p, cls) => el("div", { class: "yc-who" + cls },
     el("img", { src: `https://cdn.nba.com/headshots/nba/latest/260x190/${p.id}.png`, alt: "" }),
-    el("div", {}, el("b", {}, p.name), el("span", {}, `${p.label} · ${p.shots.toLocaleString()} shots`)));
+    el("div", {}, el("b", {}, p.name), el("span", {}, `${seasonName(p.label)} · ${p.shots.toLocaleString()} shots`)));
   const left = el("div", {},
     el("p", { class: "yc-h" }, "Shooting, per game"),
     el("table", { class: "yc-vt" }, el("tbody", {},
@@ -2697,7 +2700,8 @@ function renderShotCompare(chart) {
   const right = el("div", {}, el("div", { class: "sc-mode" }, seg), courtBox);
   return el("div", { class: "sc yc" },
     el("div", { class: "yc-face" }, who(P, ""), el("span", { class: "yc-vs" }, "VS"), who(Q, " right")),
-    el("p", { class: "yc-text" }, chart.text),
+    // in an answer the summary is by the table; the Explore tool shows it here
+    chart.text ? el("p", { class: "yc-text" }, chart.text) : null,
     el("div", { class: "yc-body" }, left, right));
 }
 

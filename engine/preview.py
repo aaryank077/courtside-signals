@@ -180,19 +180,18 @@ def deciding_factor(conn, profiles, home, away, d=None):
 
 
 def factor_text(profiles, off, dfn, k, names):
-    """'Look at offensive rebounding. The Hawks grab 31.2% of their own misses
-    (5th); the Nuggets let opponents grab 30.9% of theirs (26th).'"""
+    """('The Hawks grab 31.2% of their own misses, 5th in the NBA.', ['The Nuggets
+    let opponents grab 30.9% of theirs, 26th.', ...]): the answer, then analysis."""
     o, d = profiles.loc[off], profiles.loc[dfn]
     fmt = (lambda v: f"{v:.3f}") if k == "ft_rate" else _pct
     o_say, d_say = FACTOR_SAY[k]
-    text = (f"Look at {FACTOR_WORDS[k]}. The {names[off]} {o_say.format(v=fmt(o[f'off_{k}']))} "
-            f"({_ordinal(o[f'off_{k}_rank'])} in the NBA); the {names[dfn]} "
-            f"{d_say.format(v=fmt(d[f'def_{k}']))} ({_ordinal(d[f'def_{k}_rank'])}).")
+    answer = f"The {names[off]} {o_say.format(v=fmt(o[f'off_{k}']))}, {_ordinal(o[f'off_{k}_rank'])} in the NBA."
+    analysis = [f"The {names[dfn]} {d_say.format(v=fmt(d[f'def_{k}']))}, {_ordinal(d[f'def_{k}_rank'])}."]
     if o[f"off_{k}_rank"] <= 10 and d[f"def_{k}_rank"] >= 21:
-        text += f" That's the clearest mismatch in this game: {EDGE_NOTE[k]}."
+        analysis.append(f"That's the clearest mismatch in this game: {EDGE_NOTE[k]}.")
     elif o[f"off_{k}_rank"] < d[f"def_{k}_rank"]:
-        text += " It's the biggest gap between the two, though not a glaring one."
-    return text
+        analysis.append("It's the biggest gap between the two, though not a glaring one.")
+    return answer, analysis
 
 
 EDGE_NOTE = {"efg": "if the shots fall, this is where it tilts",
@@ -205,14 +204,13 @@ def key_stats(profiles, a, b, names):
     """(sentences, table rows, chart) comparing two teams this season."""
     pa, pb = profiles.loc[a], profiles.loc[b]
     lines = [f"The {names[off]} are {_ordinal(o_rank)} in {label} on offense; the {names[dfn]} "
-             f"allow the {_ordinal(31 - d_rank)}-worst: {EDGE_NOTE[k]}."
+             f"are {_ordinal(d_rank)} at defending it."
              for off, dfn, k, label, o_rank, d_rank, _ in key_factors(profiles, a, b)]
     if not lines:
-        lines = ["No big mismatch in the four factors (shooting, turnovers, offensive "
-                 "rebounding, free throws)"
-                 + (f"; the {names[a] if pa['pace'] > pb['pace'] else names[b]} play faster, so "
-                    "pace is the thing to watch." if abs(pa["pace"] - pb["pace"]) >= 2 else
-                    "; it likely comes down to shooting on the night.")]
+        lines = ["No big mismatch between them this season.",
+                 f"The {names[a] if pa['pace'] > pb['pace'] else names[b]} play faster, so pace is the thing "
+                 "to watch." if abs(pa["pace"] - pb["pace"]) >= 2 else
+                 "It likely comes down to shooting on the night."]
     rows = []
     for label, col, fmt, rank in (
             ("Points per 100 possessions", "ortg", "{:.1f}", "ortg_rank"),
@@ -225,8 +223,8 @@ def key_stats(profiles, a, b, names):
             ("Pace", "pace", "{:.1f}", None)):
         f = (lambda v: _pct(v)) if fmt == "pct" else (lambda v, f=fmt: f.format(v))
         rows.append({"stat": label,
-                     a: f(pa[col]) + (f" ({_ordinal(pa[rank])})" if rank else ""),
-                     b: f(pb[col]) + (f" ({_ordinal(pb[rank])})" if rank else "")})
+                     a: f(pa[col]) + (f", {_ordinal(pa[rank])}" if rank else ""),
+                     b: f(pb[col]) + (f", {_ordinal(pb[rank])}" if rank else "")})
     chart = {"type": "pairs", "then": a, "now": b, "items": [
         {"label": "Points per 100 possessions", "then": round(pa["ortg"], 1), "now": round(pb["ortg"], 1)},
         {"label": "Allowed per 100 possessions", "then": round(pa["drtg"], 1), "now": round(pb["drtg"], 1)},

@@ -79,14 +79,14 @@ def test_shot_value_against_league():
         # corner 3s: 2 of 4 = 1.50 per shot; league 40% x 3 = 1.20
         r = handlers.follow_query("shot_value", {"player": "Stephen Curry", "zone": "corner three"})
         assert "1.50 points per corner three" in r["answer"], r["answer"]
-        assert "would score 1.20" in r["answer"] and "0.30 more" in r["answer"]
+        assert "would score 1.20 from the same spots, 0.30 less" in r["analysis"], r["analysis"]
         # turnarounds: 1 of 4 = 0.50; league 50% x 2 = 1.00
         r = handlers.follow_query("shot_value", {"player": "Stephen Curry",
                                                  "action": "Turnaround", "action_word": "turnaround"})
-        assert "0.50 points per turnaround shot" in r["answer"] and "0.50 fewer" in r["answer"]
+        assert "0.50 points per turnaround shot" in r["answer"] and "0.50 more" in r["analysis"]
         # final 24 seconds of the 4th: the one late make
         r = handlers.follow_query("shot_value", {"player": "Stephen Curry", "late": True})
-        assert "2.00 points per end-of-game shot" in r["answer"] and "Small sample: 1" in r["answer"]
+        assert "2.00 points per end-of-game shot" in r["answer"] and "Small sample: 1" in r["analysis"]
         # all 9 shots: (6 + 2 + 2) / 9
         r = handlers.follow_query("shot_value", {"player": "Stephen Curry"})
         assert "1.11 points per shot" in r["answer"], r["answer"]

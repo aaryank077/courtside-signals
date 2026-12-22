@@ -31,8 +31,8 @@ the database can answer but no rule category covers, and 9 that it can't
   accents, the pick first for "who leads..." questions, each player's numbers
   next to his name for comparisons. For an unanswerable question, the right
   answer is no answer.
-- **Same test for both.** The rules are graded on their answer sentence and
-  data; the LLM on the rows its SQL returned.
+- **Same test for both.** The rules are graded on their answer, analysis
+  and data; the LLM on the rows its SQL returned.
 - CI re-runs every gold query against the snapshot and checks the stored answers.
 
 ```bash

@@ -484,7 +484,7 @@ def compare(conn, a, b):
             continue
         more, less = (la, lb) if r["a_share"] > r["b_share"] else (lb, la)
         hi, lo = max(r["a_share"], r["b_share"]), min(r["a_share"], r["b_share"])
-        bits.append(f"{more} takes more {AREA_PHRASE[r['area']]} ({hi:.0%} of his shots to {lo:.0%})")
+        bits.append(f"{more} takes more {AREA_PHRASE[r['area']]}, {hi:.0%} of his shots to {lo:.0%}")
     rated = [r for r in areas if r["a_pps"] is not None and r["b_pps"] is not None]
     edge = max(rated, key=lambda r: abs(r["a_pps"] - r["b_pps"]), default=None)
     text = ("; ".join(bits) + ". " if bits else "They pick their spots alike. ")
@@ -492,8 +492,7 @@ def compare(conn, a, b):
         who = la if edge["a_pps"] > edge["b_pps"] else lb
         text += (f"The biggest scoring gap is {AREA_PHRASE[edge['area']]}: {who} gets "
                  f"{max(edge['a_pps'], edge['b_pps']):.2f} points a shot to {min(edge['a_pps'], edge['b_pps']):.2f}. ")
-    text += f"Overall: {la} {pa_pps:.2f} points per shot, {lb} {pb_pps:.2f}."
-    text = text[0].upper() + text[1:]
+    text = (text[0].upper() + text[1:]).strip()       # the players' overall points per shot are shown on their own
     label = lambda s: s or f"career since {FIRST_SHOT_SEASON}"
     big = 32
     return {

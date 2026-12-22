@@ -51,6 +51,8 @@ def print_rules(result, rows=10):
         print(table.head(rows).to_string(index=False))
         if len(table) > rows:
             print(f"... {len(table) - rows} more rows")
+    if result.get("analysis"):
+        print(result["analysis"])
     print()
 
 

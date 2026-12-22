@@ -5,8 +5,8 @@ snapshot. An answer is correct when those values show up in what the system
 returned. The two systems return different shapes, so each gets a "pool":
 
 - LLM: the rows its SQL returned.
-- Rules: the headline answer text and the handler's `data` dict, plus its
-  table for list and comparison answers.
+- Rules: the answer text (headline and analysis) and the handler's `data` dict,
+  plus its table for list and comparison answers.
 
 match = "values":  every expected value appears somewhere in the pool (numbers
                    only, e.g. a count or a player's averages).
@@ -15,7 +15,7 @@ match = "ordered": expected row i's values appear in returned row i. Used for
                    season..."), so a top-5 list with the right name 3rd fails.
 match = "rows":    each expected row appears whole inside one returned row
                    (two players compared: values must sit next to the right name).
-The rules' headline sentence counts as part of the first row.
+The rules' answer text counts as part of the first row.
 
 Value equality is forgiving about format, strict about the number:
 - integers must match exactly (8 games is not 9)
@@ -157,7 +157,7 @@ def rules_pool(result):
     if table is not None and not getattr(table, "empty", True):
         rows = [list(r) for r in table.itertuples(index=False)]
     data = {k: v for k, v in (result.get("data") or {}).items() if k != "chart"}
-    text = result.get("answer", "")
+    text = f"{result.get('answer', '')} {result.get('analysis') or ''}".strip()
     return rows, list(_flatten(data)) + text_values(text), text
 
 
