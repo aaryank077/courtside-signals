@@ -26,6 +26,8 @@ load, the first question about a player fetches his career on demand
 | `engine/careers.py`, `engine/record_horizon.py` | every player's season totals and heights; when anyone breaks a career record |
 | `engine/fetch.py` | on-demand nba_api fetching and daily refresh |
 | `update.py`, `engine/refresh.py`, `engine/boxscores.py` | the daily update: NBA.com, or ESPN's box scores on cloud servers |
+| `engine/prepared.py` | answers worked out ahead by the daily job, and recent ones kept in memory |
+| `engine/memory.py` | staying inside a small server's memory limit |
 | `engine/dbsync.py` | publishing the database, and a server downloading and swapping in new ones (docs/DEPLOY.md) |
 | `engine/allnba.py`, `all-nba.csv` | All-NBA selections and player birthdates/career spans |
 | `seed.py`, `schema.py` | optional pre-loading; database path and `games` table |
@@ -61,6 +63,7 @@ venv/bin/python tests/test_popular.py
 venv/bin/python tests/test_advanced.py
 venv/bin/python tests/test_preview.py
 venv/bin/python tests/test_deploy.py
+venv/bin/python tests/test_prepared.py
 ```
 
 Tests never call nba_api (`COURTSIDE_OFFLINE=1`) or the Anthropic API (the

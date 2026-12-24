@@ -95,8 +95,9 @@ def seasons(conn):
 
 
 def _load(conn):
+    from engine.frames import read_table
     try:
-        return pd.read_sql("SELECT * FROM team_games", conn)
+        return read_table(conn, "team_games")
     except Exception:
         return pd.DataFrame()
 

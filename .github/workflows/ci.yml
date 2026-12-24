@@ -49,3 +49,5 @@ jobs:
         run: python tests/test_preview.py
       - name: Going online (ESPN box scores, published database, swaps)
         run: python tests/test_deploy.py
+      - name: Prepared answers and memory limit
+        run: python tests/test_prepared.py

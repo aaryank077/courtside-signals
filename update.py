@@ -17,6 +17,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
 from engine import dbsync, refresh
@@ -48,14 +50,46 @@ def pull():
 def snapshots():
     """The home page's and Projections tab's results, computed here so the
     server doesn't have to."""
+    previews = lambda: server._build_previews(days=server.PREVIEW_DAYS_SHIPPED)
     import server
     out = {}
     for name, build in (("findings", server._build_findings), ("projections", server._build_projections),
+                        ("previews", previews),
                         ("signals", server._build_signals)):   # signals also stores new trades
         got = refresh._step(name, build)
-        if got and name != "signals":
+        if got:
             out[name] = got
     return out
+
+
+def answers(built):
+    """Every answer the site expects to be asked for (engine/prepared.py)."""
+    import server
+    from engine import prepared
+    with sqlite3.connect(DB_PATH, timeout=60) as conn:
+        players = [r[0] for r in conn.execute("SELECT player_name FROM league_stats ORDER BY pts DESC")]
+    wanted = prepared.questions(built.get("findings"), built.get("previews"), built.get("signals"), players)
+    # shares of the list in separate processes: one at a time takes about 5 minutes
+    n = min(4, os.cpu_count() or 1)
+    out = {}
+    with ProcessPoolExecutor(n, mp_context=get_context("spawn")) as pool:
+        for part in pool.map(_prepare, [wanted[i::n] for i in range(n)]):
+            out.update(part)
+    return out
+
+
+def _prepare(wanted):
+    import server
+    from engine import prepared
+    return prepared.build(wanted, lambda q: server.rules_json(q, server.ask(q)))
+
+
+def published_today():
+    """Whether the database here was already published since 5 a.m. Eastern.
+    Previews and prepared answers are redone each day even when no games were played."""
+    import server
+    shipped = dbsync.shipped(DB_PATH)
+    return "previews" in shipped and not server._new_day(shipped["previews"][1])
 
 
 def upload(path):
@@ -89,7 +123,8 @@ def main():
             print("No stats source answered. No game day is missing yet, so this isn't an error; "
                   "nothing was published.")
             return
-        if result["games"] == 0 and "--publish" in args and "--force" not in args and "--pull" in args:
+        if result["games"] == 0 and "--publish" in args and "--force" not in args and "--pull" in args \
+                and published_today():
             print("No new games; the published copy stays as it is.")
             return
 
@@ -100,11 +135,14 @@ def main():
     if not refresh.nba_reachable():
         os.environ["COURTSIDE_NO_NBA"] = "1"
     built = snapshots()
-    missing = {"findings", "projections"} - set(built)
+    missing = {"findings", "projections"} - set(built)      # no games soon, or no headlines, is normal
     if missing:
         sys.exit(f"Couldn't build {', '.join(sorted(missing))}; nothing was published.")
+    ready = answers(built)
+    if len(ready) < 100:
+        sys.exit(f"Only {len(ready)} answers could be prepared; nothing was published.")
     target = Path(out) if out else DB_PATH.with_name(ASSET)
-    dbsync.pack(DB_PATH, target, built)
+    dbsync.pack(DB_PATH, target, built, ready)
     print(f"{target}: {target.stat().st_size / 1e6:.0f} MB")
     if "--publish" in args:
         try:

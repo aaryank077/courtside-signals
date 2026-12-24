@@ -15,3 +15,5 @@ services:
         value: "1"
       - key: COURTSIDE_TRUST_PROXY
         value: CF-Connecting-IP
+      - key: COURTSIDE_MEMORY_MB
+        value: "512"

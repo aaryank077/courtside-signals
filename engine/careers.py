@@ -97,8 +97,9 @@ def load(conn):
 
 
 def _load(conn):
+    from engine.frames import read_table
     try:
-        df = pd.read_sql("SELECT * FROM season_totals_all", conn)
+        df = read_table(conn, "season_totals_all")
     except Exception:
         return pd.DataFrame()
     for col in ["gp", "min", *STATS]:

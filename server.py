@@ -14,7 +14,7 @@ Routes:
     GET /api/ask?q=...     JSON: {question, category, source, answer, analysis, columns,
                                   rows, chart, season, sql, model, fallback}
     GET /api/popular       JSON: {questions}: the most-asked, for the search placeholder
-    GET /api/previews      JSON: previews of the next two days' games (engine/preview.py)
+    GET /api/previews      JSON: previews of today's and tomorrow's games (engine/preview.py)
     GET /api/leaders       JSON: one leaderboard (?stat=&who=players|teams&scope=season|career&per=game|total)
     GET /api/leaders/catalog  JSON: the stats a leaderboard can show (for the searchable picker)
     GET /api/primes        JSON: stars' seasons in pieces, for the best-primes formula
@@ -30,6 +30,7 @@ import math
 import os
 import re
 import sys
+import threading
 import time
 import traceback
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -43,12 +44,13 @@ RENDER_SETTINGS = {
     "COURTSIDE_NO_NBA": "1",
     "COURTSIDE_RATE_LIMIT": "1",
     "COURTSIDE_TRUST_PROXY": "CF-Connecting-IP",
+    "COURTSIDE_MEMORY_MB": "512",
 }
 if os.environ.get("RENDER"):
     for _name, _value in RENDER_SETTINGS.items():
         os.environ.setdefault(_name, _value)
 
-from engine import dbsync, popular
+from engine import dbsync, memory, popular, prepared
 from engine.fetch import no_network
 from engine.handlers import plain_season
 from engine.llm_sql import MODEL, ask_hybrid, llm_available, llm_usable
@@ -120,6 +122,7 @@ def _forget():
     """Drop everything remembered from the old data after it changes."""
     from engine import frames, handlers, parser, roster
     frames.clear()
+    MEMO.clear()
     _LEADERS_CACHE.clear()
     handlers._COACH_CACHE.clear()
     roster._cache.update(ts=0.0, current=None)
@@ -134,9 +137,8 @@ def _new_database():
     _forget()
     for name, (data, saved_at) in dbsync.shipped(handlers.DB_PATH).items():
         if name in SNAPSHOTS:
-            SNAPSHOTS[name].adopt(data, saved_at)
-    if SNAPSHOTS["previews"].data is not None:
-        SNAPSHOTS["previews"].refresh()
+            SNAPSHOTS[name].adopt(data, saved_at, pin=name != "signals")   # headlines keep coming all day
+    memory.release()
 
 
 def _status():
@@ -152,11 +154,26 @@ def _status():
     return body
 
 
-def _build_previews():
-    """Previews of the games in the next two days (engine/preview.py)."""
+PREVIEW_DAYS = 2        # shown on the home page
+PREVIEW_DAYS_SHIPPED = 4   # built by the daily job, so a missed day still has games to show
+
+
+def _build_previews(days=PREVIEW_DAYS + 1):
+    """Previews of the next few days' games (engine/preview.py)."""
     from engine import preview
     with _db() as conn:
-        return preview.previews(conn, days=2)
+        return preview.previews(conn, days=days)
+
+
+def _soon(games, now=None):
+    """The previews to show now: today's and tomorrow's games (US Eastern),
+    without any from an earlier day than the previews were built for."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    eastern = ZoneInfo("America/New_York")
+    day = lambda s: datetime.fromisoformat(str(s).replace("Z", "+00:00")).astimezone(eastern).date()
+    today = datetime.fromtimestamp(now or time.time(), eastern).date()
+    return [g for g in games or [] if today <= day(g["start_utc"]) < today + timedelta(days=PREVIEW_DAYS)]
 
 
 # Everything the home page and Projections tab show is precomputed: served from
@@ -165,9 +182,9 @@ def _build_previews():
 SNAPSHOTS = {
     "games": Snapshot("games", _refresh_games, ttl=24 * 3600, stale=_new_day),
     "findings": Snapshot("findings", _build_findings, ttl=30 * 60),
-    "signals": Snapshot("signals", _build_signals, ttl=15 * 60),
+    "signals": Snapshot("signals", _build_signals, ttl=60 * 60),
     "projections": Snapshot("projections", _build_projections, ttl=24 * 3600, stale=_new_day),
-    "previews": Snapshot("previews", _build_previews, ttl=60 * 60),
+    "previews": Snapshot("previews", _build_previews, ttl=24 * 3600, stale=_new_day),
 }
 
 
@@ -301,6 +318,35 @@ def rules_json(question, result):
         "players": answer_players(result) if result.get("category") != "unknown" else [],
         "related": related_story(result) if result.get("category") != "unknown" else None,
     }
+
+
+# One question is worked out at a time where memory is limited: two at once need
+# twice the memory, and on a fraction of a processor neither finishes sooner.
+MEMO = prepared.Memo()
+_work = threading.BoundedSemaphore(1 if memory.LIMIT_MB else 8)
+
+
+def answer(question, visitor=None):
+    """The answer to send: prepared by the daily job, given before, or worked
+    out now. The related story is always today's."""
+    from engine import handlers
+    body = prepared.lookup(handlers.DB_PATH, question) if dbsync.URL else None
+    body = body or MEMO.get(question)
+    if body is None:
+        with _work:
+            body = MEMO.get(question)       # someone else asked while this one waited
+            if body is None:
+                version = MEMO.version
+                try:
+                    body = answer_json(question, visitor)
+                finally:
+                    memory.trim()
+                if body.get("source") == "rules" and body.get("category") != "unknown" and not body.get("fallback"):
+                    MEMO.put(question, body, version)
+    if body.get("source") == "rules" and body.get("category") != "unknown":
+        body["related"] = related_story(body)
+    body["question"] = question
+    return body
 
 
 def answer_json(question, visitor=None):
@@ -481,7 +527,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         if url.path == "/api/previews":
             try:
-                self._json(200, SNAPSHOTS["previews"].get(wait=30) or [])
+                self._json(200, _soon(SNAPSHOTS["previews"].get(wait=30)))
             except Exception:
                 traceback.print_exc()
                 self._json(500, {"error": "Could not build game previews."})
@@ -523,7 +569,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(429, {"error": f"That's a lot of questions at once. Try again in {when}."},
                               headers={"Retry-After": str(wait)})
         try:
-            body = answer_json(question[:300], visitor)
+            body = answer(question[:300], visitor)
             self._json(200, body)
             if body.get("category") != "unknown" and not body.get("declined") and body.get("rows"):
                 conn = _site_db()
@@ -574,7 +620,7 @@ def main():
         dbsync.start(handlers.DB_PATH, _new_database)
     if "--no-warm" not in sys.argv:
         start_warmer([SNAPSHOTS["games"], SNAPSHOTS["findings"], SNAPSHOTS["signals"],
-                      SNAPSHOTS["projections"]], after=dbsync.ready)
+                      SNAPSHOTS["projections"], SNAPSHOTS["previews"]], after=dbsync.ready)
     print(f"courtside-signals running at http://localhost:{port}  (Ctrl-C to stop)")
     print(f"LLM fallback: {MODEL}" if USE_LLM else
           "LLM fallback: off (set ANTHROPIC_API_KEY, or COURTSIDE_MODEL=ollama/<name>)")

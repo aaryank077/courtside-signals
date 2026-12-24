@@ -44,9 +44,12 @@ class Snapshot:
         except Exception:
             pass
 
-    def adopt(self, data, saved_at):
-        """Serve a copy built elsewhere (it came with the database)."""
-        self.data, self.saved_at, self.pinned = data, saved_at, True
+    def adopt(self, data, saved_at, pin=True):
+        """Serve a copy built elsewhere (it came with the database). Unpinned,
+        it's only a starting point: rebuilt here once it's stale."""
+        if not pin and self.data is not None and self.saved_at > saved_at:
+            return              # ours is newer
+        self.data, self.saved_at, self.pinned = data, saved_at, pin
         self.done.set()
 
     def stale(self, early=1.0):

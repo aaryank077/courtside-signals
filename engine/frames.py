@@ -57,5 +57,14 @@ def cached(conn, name, tables, build):
     return _fresh(hit[1])
 
 
+def read_table(conn, table, columns="*", rows=20_000):
+    """A whole table as a frame, read in pieces: all at once, every value is
+    held as a Python object first, several times the finished frame's size."""
+    parts = list(pd.read_sql(f"SELECT {columns} FROM {table}", conn, chunksize=rows))
+    # a column empty throughout one piece (blocks before 1973-74) comes back as
+    # objects; infer_objects makes it numbers again, as a single read would
+    return pd.concat(parts, ignore_index=True).infer_objects() if len(parts) > 1 else parts[0]
+
+
 def clear():
     _CACHE.clear()

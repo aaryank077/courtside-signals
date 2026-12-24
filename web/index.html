@@ -1703,22 +1703,28 @@ async function askQuestion(q) {
   ball.append(svg("circle", { cx: 12, cy: 12, r: 10 }));
   const status = el("p", { class: "status", role: "status" }, ball, el("span", {}, "Looking it up…"));
   result.replaceChildren(status);
-  // every player's games are stored, so only a question the rules can't answer
-  // (sent to the model, when one is set up) takes more than a moment
-  const slow = setTimeout(() => status.lastChild.replaceWith(
-    "Still working: writing a query for this one can take a few seconds…"), 2500);
+  // the common questions are prepared ahead; anything else is worked out now
+  const say = (text) => status.lastChild.replaceWith(el("span", {}, text));
+  const slow = setTimeout(() => say("Still working. This one isn't prepared ahead, so it can take a few seconds…"), 2500);
 
   const url = new URL(location);
   url.searchParams.set("q", q);
   history_replace(url);
 
   try {
-    const res = await fetch("/api/ask?q=" + encodeURIComponent(q));
+    let res = await fetch("/api/ask?q=" + encodeURIComponent(q));
+    // 503: the site was asleep and is loading its stats. Wait for it, then ask again
+    for (let tries = 0; res.status === 503 && tries < 60; tries++) {
+      clearTimeout(slow);
+      say("Courtside is waking up. Your answer will appear here in about a minute…");
+      await new Promise((done) => setTimeout(done, 3000));
+      res = await fetch("/api/ask?q=" + encodeURIComponent(q));
+    }
     const data = await res.json();
     if (!res.ok) renderError(q, data.error || "Something went wrong.");
     else { render(data); if (data.category !== "unknown") remember(q); }
   } catch {
-    renderError(q, "Couldn't reach the server. Is server.py still running?");
+    renderError(q, "Couldn't reach Courtside. Check your connection and try again.");
   } finally {
     clearTimeout(slow);
     go.disabled = false;

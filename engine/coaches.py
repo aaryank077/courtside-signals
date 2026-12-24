@@ -306,7 +306,8 @@ def load(conn):
 
 
 def _load(conn):
+    from engine.frames import read_table
     try:
-        return (pd.read_sql("SELECT * FROM coach_games", conn), pd.read_sql("SELECT * FROM coach_stints", conn))
+        return (read_table(conn, "coach_games"), pd.read_sql("SELECT * FROM coach_stints", conn))
     except Exception:
         return pd.DataFrame(), pd.DataFrame()

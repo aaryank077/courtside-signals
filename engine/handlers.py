@@ -21,6 +21,7 @@ import json
 import math
 import sqlite3
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -86,6 +87,7 @@ def _connect():
     return sqlite3.connect(DB_PATH)
 
 
+@lru_cache(maxsize=20_000)      # every question compares against all 5,000 players' names
 def _normalize(name):
     stripped = unicodedata.normalize("NFKD", name)
     return "".join(c for c in stripped if not unicodedata.combining(c)).lower().strip()
@@ -120,6 +122,15 @@ def _resolve_player(name):
         raise QueryError(f"No player found matching '{name}'.")
     names = ", ".join(p["full_name"] for p in partial[:5])
     raise QueryError(f"'{name}' matches several players: {names}.")
+
+
+def _dates(col):
+    """Game dates as timestamps. The games table writes "Dec 23, 2026"; naming
+    that format is many times faster than working each date out."""
+    try:
+        return pd.to_datetime(col, format="%b %d, %Y")
+    except ValueError:
+        return pd.to_datetime(col, format="mixed")
 
 
 def _check_stat(stat, allowed):
@@ -199,7 +210,7 @@ def _apply_age(df, player, params):
     window = _age_window(player, params)
     if window is None:
         return df
-    dates = pd.to_datetime(df["game_date"], format="mixed")
+    dates = _dates(df["game_date"])
     df = df[(dates >= window[0]) & (dates < window[1])]
     if df.empty:
         raise QueryError(f"{player['full_name']} played no NBA games{_describe_filters(params)}.")
@@ -212,7 +223,7 @@ def _apply_dates(df, params):
     written back into params for the answer's wording)."""
     if not (params.get("since") or params.get("until")) or df.empty:
         return df
-    d = pd.to_datetime(df["game_date"], format="mixed")
+    d = _dates(df["game_date"])
     if params.get("since") == "trade":
         order = d.sort_values().index
         teams = df.loc[order, "matchup"].str[:3].tolist()
@@ -457,7 +468,7 @@ def game_count(params):
             total = len(_apply_dates(_apply_age(every, player, params), params))
             df = _apply_dates(_apply_age(df, player, params), params) if len(df) else df
 
-    df["game_date"] = pd.to_datetime(df["game_date"], format="mixed")
+    df["game_date"] = _dates(df["game_date"])
     df = df.sort_values("game_date", ascending=False).reset_index(drop=True)   # latest first
     df["game_date"] = df["game_date"].dt.strftime("%Y-%m-%d")
     df.insert(1, "season", df.pop("season_id").map(_season_label))
@@ -504,7 +515,7 @@ def player_averages(params):
         else:
             averages[stat] = df[stat].mean()
 
-    df["game_date"] = pd.to_datetime(df["game_date"], format="mixed")
+    df["game_date"] = _dates(df["game_date"])
     df = df.sort_values("game_date", ascending=False).reset_index(drop=True)   # latest first
     df["game_date"] = df["game_date"].dt.strftime("%Y-%m-%d")
     df.insert(1, "season", df.pop("season_id").map(_season_label))
@@ -792,7 +803,7 @@ def best_games(params):
 
     first_season = _season_label(df["season_id"].min())
     df.insert(1, "season", df.pop("season_id").map(_season_label))
-    df["game_date"] = pd.to_datetime(df["game_date"], format="mixed").dt.strftime("%Y-%m-%d")
+    df["game_date"] = _dates(df["game_date"]).dt.strftime("%Y-%m-%d")
     top = df.iloc[0]
     tied = int((df[stat] == top[stat]).sum())
 
@@ -825,7 +836,7 @@ def _player_games(params):
     df = _apply_dates(df, params)
     if df.empty:
         raise QueryError(f"No {player['full_name']} games{_describe_filters(params)}.")
-    df["game_date"] = pd.to_datetime(df["game_date"], format="mixed")
+    df["game_date"] = _dates(df["game_date"])
     df = df.sort_values("game_date").reset_index(drop=True)
     df["game_date"] = df["game_date"].dt.strftime("%Y-%m-%d")
     df.insert(1, "season", df.pop("season_id").map(_season_label))
@@ -1382,8 +1393,8 @@ def injuries(params):
         names = champions.team_names(conn)
     if g.empty or tg.empty:
         raise QueryError("No games this season yet.")
-    g["date"] = pd.to_datetime(g["game_date"], format="mixed")
-    tg["date"] = pd.to_datetime(tg["game_date"], format="mixed")
+    g["date"] = _dates(g["game_date"])
+    tg["date"] = _dates(tg["game_date"])
     now_sid = "2" + CURRENT_SEASON[:4]
     sched = {t: d.sort_values("date")["date"].tolist() for t, d in tg.groupby("team")}
     rows = []
@@ -1587,13 +1598,15 @@ def availability(params):
     df = df.assign(date=pd.to_datetime(df["game_date"]), team=df["matchup"].str[:3])
     with _connect() as conn:
         try:
-            tg = pd.read_sql("SELECT season, team, game_date FROM team_games WHERE season IN (%s)"
-                             % ",".join("?" * df["season"].nunique()), conn, params=list(df["season"].unique()))
+            played_in, played_for = list(df["season"].unique()), list(df["team"].unique())
+            tg = pd.read_sql("SELECT season, team, game_date FROM team_games WHERE season IN (%s) AND team IN (%s)"
+                             % (",".join("?" * len(played_in)), ",".join("?" * len(played_for))), conn,
+                             params=played_in + played_for)
         except Exception as e:
             raise QueryError("Games missed needs every team's schedule. "
                              "Run: venv/bin/python seed.py --teams") from e
         names = champions.team_names(conn)
-    tg["date"] = pd.to_datetime(tg["game_date"], format="mixed")
+    tg["date"] = _dates(tg["game_date"])
     rows, current_out = [], None
     for season, g in df.groupby("season", sort=True):
         teams = list(dict.fromkeys(g.sort_values("date")["team"]))
@@ -1663,7 +1676,7 @@ def availability(params):
             sched = pd.read_sql("SELECT game_date FROM team_games WHERE season = ? AND team = ?", conn, params=[lab(y), t])
         if sched.empty:
             continue
-        dates = sorted(pd.to_datetime(sched["game_date"], format="mixed"))
+        dates = sorted(_dates(sched["game_date"]))
         rows.append({"season": lab(y), "team": t, "gp": 0, "team_games": len(dates), "missed": len(dates),
                      "longest_out": len(dates), "_span": (dates[0], dates[-1]), "_team": t,
                      "_strip": [[d.strftime("%b %-d"), 0, d.date().isoformat()] for d in dates]})
@@ -1824,7 +1837,7 @@ def _record_without(player, df, season):
         name = champions.team_name(champions.team_names(conn), team, season).split()[-1]
     if tg.empty:
         return None
-    tg["date"] = pd.to_datetime(tg["game_date"], format="mixed").dt.strftime("%Y-%m-%d")
+    tg["date"] = _dates(tg["game_date"]).dt.strftime("%Y-%m-%d")
     played = set(mine["game_date"])
     w_df, wo = tg[tg["date"].isin(played)], tg[~tg["date"].isin(played)]
 
@@ -3136,7 +3149,7 @@ def _team_playoffs(team, season):
     g = g.drop_duplicates("game_id")
     if g.empty:
         return None
-    g["date"] = pd.to_datetime(g["game_date"], format="mixed")
+    g["date"] = _dates(g["game_date"])
     g = g.sort_values("date")
     return {"w": int((g["wl"] == "W").sum()), "l": int((g["wl"] == "L").sum()), "last_opp": g["matchup"].iloc[-1][-3:]}
 
@@ -3621,7 +3634,7 @@ def player_h2h(params):
         answer = f"{_possessive(la)} teams are {record_of(po)} against {_possessive(lb)} in the playoffs."
         analysis = [line(po), "They never met in the regular season."]
     both = pd.concat([reg.assign(kind="regular"), po.assign(kind="playoffs")])
-    both["date"] = pd.to_datetime(both["game_date_a"], format="mixed")
+    both["date"] = _dates(both["game_date_a"])
     both = both.sort_values("date", ascending=False).head(15)
     table = pd.DataFrame({
         "game_date": both["date"].dt.strftime("%Y-%m-%d"), "type": both["kind"],

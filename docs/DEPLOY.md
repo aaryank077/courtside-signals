@@ -8,6 +8,13 @@ GitHub Actions ─► ESPN box scores ─► database ─► GitHub release ─�
 (update-data.yml)                    (update.py)  ("data")          (engine/dbsync.py)
 ```
 
+The daily job also answers about 3,100 questions ahead of time: everything
+clickable on the home page and in the game previews, and six common questions about
+every current player (`engine/prepared.py`). They add 2 MB to the download, and the
+website only looks them up. Anything else is worked out when asked, one question at
+a time, and kept until the stats change. After changing how answers read, run the
+job again (step 3), or the prepared ones keep the old wording until morning.
+
 NBA.com refuses cloud servers, on both stats.nba.com and cdn.nba.com, so the
 daily job reads ESPN (`engine/boxscores.py`). For the 2026-27 season through
 Nov 15, the ESPN totals matched NBA.com's for all 471 players, with no
@@ -38,6 +45,8 @@ repository. `render.yaml` has every setting. A web service made by hand works to
 the server fills in the same settings itself when it's on Render. It sleeps after 15 minutes without
 visitors, and the next one waits a minute or two while the page says it's waking up.
 To remove the wait, change `plan: free` to a paid plan.
+The free plan also has 512 MB of memory, 0.1 of a processor, 5 GB of outgoing
+traffic a month and no lasting disk.
 
 **Fly.io, pay for use.** Install `flyctl`, change `app` in `fly.toml` to a name of
 your own, then `fly launch --copy-config`. It's suspended when idle and wakes in
@@ -66,6 +75,7 @@ server reads ESPN itself each morning, with no GitHub job.
 | `COURTSIDE_OFFLINE=1` | never call anything (tests). Also turns off live scores, so don't use it on a server |
 | `COURTSIDE_RATE_LIMIT=1` | per-visitor and daily limits (docs/DEVELOPMENT.md) |
 | `COURTSIDE_TRUST_PROXY` | the header the host's proxy puts the visitor's address in: `CF-Connecting-IP` on Render, `Fly-Client-IP` on Fly |
+| `COURTSIDE_MEMORY_MB` | the host's memory limit (512 on Render's free plan). Past half of it, tables kept in memory are dropped (`engine/memory.py`) |
 | `COURTSIDE_DB`, `COURTSIDE_SITE_DB` | where the stats, and the visitors' questions, are kept |
 | `ANTHROPIC_API_KEY` | turns on AI answers. Start without it, and set a spending limit with the provider first |
 

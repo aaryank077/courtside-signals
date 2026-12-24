@@ -7,7 +7,8 @@ and swaps it in while running. The server needs no disk of its own: if the
 host wipes it, the next start downloads it again.
 
 The home page and Projections results are computed before publishing and travel
-in the file (table site_snapshots), so a small server never builds them.
+in the file (table site_snapshots), with the answers to the questions people
+click (engine/prepared.py), so a small server never builds them.
 """
 
 import gzip
@@ -21,6 +22,8 @@ import traceback
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from engine import prepared
 
 URL = os.environ.get("COURTSIDE_DB_URL") or ""
 CHECK_MINUTES = float(os.environ.get("COURTSIDE_DB_CHECK_MINUTES") or 60)
@@ -40,7 +43,7 @@ def _games(conn):
 
 # ---------------------------------------------------------------- publishing
 
-def pack(db_path, out, snapshots=None):
+def pack(db_path, out, snapshots=None, answers=None):
     """A clean, compressed copy of the database at `out`. SQLite's own backup
     is used, so a server that is writing at the time can't spoil the copy."""
     out = Path(out)
@@ -55,6 +58,7 @@ def pack(db_path, out, snapshots=None):
         dst.executemany(f"INSERT OR REPLACE INTO {SNAPSHOTS} VALUES (?, ?, ?)",
                         [(name, time.time(), json.dumps(data, ensure_ascii=False, default=str))
                          for name, data in (snapshots or {}).items() if data])
+        prepared.store(dst, answers)
         dst.commit()
         dst.execute("PRAGMA journal_mode = DELETE")
         dst.execute("VACUUM")
