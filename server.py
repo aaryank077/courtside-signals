@@ -21,11 +21,13 @@ Routes:
     GET /api/shot_players  JSON: players since 1996-97, for the shot-comparison picker
     GET /api/shot_compare  JSON: two players' shooting (?a=id&as=season|career&b=id&bs=...)
     GET /api/standings     JSON: East and West standings (record, games back, last 10, streak, margin)
+    GET /api/status        JSON: {ready, data_through, behind}: how current the stats are
     GET /api/live          JSON: today's live scores (ESPN, shared 30-second cache; engine/live.py)
 """
 
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -34,7 +36,20 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from engine import popular
+# Render sets RENDER=true. A service made there by hand doesn't read render.yaml,
+# so these are the same settings; one set in Render's dashboard still wins.
+RENDER_SETTINGS = {
+    "COURTSIDE_DB_URL": "https://github.com/aaryank077/courtside-signals/releases/download/data/courtside.db.gz",
+    "COURTSIDE_NO_NBA": "1",
+    "COURTSIDE_RATE_LIMIT": "1",
+    "COURTSIDE_TRUST_PROXY": "CF-Connecting-IP",
+}
+if os.environ.get("RENDER"):
+    for _name, _value in RENDER_SETTINGS.items():
+        os.environ.setdefault(_name, _value)
+
+from engine import dbsync, popular
+from engine.fetch import no_network
 from engine.handlers import plain_season
 from engine.llm_sql import MODEL, ask_hybrid, llm_available, llm_usable
 from engine.parser import ask
@@ -48,6 +63,11 @@ def _db():
     import sqlite3
     from engine import handlers
     return sqlite3.connect(handlers.DB_PATH, timeout=60)
+
+
+def _site_db():
+    from engine import handlers
+    return popular.connect(handlers.DB_PATH)
 
 
 def _build_findings():
@@ -68,29 +88,68 @@ def _build_projections():
 
 
 def _refresh_games():
-    """Daily: this season's games for every player (one nba_api call), so a
-    question never fetches anything itself."""
-    from engine import champions, gamelogs, schedule
+    """Daily: this season's new games (engine/refresh.py), so a question never
+    fetches anything itself. With COURTSIDE_DB_URL the database arrives
+    already updated and only the team logos are needed."""
+    from engine import refresh, schedule
+    if dbsync.URL:
+        schedule.logos(say=lambda *_: None)   # 30 files, once per disk
+        return {"refreshed": False}
     with _db() as conn:
-        changed = gamelogs.refresh_current(conn)
-        try:
-            schedule.ensure(conn)
-            schedule.logos(say=lambda *_: None)   # 30 files, fetched once ever
-        except Exception:
-            traceback.print_exc()
-        try:
-            champions.build(conn, current_only=True)  # a call a day in June, else nothing
-        except Exception:
-            traceback.print_exc()
-    return {"refreshed": bool(changed)}
+        result = refresh.run(conn)
+    if result["source"] is None and not no_network():
+        raise RuntimeError("no stats source could be reached; will try again")
+    if result["games"]:
+        _forget()
+    return {"refreshed": bool(result["games"])}
 
 
 def _new_day(saved_at):
-    from datetime import date
-    return date.fromtimestamp(saved_at) != date.today()
+    """Whether 5 a.m. Eastern has passed since: every game is over by then, and
+    a server's own midnight (UTC) falls in the middle of the evening's games."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    day = lambda t: (datetime.fromtimestamp(t, ZoneInfo("America/New_York")) - timedelta(hours=5)).date()
+    return day(saved_at) != day(time.time())
 
 
 _LEADERS_CACHE = {}   # (stat, who, scope, per) -> (built at, board); boards are rebuilt after 10 minutes
+
+
+def _forget():
+    """Drop everything remembered from the old data after it changes."""
+    from engine import frames, handlers, parser, roster
+    frames.clear()
+    _LEADERS_CACHE.clear()
+    handlers._COACH_CACHE.clear()
+    roster._cache.update(ts=0.0, current=None)
+    for f in vars(parser).values():
+        if hasattr(f, "cache_clear"):
+            f.cache_clear()
+
+
+def _new_database():
+    """After a published database is swapped in (engine/dbsync.py)."""
+    from engine import handlers
+    _forget()
+    for name, (data, saved_at) in dbsync.shipped(handlers.DB_PATH).items():
+        if name in SNAPSHOTS:
+            SNAPSHOTS[name].adopt(data, saved_at)
+    if SNAPSHOTS["previews"].data is not None:
+        SNAPSHOTS["previews"].refresh()
+
+
+def _status():
+    from engine import refresh
+    if not dbsync.ready.is_set():
+        return {"ready": False, "data_through": None, "behind": False}
+    hit = _LEADERS_CACHE.get("status")
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    with _db() as conn:
+        body = {"ready": True, "data_through": refresh.data_through(conn), "behind": refresh.behind(conn)}
+    _LEADERS_CACHE["status"] = (time.time(), body)
+    return body
 
 
 def _build_previews():
@@ -282,7 +341,25 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
+        """Every failure gets a reply: without one the browser sees a dropped connection."""
+        self._replied = False
+        try:
+            self._route()
+        except (BrokenPipeError, ConnectionResetError):
+            pass                        # the visitor left
+        except Exception:
+            traceback.print_exc()
+            if not self._replied:
+                self._json(500, {"error": "Something went wrong loading that."})
+
+    def _route(self):
         url = urlparse(self.path)
+        if url.path == "/api/status":
+            return self._json(200, _status())
+        if url.path.startswith("/api/") and not dbsync.ready.is_set():
+            return self._json(503, {"error": "Courtside is waking up and loading its stats. "
+                                             "Try again in a few seconds."}, headers={"Retry-After": "5"})
+
         if url.path == "/api/signals":
             qs = parse_qs(url.query)
             sort = (qs.get("sort") or ["hot"])[0]
@@ -419,8 +496,11 @@ class Handler(SimpleHTTPRequestHandler):
             return
 
         if url.path == "/api/popular":
-            with _db() as conn:
+            conn = _site_db()
+            try:
                 return self._json(200, {"questions": popular.popular(conn)})
+            finally:
+                conn.close()
 
         if url.path == "/api/findings":
             try:
@@ -446,14 +526,18 @@ class Handler(SimpleHTTPRequestHandler):
             body = answer_json(question[:300], visitor)
             self._json(200, body)
             if body.get("category") != "unknown" and not body.get("declined") and body.get("rows"):
-                with _db() as conn:
+                conn = _site_db()
+                try:
                     popular.record(conn, question, visitor)
+                finally:
+                    conn.close()
         except Exception:
             traceback.print_exc()
             self._json(500, {"error": "Something went wrong answering that."})
 
     def _json(self, status, body, headers=None):
         data = json.dumps(body, ensure_ascii=False, default=str, separators=(",", ":")).encode()
+        self._replied = True
         self.send_response(status)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
@@ -485,9 +569,12 @@ def main():
     # 127.0.0.1 by default; Docker passes --host 0.0.0.0 so the mapped port reaches it
     host = sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else "127.0.0.1"
     server = ThreadingHTTPServer((host, port), Handler)
+    if dbsync.URL:
+        from engine import handlers
+        dbsync.start(handlers.DB_PATH, _new_database)
     if "--no-warm" not in sys.argv:
         start_warmer([SNAPSHOTS["games"], SNAPSHOTS["findings"], SNAPSHOTS["signals"],
-                      SNAPSHOTS["projections"]])
+                      SNAPSHOTS["projections"]], after=dbsync.ready)
     print(f"courtside-signals running at http://localhost:{port}  (Ctrl-C to stop)")
     print(f"LLM fallback: {MODEL}" if USE_LLM else
           "LLM fallback: off (set ANTHROPIC_API_KEY, or COURTSIDE_MODEL=ollama/<name>)")

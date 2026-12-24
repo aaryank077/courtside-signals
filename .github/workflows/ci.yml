@@ -47,3 +47,5 @@ jobs:
         run: python tests/test_advanced.py
       - name: Game previews (four factors, head-to-heads)
         run: python tests/test_preview.py
+      - name: Going online (ESPN box scores, published database, swaps)
+        run: python tests/test_deploy.py

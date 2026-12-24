@@ -7,7 +7,7 @@
   web/img/teams/<TRICODE>.svg (30 requests, ever). NBA logos are trademarks;
   they identify the teams here.
 
-With COURTSIDE_OFFLINE=1 nothing is fetched.
+With COURTSIDE_OFFLINE=1 nothing is fetched; with COURTSIDE_NO_NBA=1 only the logos are.
 """
 
 import time
@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from engine.fetch import _last_refresh, _mark_refreshed, offline, with_retries
+from engine.fetch import _last_refresh, _mark_refreshed, no_network, offline, with_retries
 from engine.vocab import CURRENT_SEASON
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,7 +41,11 @@ def fetch(season=CURRENT_SEASON):
         season=season, timeout=30).get_data_frames(), f"{season} schedule")
     if not frames:
         return None
-    df = frames[0]
+    return tidy(frames[0])
+
+
+def tidy(df):
+    """The schedule table's columns from ScheduleLeagueV2-style rows."""
     df = df[[c for c in COLUMNS if c in df.columns]].rename(columns=COLUMNS)
     # regular season and playoffs only (no preseason, All-Star or Cup exhibition)
     df = df[df["game_id"].astype(str).str[:3].isin(["002", "004", "006"])].copy()
@@ -89,7 +93,7 @@ def logos(conn=None, pause=0.3, say=print):
     got = 0
     for t in teams.get_teams():
         path = LOGO_DIR / f"{t['abbreviation']}.svg"
-        if path.exists() or offline():
+        if path.exists() or no_network():
             continue
         req = urllib.request.Request(LOGO_URL.format(team_id=t["id"]),
                                      headers={"User-Agent": "courtside-signals/0.1"})

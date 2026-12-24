@@ -1,0 +1,83 @@
+# Putting Courtside online
+
+The site updates itself. Nothing runs at home after the first upload.
+
+```
+every morning                                   every hour
+GitHub Actions ─► ESPN box scores ─► database ─► GitHub release ─► website swaps it in
+(update-data.yml)                    (update.py)  ("data")          (engine/dbsync.py)
+```
+
+NBA.com refuses cloud servers, on both stats.nba.com and cdn.nba.com, so the
+daily job reads ESPN (`engine/boxscores.py`). For the 2026-27 season through
+Nov 15, the ESPN totals matched NBA.com's for all 471 players, with no
+difference in points, assists, steals, blocks or made shots.
+
+## First time (about 30 minutes)
+
+1. **Merge this branch into `main`.** GitHub only runs scheduled jobs from there.
+2. **Upload your database once**, from the computer that has `courtside.db`. It
+   needs the [gh tool](https://cli.github.com), signed in with `gh auth login`:
+
+   ```bash
+   venv/bin/python update.py --publish
+   ```
+
+   Without gh: run `venv/bin/python update.py --pack courtside.db.gz`, then on
+   GitHub create a release tagged `data` and attach that file.
+   The release is public, like the repository. Visitors' questions are removed first.
+3. **Test the daily job.** GitHub > Actions > Update data > Run workflow.
+4. **Create the site** on one of the hosts below.
+5. Open it on your phone, ask a question and check the "Data through" date. Then add the
+   link to the README, the repository's website field and your resume.
+
+## Hosts
+
+**Render, free.** [render.com](https://render.com) > New > Blueprint > pick this
+repository. `render.yaml` has every setting. A web service made by hand works too:
+the server fills in the same settings itself when it's on Render. It sleeps after 15 minutes without
+visitors, and the next one waits a minute or two while the page says it's waking up.
+To remove the wait, change `plan: free` to a paid plan.
+
+**Fly.io, pay for use.** Install `flyctl`, change `app` in `fly.toml` to a name of
+your own, then `fly launch --copy-config`. It's suspended when idle and wakes in
+seconds.
+
+**Any small server with Docker.** Put these in a `.env` file next to
+`compose.yaml`, run `docker compose up --build -d`, and put an HTTPS proxy such as
+Caddy in front:
+
+```
+COURTSIDE_NO_NBA=1
+COURTSIDE_RATE_LIMIT=1
+COURTSIDE_TRUST_PROXY=1
+COURTSIDE_DB_URL=https://github.com/aaryank077/courtside-signals/releases/download/data/courtside.db.gz
+```
+
+Leave `COURTSIDE_DB_URL` out and put `courtside.db` in `data/` instead, and the
+server reads ESPN itself each morning, with no GitHub job.
+
+## Settings
+
+| Variable | What it does |
+|---|---|
+| `COURTSIDE_DB_URL` | download the database from here at startup, and check hourly for a new one |
+| `COURTSIDE_NO_NBA=1` | never call stats.nba.com. Headlines, live scores and ESPN box scores still work |
+| `COURTSIDE_OFFLINE=1` | never call anything (tests). Also turns off live scores, so don't use it on a server |
+| `COURTSIDE_RATE_LIMIT=1` | per-visitor and daily limits (docs/DEVELOPMENT.md) |
+| `COURTSIDE_TRUST_PROXY` | the header the host's proxy puts the visitor's address in: `CF-Connecting-IP` on Render, `Fly-Client-IP` on Fly |
+| `COURTSIDE_DB`, `COURTSIDE_SITE_DB` | where the stats, and the visitors' questions, are kept |
+| `ANTHROPIC_API_KEY` | turns on AI answers. Start without it, and set a spending limit with the provider first |
+
+## What still needs you
+
+- **If GitHub pauses the job.** Scheduled jobs in a public repository stop after 60
+  days without a commit. Any commit prevents it; to restart, use Actions > Update
+  data > Enable workflow. The site shows "Newer games haven't been added yet" if data falls behind.
+- **Once or twice a season, optional:** run `venv/bin/python update.py --pull
+  --publish --force` at home. Shot charts and new players' official ids only come from
+  NBA.com. Everything else updates without it. Move your old `courtside.db` aside
+  first, so `--pull` starts from the published copy.
+- **After the playoffs:** `seed.py --playoffs`, `--champions` and `--awards`, then
+  `update.py --publish`. Playoff games aren't added daily.
+- **Each October:** change `CURRENT_SEASON` in `engine/vocab.py`.

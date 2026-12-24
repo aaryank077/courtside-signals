@@ -25,6 +25,8 @@ load, the first question about a player fetches his career on demand
 | `engine/awards.py`, `engine/findings.py` | award winners, top-10 scorers and ages; the home-page findings |
 | `engine/careers.py`, `engine/record_horizon.py` | every player's season totals and heights; when anyone breaks a career record |
 | `engine/fetch.py` | on-demand nba_api fetching and daily refresh |
+| `update.py`, `engine/refresh.py`, `engine/boxscores.py` | the daily update: NBA.com, or ESPN's box scores on cloud servers |
+| `engine/dbsync.py` | publishing the database, and a server downloading and swapping in new ones (docs/DEPLOY.md) |
 | `engine/allnba.py`, `all-nba.csv` | All-NBA selections and player birthdates/career spans |
 | `seed.py`, `schema.py` | optional pre-loading; database path and `games` table |
 | `engine/llm_sql.py` | LLM text-to-SQL: prompt, read-only SQL runner, rules-first `ask_hybrid` |
@@ -58,6 +60,7 @@ venv/bin/python tests/test_discipline.py
 venv/bin/python tests/test_popular.py
 venv/bin/python tests/test_advanced.py
 venv/bin/python tests/test_preview.py
+venv/bin/python tests/test_deploy.py
 ```
 
 Tests never call nba_api (`COURTSIDE_OFFLINE=1`) or the Anthropic API (the
@@ -113,5 +116,5 @@ When a new season starts, change `CURRENT_SEASON` in `engine/vocab.py`.
 and 500 a day; with an AI model set up, 25 AI-written queries a visitor a day and
 300 in total, after which questions get rules-only answers. Change them with
 `COURTSIDE_ASK_PER_MIN`, `COURTSIDE_ASK_PER_DAY`, `COURTSIDE_AI_PER_VISITOR_DAY`
-and `COURTSIDE_AI_PER_DAY`. Behind a host's proxy, set `COURTSIDE_TRUST_PROXY=1`
-so visitors are told apart by their forwarded address.
+and `COURTSIDE_AI_PER_DAY`. Behind a host's proxy, set `COURTSIDE_TRUST_PROXY`
+to the header that proxy puts the visitor's address in (docs/DEPLOY.md).

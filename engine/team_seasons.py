@@ -51,6 +51,18 @@ def _commit(conn, tries=10):
             time.sleep(5 * (attempt + 1))
 
 
+def store_season(conn, season, df):
+    """Replace one season's team games with a league-wide team game log."""
+    conn.execute(CREATE)
+    df = df.rename(columns=str.lower).rename(columns={"team_abbreviation": "team"})
+    df["season"] = season
+    df["game_date"] = pd.to_datetime(df["game_date"]).dt.strftime("%Y-%m-%d")
+    df = df[["season", "game_id", "game_date", "team_id", "team", "matchup", "wl", "pts", "plus_minus"]]
+    conn.execute("DELETE FROM team_games WHERE season = ?", (season,))
+    df.to_sql("team_games", conn, if_exists="append", index=False)
+    _commit(conn)
+
+
 def fetch(conn, pause=0.6, progress=print):
     """Store every season's team game log; past seasons once, the current one each run."""
     from nba_api.stats.endpoints import leaguegamelog
@@ -65,13 +77,7 @@ def fetch(conn, pause=0.6, progress=print):
             f"{season} team game log")
         if df is None or df.empty:
             continue
-        df = df.rename(columns=str.lower).rename(columns={"team_abbreviation": "team"})
-        df["season"] = season
-        df["game_date"] = pd.to_datetime(df["game_date"]).dt.strftime("%Y-%m-%d")
-        df = df[["season", "game_id", "game_date", "team_id", "team", "matchup", "wl", "pts", "plus_minus"]]
-        conn.execute("DELETE FROM team_games WHERE season = ?", (season,))
-        df.to_sql("team_games", conn, if_exists="append", index=False)
-        _commit(conn)
+        store_season(conn, season, df)
         progress(f"    {season}: {len(df) // 2} games")
         time.sleep(pause)
 

@@ -1,7 +1,9 @@
+import os
 import sqlite3
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent / "courtside.db"
+# COURTSIDE_DB moves the database (a server keeps it on its data folder)
+DB_PATH = Path(os.environ.get("COURTSIDE_DB") or Path(__file__).resolve().parent / "courtside.db")
 
 CREATE_GAMES_TABLE = """
 CREATE TABLE IF NOT EXISTS games (

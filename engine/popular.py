@@ -1,16 +1,19 @@
 """The most-asked questions, for the search box's rotating placeholder.
 
 Answered questions are counted in the `asked_questions` table (keyed by the
-question lowercased with spaces collapsed). A visitor counts once per question
+question lowercased with spaces collapsed), in a small database of its own next
+to courtside.db, so replacing the stats doesn't erase it. A visitor counts once per question
 per day, so one person repeating a question can't push it up; visitors are only
 held in memory, never stored. Until enough people have asked, the list is
 topped up with SEED, hand-picked questions that show the range.
 """
 
+import os
 import re
 import sqlite3
 import threading
 from datetime import date
+from pathlib import Path
 
 MAX_LEN = 70          # longer questions don't fit the search box
 MIN_ASKS = 2          # a question needs this many visitor-days to count as popular
@@ -33,6 +36,25 @@ SEED = [
 _seen = set()                 # (visitor, key) counted today
 _day = [None]
 _lock = threading.Lock()
+
+
+def connect(stats_db):
+    """The site's own database: COURTSIDE_SITE_DB, or site.db beside the stats.
+    Counts an older version kept in the stats database are copied over once."""
+    path = Path(os.environ.get("COURTSIDE_SITE_DB") or Path(stats_db).parent / "site.db")
+    new = not path.exists()
+    conn = sqlite3.connect(path, timeout=10)
+    _ensure(conn)
+    if new:
+        try:
+            old = sqlite3.connect(f"file:{stats_db}?mode=ro", uri=True)
+            rows = old.execute("SELECT key, question, asks, last_asked FROM asked_questions").fetchall()
+            old.close()
+            conn.executemany("INSERT OR IGNORE INTO asked_questions VALUES (?, ?, ?, ?)", rows)
+        except sqlite3.Error:
+            pass   # nothing to bring over
+        conn.commit()
+    return conn
 
 
 def _key(question):

@@ -93,6 +93,8 @@
   .brand b { font: 700 22px/1 var(--display); letter-spacing: -.01em; }
   .live { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted);
           border: 1px solid var(--border); border-radius: 999px; padding: 5px 11px; background: var(--surface); }
+  .live.behind i { background: var(--faint); box-shadow: none; }
+  .data-note { margin-top: 48px; font-size: 13px; color: var(--muted); }
   .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
   /* hero + command bar */
@@ -1152,6 +1154,7 @@
     <ul id="history-list"></ul>
   </section>
   </main>
+  <footer class="data-note" id="data-note"></footer>
 </div>
 
 <script>
@@ -1757,6 +1760,26 @@ input.addEventListener("keydown", (e) => {
     syncKeyHint();
   }
 });
+// how current the stats are, so a missed update is obvious
+fetch("/api/status").then((r) => r.ok ? r.json() : null).then((s) => {
+  if (s && !s.ready) {
+    // the server just woke up: say so, and load the page again once it's ready
+    document.getElementById("season-badge").textContent = "Waking up…";
+    document.getElementById("data-note").textContent = "Courtside is waking up. This page will load itself in a moment.";
+    const timer = setInterval(async () => {
+      const now = await fetch("/api/status").then((r) => r.json()).catch(() => null);
+      if (now && now.ready) { clearInterval(timer); location.reload(); }
+    }, 3000);
+    return;
+  }
+  if (!s || !s.data_through) return;
+  const day = new Date(`${s.data_through}T12:00:00`)
+    .toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  document.getElementById("season-badge").textContent = `Data through ${day}`;
+  document.getElementById("data-note").textContent =
+    `Stats include games through ${day}${s.behind ? ". Newer games haven't been added yet." : "."}`;
+  document.querySelector(".live").classList.toggle("behind", s.behind);
+}).catch(() => {});
 fetch("/api/popular").then((r) => r.ok ? r.json() : null).then((d) => {
   if (!d || !Array.isArray(d.questions) || !d.questions.length) return;
   suggestions = d.questions;

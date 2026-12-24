@@ -67,6 +67,12 @@ def fetch_season(season):
     players, teams = get("P"), get("T")
     if players is None or teams is None:
         return None, None
+    return summarize(season, players, teams)
+
+
+def summarize(season, players, teams):
+    """(notable player-games, season summary row) from a season's player and
+    team game logs."""
     players = players.rename(columns=str.lower).rename(columns={"team_abbreviation": "team"})
     teams = teams.rename(columns=str.lower)
 
