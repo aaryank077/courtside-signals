@@ -1,5 +1,8 @@
 # Courtside
 
+**Try it: [courtside-signals.onrender.com](https://courtside-signals.onrender.com/)**
+(free hosting: if it has been asleep, the first load takes a minute or two)
+
 [![CI](https://github.com/aaryank077/courtside-signals/actions/workflows/ci.yml/badge.svg)](https://github.com/aaryank077/courtside-signals/actions/workflows/ci.yml)
 
 Ask NBA stat questions in plain English. Courtside answers in a sentence, then
