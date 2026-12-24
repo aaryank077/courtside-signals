@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from engine.fetch import with_retries
+from engine.fetch import offline, with_retries
 from engine.vocab import CURRENT_SEASON
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,7 +115,7 @@ def build(conn, archive=ARCHIVE, pause=1.0, say=print, current_only=False):
     from datetime import date
     today = date.today()
     end_year = int(CURRENT_SEASON[:4]) + 1
-    if CURRENT_SEASON not in have and (today.year, today.month) >= (end_year, 6):
+    if CURRENT_SEASON not in have and not offline() and (today.year, today.month) >= (end_year, 6):
         got = from_nba_api(CURRENT_SEASON, require_wins=16)
         if got:
             found[CURRENT_SEASON] = got

@@ -16,7 +16,7 @@ import threading
 import time
 import urllib.request
 
-from engine.fetch import offline
+from engine.fetch import no_network
 
 URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 LIVE_TTL, IDLE_TTL = 30, 300
@@ -56,7 +56,7 @@ def scores():
     """Today's games with live scores, from the shared cache (refetched when
     it's older than its TTL). On a failed fetch the last copy is kept."""
     with _lock:
-        if time.time() - _cache["at"] < _cache["ttl"] or offline():
+        if time.time() - _cache["at"] < _cache["ttl"] or no_network():
             return _cache["games"]
         try:
             req = urllib.request.Request(URL, headers={"User-Agent": "courtside-signals/0.1"})

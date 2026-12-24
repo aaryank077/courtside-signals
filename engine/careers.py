@@ -36,6 +36,16 @@ def fetch_season(season):
         timeout=30).get_data_frames()[0], f"season totals {season}")
 
 
+def store_season(conn, season, rows):
+    """Replace one season's totals; rows are in season_totals_all's column order."""
+    conn.execute(CREATE)
+    conn.execute(CREATE_DONE)
+    conn.execute("DELETE FROM season_totals_all WHERE season = ?", (season,))
+    conn.executemany(f"INSERT INTO season_totals_all VALUES ({', '.join('?' * (6 + len(STATS)))})", rows)
+    conn.execute("INSERT OR REPLACE INTO season_totals_done VALUES (?, ?)", (season, len(rows)))
+    conn.commit()
+
+
 def backfill(conn, seasons=None, refresh_current=True, pause=0.6):
     """Fetch seasons not stored yet (and the current one, which is still going)."""
     from engine.history import all_seasons
@@ -49,13 +59,8 @@ def backfill(conn, seasons=None, refresh_current=True, pause=0.6):
         df = fetch_season(season)
         if df is None:
             continue
-        rows = [(season, int(r.PLAYER_ID), r.PLAYER, r.TEAM, r.GP, r.MIN,
-                 *[getattr(r, s.upper()) for s in STATS]) for r in df.itertuples()]
-        conn.execute("DELETE FROM season_totals_all WHERE season = ?", (season,))
-        conn.executemany(f"INSERT INTO season_totals_all VALUES ({', '.join('?' * (6 + len(STATS)))})",
-                         rows)
-        conn.execute("INSERT OR REPLACE INTO season_totals_done VALUES (?, ?)", (season, len(rows)))
-        conn.commit()
+        store_season(conn, season, [(season, int(r.PLAYER_ID), r.PLAYER, r.TEAM, r.GP, r.MIN,
+                                     *[getattr(r, s.upper()) for s in STATS]) for r in df.itertuples()])
         time.sleep(pause)
     return len(todo)
 

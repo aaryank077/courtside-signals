@@ -29,8 +29,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+from schema import DB_PATH
+
 MODEL = os.environ.get("COURTSIDE_MODEL", "claude-opus-5-5")
-DB_PATH = Path(__file__).resolve().parent.parent / "courtside.db"
 TIMEOUT_S = 2.0
 MAX_ROWS = 200
 MAX_ATTEMPTS = 2  # first try + one repair with the error message

@@ -7,7 +7,8 @@
   once a day.
 
 What was fetched when is kept in the refresh_log table. Set the environment
-variable COURTSIDE_OFFLINE=1 to never call nba_api (tests use this).
+variable COURTSIDE_NO_NBA=1 to never call stats.nba.com (cloud servers), or
+COURTSIDE_OFFLINE=1 to never call anything (tests use this).
 """
 
 import os
@@ -29,6 +30,13 @@ CREATE TABLE IF NOT EXISTS refresh_log (
 
 
 def offline():
+    """Never call NBA.com: COURTSIDE_NO_NBA=1 (a cloud server, which
+    stats.nba.com usually ignores) or COURTSIDE_OFFLINE=1 (tests)."""
+    return os.environ.get("COURTSIDE_NO_NBA") == "1" or no_network()
+
+
+def no_network():
+    """Never call anything, ESPN included (tests and evals)."""
     return os.environ.get("COURTSIDE_OFFLINE") == "1"
 
 
@@ -56,6 +64,7 @@ def _last_refresh(conn, key):
 
 
 def _mark_refreshed(conn, key):
+    conn.execute(CREATE_REFRESH_LOG)
     conn.execute("INSERT OR REPLACE INTO refresh_log VALUES (?, ?)",
                  (key, date.today().isoformat()))
     conn.commit()

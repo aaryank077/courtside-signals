@@ -29,11 +29,11 @@ import re
 import pandas as pd
 from nba_api.stats.static import players
 
+from schema import DB_PATH
 from engine.fetch import (birthdate, ensure_all_time_leaders, ensure_league_stats,
                           ensure_player, season_totals)
 from engine.vocab import CURRENT_SEASON
 
-DB_PATH = Path(__file__).resolve().parent.parent / "courtside.db"
 _FAILED_PATH = Path(__file__).resolve().parent.parent / "failed_queries.jsonl"
 
 failed_queries = []

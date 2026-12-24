@@ -1,0 +1,17 @@
+# Render: New > Blueprint > pick this repository. See docs/DEPLOY.md.
+services:
+  - type: web
+    name: courtside
+    runtime: docker
+    plan: free
+    branch: main
+    healthCheckPath: /api/status
+    envVars:
+      - key: COURTSIDE_DB_URL
+        value: https://github.com/aaryank077/courtside-signals/releases/download/data/courtside.db.gz
+      - key: COURTSIDE_NO_NBA
+        value: "1"
+      - key: COURTSIDE_RATE_LIMIT
+        value: "1"
+      - key: COURTSIDE_TRUST_PROXY
+        value: CF-Connecting-IP

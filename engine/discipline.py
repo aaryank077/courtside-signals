@@ -15,7 +15,7 @@ from datetime import date
 
 import pandas as pd
 
-from engine.fetch import _last_refresh, _mark_refreshed, offline
+from engine.fetch import _last_refresh, _mark_refreshed, no_network
 from engine.vocab import CURRENT_SEASON
 
 URL = ("https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/statistics/"
@@ -83,7 +83,7 @@ def parse(payload, season=CURRENT_SEASON):
 
 def ensure(conn):
     """Refresh the discipline table at most once a day; keep the old copy on failure."""
-    if offline() or _last_refresh(conn, "discipline") == date.today().isoformat():
+    if no_network() or _last_refresh(conn, "discipline") == date.today().isoformat():
         return
     try:
         req = urllib.request.Request(URL.format(season=espn_season()),

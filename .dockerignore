@@ -13,3 +13,8 @@ cache
 archive.zip
 *.crdownload
 bballref.zip
+data
+site.db
+*.db.gz
+render.yaml
+fly.toml

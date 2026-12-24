@@ -95,7 +95,17 @@ LIMITS = Limiter() if ENABLED else _Off()
 
 def client_ip(handler):
     """The visitor's address. Behind a host's proxy (Fly, Render, Railway) set
-    COURTSIDE_TRUST_PROXY=1 to read the forwarded address instead."""
+    COURTSIDE_TRUST_PROXY to the header that host's proxy sets itself
+    ("CF-Connecting-IP" on Render, "Fly-Client-IP" on Fly). A named header can't
+    be faked; with "1" the usual headers are tried in turn, and a visitor can
+    send one of those to dodge the limits."""
+    trusted = os.environ.get("COURTSIDE_TRUST_PROXY") or ""
+    if trusted not in ("", "0", "1"):
+        if handler.headers.get(trusted):
+            return handler.headers[trusted].strip()
+        # not there: the last forwarded address is the one the nearest proxy added
+        forwarded = handler.headers.get("X-Forwarded-For")
+        return forwarded.split(",")[-1].strip() if forwarded else handler.client_address[0]
     if os.environ.get("COURTSIDE_TRUST_PROXY") == "1":
         for header in ("Fly-Client-IP", "X-Real-IP"):
             if handler.headers.get(header):

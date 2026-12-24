@@ -20,6 +20,7 @@ from pathlib import Path
 CACHE_DIR = Path(__file__).resolve().parent.parent / "cache"
 REFRESH_EARLY = 0.8   # rebuild once a copy is 80% of the way to stale
 CHECK_EVERY = 30      # seconds between staleness checks
+RETRY_AFTER = 600     # seconds before a build that failed or came back empty is tried again
 
 
 class Snapshot:
@@ -31,6 +32,7 @@ class Snapshot:
         self.data, self.saved_at = None, 0.0
         self.lock = threading.Lock()
         self.building = False
+        self.pinned = False   # its copies come with the database; never build here
         self.done = threading.Event()
         self._load()
 
@@ -42,9 +44,16 @@ class Snapshot:
         except Exception:
             pass
 
+    def adopt(self, data, saved_at):
+        """Serve a copy built elsewhere (it came with the database)."""
+        self.data, self.saved_at, self.pinned = data, saved_at, True
+        self.done.set()
+
     def stale(self, early=1.0):
         if self.data is None:
             return True
+        if self.pinned:
+            return False
         if self.stale_fn:
             return self.stale_fn(self.saved_at)
         return time.time() - self.saved_at > self.ttl * early
@@ -94,14 +103,21 @@ class Snapshot:
                 self.building = False
 
 
-def start_warmer(snapshots):
+def start_warmer(snapshots, after=None):
     """Build anything missing or stale now, one at a time (they share the
     database), then keep checking and rebuild each a little before it goes
-    stale, so requests never trigger the work themselves."""
+    stale, so requests never trigger the work themselves. A build that fails is tried
+    again after RETRY_AFTER. `after`: an Event to wait for first (the database)."""
+    tried = {}
+
     def loop():
+        if after is not None:
+            after.wait()
         while True:
             for s in snapshots:
-                if s.stale(early=REFRESH_EARLY) and not s.building:
+                if s.stale(early=REFRESH_EARLY) and not s.building \
+                        and time.time() - tried.get(s.name, 0) > RETRY_AFTER:
+                    tried[s.name] = time.time()
                     s.refresh(block=True)
             time.sleep(CHECK_EVERY)
     threading.Thread(target=loop, daemon=True, name="snapshot-warmer").start()

@@ -8,3 +8,10 @@ archive.zip
 cache/
 bballref.zip
 web/img/teams/
+
+# published database and the site's own
+site.db
+*.db.gz
+courtside.etag
+courtside.new
+data/
