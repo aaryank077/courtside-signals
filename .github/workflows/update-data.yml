@@ -33,6 +33,12 @@ jobs:
       - name: Update and publish
         if: github.event_name != 'push'
         # run by hand, it always publishes again (after a change to stories or answers)
-        run: python update.py --pull --publish --shots ${{ github.event_name == 'workflow_dispatch' && '90 --force' || '15' }}
+        run: python update.py --pull --publish ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Past seasons' shot charts
+        # after publishing, so the day's games and stories never wait for these
+        if: github.event_name != 'push'
+        run: python update.py --pull --publish --shots ${{ github.event_name == 'workflow_dispatch' && '90' || '15' }}
         env:
           GH_TOKEN: ${{ github.token }}
