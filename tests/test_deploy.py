@@ -244,6 +244,7 @@ def test_half_answering_nba_isnt_trusted():
     boxscores.refresh = lambda c: 5
     try:
         assert refresh.run(conn)["source"] == "espn"
+        assert not refresh._nba["ok"]          # and it isn't asked again while the stories are built
     finally:
         for n, v in zip(names, old):
             setattr(refresh, n, v)

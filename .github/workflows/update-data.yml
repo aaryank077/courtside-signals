@@ -20,6 +20,10 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
+    env:
+      # NBA.com never sends GitHub the games, though it sometimes answers a small
+      # test. Asking anyway costs a long timeout per request; ESPN has it all
+      COURTSIDE_NO_NBA: "1"
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
