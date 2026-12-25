@@ -936,6 +936,13 @@
                  cursor: pointer; }
   .reader .back:hover { color: var(--accent); }
   .reader h1 { font: 600 clamp(34px, 5.4vw, 52px)/1.06 var(--display); letter-spacing: -.02em; margin: 14px 0 0; }
+  .story-body ul, .story-body ol { margin: 0 0 18px; padding-left: 22px; max-width: 34em; font: 400 18px/1.65 var(--display); }
+  .story-body li { margin: 0 0 8px; }
+  .story-body a { color: var(--accent); }
+  .story-table { overflow-x: auto; margin: 4px 0 22px; }
+  .story-table table { border-collapse: collapse; font: 400 15px/1.4 var(--body); min-width: 60%; }
+  .story-table th, .story-table td { text-align: left; padding: 9px 22px 9px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  .story-table th { font: 600 12px var(--label); color: var(--muted); }
   .reader .dek { font: 400 21px/1.45 var(--display); color: var(--muted); margin: 16px 0 0; }
   .reader .lead-photo { margin: 26px 0 0; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
   .reader .lead-photo img { min-height: 0; max-height: 380px; width: 100%; object-fit: cover; }
@@ -2260,11 +2267,29 @@ function loadFindingsData() {
   return findingsLoaded;
 }
 
+// **bold** and [links](https://...) in a written story, as elements (never HTML)
+function richText(text) {
+  const out = [];
+  let at = 0;
+  for (const m of text.matchAll(/\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g)) {
+    out.push(text.slice(at, m.index));
+    out.push(m[1] != null ? el("strong", {}, ...richText(m[1]))
+      : el("a", { href: m[3], target: "_blank", rel: "noopener noreferrer" }, m[2]));
+    at = m.index + m[0].length;
+  }
+  out.push(text.slice(at));
+  return out.filter((x) => x !== "");
+}
+
 function renderStory(f) {
   const a = f.article;
   const body = el("div", { class: "story-body" });
   a.blocks.forEach((b) => {
-    if (b.type === "p") body.append(el("p", {}, b.text));
+    if (b.type === "p") body.append(el("p", {}, ...richText(b.text)));
+    else if (b.type === "list") body.append(el(b.numbered ? "ol" : "ul", {}, ...b.items.map((t) => el("li", {}, ...richText(t)))));
+    else if (b.type === "table") body.append(el("div", { class: "story-table" }, el("table", {},
+      el("thead", {}, el("tr", {}, ...b.head.map((t) => el("th", { scope: "col" }, ...richText(t))))),
+      el("tbody", {}, ...b.rows.map((r) => el("tr", {}, ...r.map((t) => el("td", {}, ...richText(t)))))))));
     else if (b.type === "h") body.append(el("h2", {}, b.text));
     else if (b.type === "figure") {
       const draw = FIGURES[b.chart.type];

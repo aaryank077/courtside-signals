@@ -141,5 +141,6 @@ answers were wrong: [docs/EVALS.md](docs/EVALS.md).
 - [docs/FEATURES.md](docs/FEATURES.md): every question type and how each one gets its numbers
 - [docs/EVALS.md](docs/EVALS.md): how rules and LLM are measured, with full results
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): loading data, project layout, tests, limits and rate limits
+- [stories/README.md](stories/README.md): writing a story and scheduling when it appears
 - [docs/DEPLOY.md](docs/DEPLOY.md): putting it online, and how the live site updates itself
 - [ARCHITECTURE.md](ARCHITECTURE.md): system design and the headline pipeline

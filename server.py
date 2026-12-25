@@ -50,7 +50,7 @@ if os.environ.get("RENDER"):
     for _name, _value in RENDER_SETTINGS.items():
         os.environ.setdefault(_name, _value)
 
-from engine import dbsync, memory, popular, prepared
+from engine import dbsync, memory, popular, prepared, scheduled
 from engine.fetch import no_network
 from engine.handlers import plain_season
 from engine.llm_sql import MODEL, ask_hybrid, llm_available, llm_usable
@@ -184,7 +184,8 @@ def _while_loading(path, question=None):
         if path in ("/api/findings", "/api/signals", "/api/projections", "/api/previews"):
             data = SNAPSHOTS[path.rsplit("/", 1)[1]].data
             if data is not None:
-                return 200, _soon(data) if path == "/api/previews" else data
+                return 200, (_soon(data) if path == "/api/previews" else
+                             scheduled.merge(data) if path == "/api/findings" else data)
         name = path.rsplit("/", 1)[1]
         if name in ("standings", "shot_players") and name in _LEADERS_CACHE:
             return 200, _LEADERS_CACHE[name][1]
@@ -246,7 +247,7 @@ SNAPSHOTS = {
 
 
 def _get_findings():
-    return SNAPSHOTS["findings"].get(wait=60) or []
+    return scheduled.merge(SNAPSHOTS["findings"].get(wait=60))
 
 
 def _get_projections():
@@ -347,8 +348,8 @@ def related_story(result):
     keys.discard(None)
     if not keys:
         return None
-    stories = SNAPSHOTS["findings"].data or []
-    for f in stories if isinstance(stories, list) else []:
+    stories = scheduled.merge(SNAPSHOTS["findings"].data)
+    for f in stories:
         if f.get("article") and keys & set(f.get("subjects") or []):
             return {"id": f["id"], "title": f["title"], "kicker": f.get("kicker")}
     return None
