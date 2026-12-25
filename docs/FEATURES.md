@@ -14,8 +14,10 @@ Every question category with examples, the filters that work across them, and ho
 | `league_leaders` | Who leads the league in assists among players averaging 30+ minutes? |
 | `compare_players` | Curry vs Luka points per game · Scottie Pippen vs Kawhi Leonard (with career honors) |
 | `without` | Lakers without Luka · Warriors with and without Curry last season |
+| `power_rankings` | Power rankings · Are the Celtics real contenders? · Spurs injury risk |
 | `season_wins` | Will the Spurs win 60 games? · How many games will the Lakers win? |
 | `award_race` | MVP race · Who should win DPOY this season? · Where does Luka rank in the MVP race? |
+| `clutch` | Who's the most clutch player this season? · Luka clutch stats |
 | `former_teams` | LeBron record against former teams · How does Durant do vs his old teams? |
 | `series_recap` | What decided the 2026 Finals? · Lakers vs Timberwolves playoff recap |
 | `expansion` | How do expansion teams do in their first season? · How do relocated teams do? |

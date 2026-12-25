@@ -3,7 +3,8 @@
 Learned from who actually won: a model of the choice voters made each season
 (a conditional logit) from what every candidate had done, compared with the
 league that year. It uses box-score numbers, the team's record or defense, how
-many games he's played, and two ratings of our own:
+many games he's played, for MVP how good his best teammate is (carrying a team
+helps), and two ratings of our own:
 
     impact, defense   estimates of Basketball-Reference's box plus-minus and its
                       defensive half, fitted to it from box scores, so they can be
@@ -23,8 +24,9 @@ STATS = ["min", "fgm", "fga", "fg3m", "ftm", "fta", "oreb", "dreb", "reb", "ast"
 FIRST = 1983            # both awards, with every stat recorded
 MAX_MISSED = 17         # 65 games needed for the award, since 2023-24
 SHOWN = 10
+CLUTCH_SEASONS = 12     # past seasons of clutch numbers needed before asking whether voters care
 AWARDS = {
-    "mvp": {"name": "MVP", "uses": ["pts_pg", "reb_pg", "ast_pg", "rts", "wp", "part", "impact"]},
+    "mvp": {"name": "MVP", "uses": ["pts_pg", "reb_pg", "ast_pg", "rts", "wp", "part", "impact", "help"]},
     "dpoy": {"name": "Defensive Player of the Year", "uses": ["blk_pg", "stl_pg", "dreb_pg", "team_d", "wp", "part", "mpg", "defense"]},
 }
 MONTHS = "CASE substr(game_date, 1, 3) " + " ".join(
@@ -104,6 +106,61 @@ def fit_ratings(conn, p):
     return lambda players: (design(_inputs(players)) @ b, design(_inputs(players)) @ d)
 
 
+def add_cast(p):
+    """help: the best impact rating among his teammates who play regularly.
+    cast: the average rating of everyone else on the team, by minutes."""
+    p = p.reset_index(drop=True)
+    total = p["impact"] * p["min"]
+    team = [p["y"], p["team"]]
+    p["cast"] = (total.groupby(team).transform("sum") - total) / (p["min"].groupby(team).transform("sum") - p["min"]).clip(lower=1)
+    # the team's two best regulars: his best teammate is the first who isn't him
+    top = p[p["mpg"] >= 22].sort_values("impact", ascending=False)
+    top = top.assign(place=top.groupby(["y", "team"]).cumcount())
+    first, second = (top[top["place"] == n].set_index(["y", "team"])[["player_id", "name", "impact"]] for n in (0, 1))
+    at = pd.MultiIndex.from_frame(p[["y", "team"]])
+    one, two = first.reindex(at).reset_index(drop=True), second.reindex(at).reset_index(drop=True)
+    himself = one["player_id"] == p["player_id"]
+    p["help"] = two["impact"].where(himself, one["impact"]).fillna(-3.0).astype(float)
+    p["mate"] = two["name"].where(himself, one["name"]).fillna("")
+    return p
+
+
+def add_clutch(conn, p, day=None):
+    """clutch: points in the last five minutes of close games, per team game.
+    Missing for seasons not read yet."""
+    from engine import clutch as C
+    try:
+        got = C.points(conn, int(p["y"].min()), int(p["y"].max()), day)
+    except Exception:
+        got = {}
+    years = {y for y, _ in got}
+    p["clutch"] = [got.get((y, i), 0) / tg if y in years else np.nan for y, i, tg in zip(p["y"], p["player_id"], p["tg"])]
+    return p
+
+
+def surprise(past, winners, uses, years):
+    """How well the winners of `years` are called with each hidden in turn
+    (log-likelihood: closer to 0 is better)."""
+    total = 0.0
+    for y in years:
+        r = _rank(past[past["y"] == y], learn(past[past["y"] != y], winners, uses), uses)
+        hit = r.index[r["player_id"] == winners[y]]
+        if len(hit):
+            s = r["score"].to_numpy()
+            total += s[hit[0]] - (s.max() + np.log(np.exp(s - s.max()).sum()))
+    return total
+
+
+def clutch_counts(full, winners, uses):
+    """Whether clutch scoring helps call past MVPs: None until enough seasons
+    are read to ask, else True or False."""
+    years = [int(y) for y in sorted(full[full["clutch"].notna()]["y"].unique()) if y in winners]
+    if len(years) < CLUTCH_SEASONS:
+        return None
+    past = candidates(full, [*uses, "clutch"])
+    return surprise(past, winners, [*uses, "clutch"], years) > surprise(past, winners, uses, years) + 1
+
+
 # ---------------------------------------------------------------- learning who wins
 
 def candidates(p, uses):
@@ -111,7 +168,8 @@ def candidates(p, uses):
     q = p[(p["part"] >= 0.5) & (p["mpg"] >= 22)].copy()
     for k in uses:
         by = q.groupby("y")[k]
-        q[f"z_{k}"] = (q[k] - by.transform("mean")) / by.transform("std")
+        # a season without this number (clutch before 2002-03) says nothing either way
+        q[f"z_{k}"] = ((q[k] - by.transform("mean")) / by.transform("std")).fillna(0.0)
     return q
 
 
@@ -167,19 +225,43 @@ def _why(row, q, award, w, uses):
     say = {
         "pts_pg": f"{row['pts_pg']:.1f} points", "reb_pg": f"{row['reb_pg']:.1f} rebounds", "ast_pg": f"{row['ast_pg']:.1f} assists",
         "blk_pg": f"{row['blk_pg']:.1f} blocks", "stl_pg": f"{row['stl_pg']:.1f} steals", "dreb_pg": f"{row['dreb_pg']:.1f} defensive rebounds",
+        "help": "no second star" if row.get("z_help", 0) < -0.5 else None,
         "wp": f"team is {int(row['tw'])}-{int(row['tg'] - row['tw'])}",
     }
     for col, noun in (("impact", "impact rating"), ("defense", "defensive rating"), ("rts", "scoring efficiency"), ("team_d", "team defense")):
         n = _best(q if col != "team_d" else q.drop_duplicates("team"), col, row)
         if n:
             say[col] = f"{n} {noun}"
-    push = {k: w[i] * row[f"z_{k}"] for i, k in enumerate(uses) if k in say}
+    push = {k: w[i] * row[f"z_{k}"] for i, k in enumerate(uses) if say.get(k)}
     return [say[k] for k in sorted(push, key=push.get, reverse=True)[:4] if push[k] > 0]
 
 
-def race(conn, award, today, early, week, rate_all, full):
-    uses = AWARDS[award]["uses"]
+def _storylines(row, teams, clutch):
+    """What the box score doesn't say: how he does late in close games, and who he has around him."""
+    out = []
+    c = clutch.get(row["player_id"])
+    if c:
+        out.append(f"Clutch: {c['pts']} points, {_nth(c['rank'])} in the league")
+    if row["mate"]:
+        out.append(f"Supporting cast: {_nth(int((teams['cast'] > row['cast']).sum()) + 1)} of {len(teams)}, best teammate {row['mate']}")
+    return out
+
+
+def _nth(n):
+    from engine.upcoming import ordinal
+    return ordinal(n)
+
+
+def race(conn, award, today, early, week, full):
+    from engine import clutch as C
+    uses = list(AWARDS[award]["uses"])
     winners = {int(s[:4]): int(p) for s, p in conn.execute("SELECT season, player_id FROM player_awards WHERE award = ?", (award,))}
+    counts = clutch_counts(full, winners, uses) if award == "mvp" else None
+    if counts:
+        uses.append("clutch")
+    # every other team's best player's cast, to place his against
+    teams = today[today["mpg"] >= 22].sort_values("impact", ascending=False).drop_duplicates("team")
+    late = {r["player_id"]: r for r in C.season(conn, CURRENT_SEASON).to_dict("records")} if award == "mvp" else {}
     past = candidates(full[full["y"] < int(CURRENT_SEASON[:4])], uses)
     w = learn(past, winners, uses)
     q = candidates(today, uses)
@@ -199,18 +281,20 @@ def race(conn, award, today, early, week, rate_all, full):
         old = before.get(r["player_id"])
         out.append({"rank": len(out) + 1, "player": r["name"], "player_id": int(r["player_id"]), "team": r["team"],
                     "why": _why(r, q, award, w, uses), "was": old,
+                    "story": _storylines(r, teams, late) if award == "mvp" else [],
                     "note": f"has missed {missed} games; more than {MAX_MISSED} rules him out" if missed >= 8 else ""})
         if len(out) == SHOWN:
             break
-    order = sorted(zip(uses, w), key=lambda t: -t[1])
+    order = sorted(zip(uses, w), key=lambda t: -abs(t[1]))
     words = {"pts_pg": "scoring", "reb_pg": "rebounds", "ast_pg": "assists", "rts": "scoring efficiency", "wp": "his team's record",
              "part": "games played", "impact": "our impact rating", "blk_pg": "blocks", "stl_pg": "steals", "dreb_pg": "defensive rebounds",
-             "team_d": "his team's defense", "mpg": "minutes", "defense": "our defensive rating"}
+             "team_d": "his team's defense", "mpg": "minutes", "defense": "our defensive rating", "help": "not having a second star",
+             "clutch": "clutch scoring"}
     n = len(places)
     top3, top5 = sum(x <= 3 for x in places), sum(x <= 5 for x in places)
     return {"id": award, "name": AWARDS[award]["name"], "players": out,
             "check": f"At this point in {n} past seasons, the eventual winner was in its top three {top3} times and its top five {top5}.",
-            "weights": [words[k] for k, v in order if v > 0]}
+            "weights": [words[k] for k, v in order if (v < 0) == (k == "help")], "clutch": counts}
 
 
 def build(conn):
@@ -233,13 +317,22 @@ def build(conn):
     early = early[early.groupby("y")["tg"].transform("median") >= 15]
     ago = day - pd.Timedelta(days=7)
     week = table(conn, year, year, ago.strftime("%m-%d"))
-    for p in (full, today, early, week):
+    def finish(p, day=None):
         p["impact"], p["defense"] = rate(p)
-    races = [race(conn, a, today, early, week, rate, full) for a in AWARDS]
+        return add_clutch(conn, add_cast(p), day)
+    full, today = finish(full), finish(today)
+    early, week = finish(early, day.strftime("%m-%d")), finish(week, ago.strftime("%m-%d"))
+    races = [race(conn, a, today, early, week, full) for a in AWARDS]
+    clutch = {None: "Shown but not counted yet: past seasons are still loading, and it has to help call past winners first.",
+              True: "Counted, because it helped call past winners.",
+              False: "Shown but not counted: it didn't help call past winners."}[races[0]["clutch"]]
     return {"as_of": day.strftime("%Y-%m-%d"), "week_ago": ago.strftime("%Y-%m-%d"), "races": races, "method": [
         {"title": "Learn from the winners", "text": f"Every winner since {_label(FIRST)}, against everyone else who played regularly that season. The model finds what set "
                                                     "the winners apart. For MVP, in order: " + ", ".join(races[0]["weights"]) + ". For defense: " + ", ".join(races[1]["weights"]) + "."},
         {"title": "Our own ratings", "text": "Impact and defensive ratings are ours: built from box scores to track Basketball-Reference's box plus-minus, so they're up to date every morning."},
+        {"title": "Supporting cast", "text": "For MVP, a strong best teammate counts against a player: winners have tended to be the only star. "
+                                             "The cast ranking averages our impact rating over the rest of his team, by minutes."},
+        {"title": "Clutch", "text": f"Scoring in the last five minutes with the score within five points. {clutch}"},
         {"title": "Test it", "text": " ".join(f"{r['name']}: {r['check'][0].lower()}{r['check'][1:]}" for r in races) + " Each season was hidden from the model before it was ranked."},
-        {"title": "What it can't see", "text": "Votes also turn on stories, reputation and who won last year. Defense shows up least in box scores, so trust that list less."},
+        {"title": "What it can't see", "text": "Votes also turn on reputation, big moments and who won last year. Defense shows up least in box scores, so trust that list less."},
         {"title": "No odds here", "text": "This ranks how strong each case is on the numbers. It isn't a forecast of the vote, so there are no chances attached."}]}

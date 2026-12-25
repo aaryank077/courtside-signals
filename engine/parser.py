@@ -664,6 +664,22 @@ def _without(q):
     return params
 
 
+@rule("power_rankings",
+      words=(
+       "a an are april at best better built can contender contenders contending deep do favorite favorites finals for go going in injuries "
+       "injury injured is make most nba now of playoff playoffs power postseason prone rank ranked ranking rankings real risk risks "
+       "run should team teams the their this title to who whos will win year season"))
+def _power_rankings(q):
+    """Our playoff-minded team ranking: "power rankings", "are the Celtics real
+    contenders?", "Spurs injury risk", "best playoff team"."""
+    if q.player or q.x["season"] not in (None, CURRENT_SEASON) or len(q.teams) > 1:
+        return None
+    if q.has(r"\bpower rankings?\b|\b(title|real|championship|finals) contend\w*\b|\bcontend(ers?|ing)\b|\bbuilt for (the )?(playoffs?|postseason|april)\b"
+             r"|\bbest playoff teams?\b|\binjury (risks?|prone)\b"):
+        return {"team": q.team} if q.team else {}
+    return None
+
+
 @rule("season_wins",
       words=(
        "50 55 60 65 70 a about are at be break by can chance chances could do does finish games get go going happen have hit how in is "
@@ -678,6 +694,18 @@ def _season_wins(q):
         return None
     m = re.search(r"\b(5\d|6\d|7\d)\b", q.text)
     return {k: v for k, v in (("team", q.team), ("mark", int(m.group(1)) if m else None)) if v}
+
+
+@rule("clutch",
+      words=(
+       "a are at best clutch close do does game games good has have how in is late leader leaders league leads makes minutes most "
+       "nba player players point points rank ranking rankings s scorer scorers scoring season shot shots shooting stats the "
+       "this time top what which who whos"))
+def _clutch(q):
+    """"Who's the most clutch player this season?", "Luka clutch stats"."""
+    if not q.has(r"\bclutch\b") or q.team or len(q.x["players"]) > 1 or q.x["season"] not in (None, CURRENT_SEASON):
+        return None
+    return {"player": q.player} if q.player else {}
 
 
 @rule("award_race",

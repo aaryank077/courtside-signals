@@ -92,7 +92,7 @@ def _prepare(wanted):
 def shot_games():
     with sqlite3.connect(DB_PATH, timeout=60) as conn:
         try:
-            return conn.execute("SELECT COUNT(*) FROM shot_events").fetchone()[0]
+            return sum(conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("shot_events", "clutch_games"))
         except sqlite3.Error:
             return 0
 
@@ -137,6 +137,10 @@ def main():
             with sqlite3.connect(DB_PATH, timeout=60) as conn:
                 left = refresh._step("past shot charts", lambda: shotcharts.backfill(
                     conn, float(args[args.index("--shots") + 1])))
+                from engine import clutch
+                more = refresh._step("past clutch scoring", lambda: clutch.backfill(
+                    conn, 0 if left else float(args[args.index("--shots") + 1])))
+            print(f"Clutch scoring, seasons left: {', '.join(more or []) or 'none'}.")
             print(f"Shot charts: {shot_games() - before} games added; seasons left: {', '.join(left or []) or 'none'}.")
             result["games"] += shot_games() - before       # worth publishing
         if late:

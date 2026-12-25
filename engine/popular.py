@@ -21,6 +21,7 @@ MIN_ASKS = 2          # a question needs this many visitor-days to count as popu
 SEED = [
     "How many 30-point games does Luka have against the Lakers?",
     "MVP race",
+    "Power rankings",
     "Who leads the league in assists?",
     "Will the Spurs win 60 games?",
     "How rare is a 46-point, 15-rebound game?",
