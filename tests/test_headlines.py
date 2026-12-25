@@ -161,10 +161,48 @@ def test_roundups_and_legends():
             "compare_at_age") in headlines.questions(f), headlines.questions(f)
 
 
+def test_what_the_story_is_about():
+    kinds = {
+        "Lakers' Luka Doncic out with quad injury for Christmas Day clash with Sixers": "injury_out",
+        "Luka Doncic exits Lakers game due to quad contusion, does not return": "injury_out",
+        "Thunder outlast the Zion Williamson-less Pelicans 108-98": "injury_out",
+        "Stephen Curry plays through elbow injury as Warriors lose to Clippers": "injury_return",
+        "Joel Embiid returns Friday from knee injury": "injury_return",
+        "Could Kevin Durant sue Nike? How lifetime contracts work": "off_court",
+    }
+    for title, kind in kinds.items():
+        assert frame_with_rules(title)["kind"] == kind, (title, frame_with_rules(title)["kind"])
+    # a road trip isn't a comeback
+    road = frame_with_rules("Victor Wembanyama, Spurs return to New York a revolutionized team")
+    assert road["kind"] not in ("injury_return", "injury_out"), road
+    # players named in passing in an expansion story get no question; expansion does
+    vegas = frame_with_rules("Winners and losers of the NBA's expansion to Las Vegas: Seattle, LeBron James, more")
+    assert questions(vegas) == [("How do expansion teams do in their first season?", "expansion")], questions(vegas)
+
+
+def test_injury_asks_about_the_team():
+    old = headlines.absence
+    f = frame_with_rules("Lakers' Luka Doncic out with quad injury")
+    try:
+        headlines.absence = lambda p: ("LAL", 5, 0)
+        assert questions(f)[0] == ("Lakers without Luka Dončić", "without"), questions(f)
+        headlines.absence = lambda p: ("LAL", 0, 0)       # hasn't missed one yet
+        assert "without" not in [c for _, c in questions(f)] and questions(f)
+        # "aiming to return" while still out: his team without him, not his last 5 games
+        back = frame_with_rules("Anthony Edwards aiming to return by late January")
+        headlines.absence = lambda p: ("MIN", 27, 27)
+        assert questions(back)[0] == ("Timberwolves without Anthony Edwards", "without"), questions(back)
+        headlines.absence = lambda p: ("MIN", 5, 0)
+        assert questions(back)[0][1] == "recent_games", questions(back)
+    finally:
+        headlines.absence = old
+
+
 if __name__ == "__main__":
     failed = 0
     for test in (test_rules_frames, test_questions_pass_the_gate, test_frame_with_model,
-                 test_frame_cache, test_roundups_and_legends):
+                 test_frame_cache, test_roundups_and_legends,
+                 test_what_the_story_is_about, test_injury_asks_about_the_team):
         try:
             test()
             print(f"PASS {test.__name__}")

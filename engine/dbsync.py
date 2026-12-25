@@ -9,6 +9,10 @@ host wipes it, the next start downloads it again.
 The home page and Projections results are computed before publishing and travel
 in the file (table site_snapshots), with the answers to the questions people
 click (engine/prepared.py), so a small server never builds them.
+
+Those results are also published by themselves, in a file of a few megabytes
+(HOME_ASSET). A server that has just started loads it first, so the home page
+and the common questions work while the full database is still downloading.
 """
 
 import gzip
@@ -32,7 +36,10 @@ CREATE_SNAPSHOTS = f"CREATE TABLE IF NOT EXISTS {SNAPSHOTS} (name TEXT PRIMARY K
 PRIVATE = ("asked_questions",)          # visitors' questions are never published
 KEEP = ("headline_frames",)             # what the server worked out itself (a frame can cost an AI call)
 
+HOME_ASSET = "home.db.gz"
+
 ready = threading.Event()
+home = threading.Event()                # the small file is in: the home page can be shown
 if not URL:
     ready.set()                         # the database is managed by hand; nothing to wait for
 
@@ -71,6 +78,29 @@ def pack(db_path, out, snapshots=None, answers=None):
     part.replace(out)
     tmp.unlink()
     return out
+
+
+def pack_home(out, snapshots, answers):
+    """The home page's results and the prepared answers alone, compressed."""
+    out = Path(out)
+    tmp = out.with_suffix(".tmp.db")
+    tmp.unlink(missing_ok=True)
+    conn = sqlite3.connect(tmp)
+    conn.execute(CREATE_SNAPSHOTS)
+    conn.executemany(f"INSERT INTO {SNAPSHOTS} VALUES (?, ?, ?)",
+                     [(name, time.time(), json.dumps(data, ensure_ascii=False, default=str))
+                      for name, data in snapshots.items() if data])
+    prepared.store(conn, answers)
+    conn.commit()
+    conn.close()
+    with open(tmp, "rb") as f, gzip.open(out, "wb", compresslevel=6) as z:
+        shutil.copyfileobj(f, z, 1 << 20)
+    tmp.unlink()
+    return out
+
+
+def home_path(db_path):
+    return Path(db_path).with_name("home.db")
 
 
 # ---------------------------------------------------------------- receiving
@@ -162,10 +192,28 @@ def sync(db_path, on_new, url=None):
     return True
 
 
-def start(db_path, on_new):
+def load_home(db_path, on_home, url=None):
+    """Load the small file, if one is published. Never raises: without it the
+    page waits for the full database, as before."""
+    path = home_path(db_path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new = path.with_suffix(".new")
+        download(url or URL.rsplit("/", 1)[0] + "/" + HOME_ASSET, new)
+        new.replace(path)
+        on_home()
+        home.set()
+        print("  [database] home page ready", flush=True)
+    except Exception as e:
+        print(f"  [database] no home page file: {e}", flush=True)
+
+
+def start(db_path, on_new, on_home=None):
     """Keep the database current in the background. Until the first copy is
     in, failures are retried every 20 seconds."""
     def loop():
+        if on_home:
+            load_home(db_path, on_home)
         while True:
             try:
                 if sync(db_path, on_new):

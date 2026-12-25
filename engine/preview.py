@@ -480,11 +480,28 @@ def build(conn, game):
         if bt:
             edge += f" The {n[off]} are {TP.record_text(bt)}."
 
+    # last season's playoff series between them, if there was one: a rematch's story
+    from engine import recap as R
+    past = R.last_meeting(conn, away, home, CURRENT_SEASON)
+    recap = None
+    if past:
+        called = lambda t: n[t]
+        recap = {"title": f"Last time in the playoffs: the {n[past['winner']]} won the {R.year(past['season'])} "
+                          f"{past['round']}, {past['w']}-{past['l']}",
+                 "lines": R.lines(past, called),
+                 "games": [{"date": pd.Timestamp(x["date"]).strftime("%b %-d"),
+                            "score": f"{n[x['winner']]} {x['w']}-{x['l']}",
+                            "scorers": " · ".join(x["scorers"])} for x in past["games"]]}
+
     # the questions
     # the one specific thing to watch, as a question: "Hawks offensive rebounding vs the Nuggets"
     words = {home: hw, away: aw}
     qs = ([(f"{words[pick['off']]} {FACTOR_WORDS[pick['k']]} vs the {words[pick['dfn']]}", "team_matchup")]
           if pick else [(f"{aw} vs {hw} key stats", "team_matchup")])
+
+    if past:
+        qs.insert(0, (f"What decided the {R.year(past['season'])} Finals?" if past["round"] == "Finals"
+                      else f"{aw} vs {hw} playoff recap", "series_recap"))
 
     # this season's meetings, oldest first, from each side ("W", "L"): shown as
     # chips by the team names
@@ -547,6 +564,7 @@ def build(conn, game):
         "away": {"abbr": away, "name": f"{game['away_city']} {aname}", "record": rec(away),
                  "logo": f"/img/teams/{away}.svg", "series": away_series},
         "edge": edge,
+        "recap": recap,
         "meetings": meet_list, "meetings_key": meet_key,
         "questions": questions,
     }

@@ -29,6 +29,14 @@ from engine.vocab import CURRENT_SEASON  # noqa: E402
 handlers._FAILED_PATH = Path(tempfile.mkdtemp()) / "failed_queries.jsonl"
 
 PARSE_CASES = [
+    # his team without him: the opposite of his record with it
+    ("Lakers record without Luka Doncic", "without", {"player": "Luka Dončić", "team": "LAL"}),
+    ("How do the Lakers do without Luka?", "without", {"player": "Luka Dončić", "team": "LAL"}),
+    ("How do expansion teams do in their first season?", "expansion", {}),
+    ("How do relocated teams do?", "expansion", {"kind": "relocated"}),
+    ("How many Finals rematches have been played on Christmas?", "christmas", {}),
+    ("What decided the 2016 Finals?", "series_recap", {"season": "2015-16"}),
+    ("Knicks vs Spurs playoff recap", "series_recap", {"teams": ["NYK", "SAS"]}),
     # the five original questions
     ("Steph Curry's best 3-point shooting season with at least 400 attempts",
      "best_season", {"player": "Stephen Curry", "stat": "fg3_pct", "min": {"fg3a": 400}}),

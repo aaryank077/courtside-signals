@@ -260,6 +260,8 @@
   .gm-row { display: grid; grid-template-columns: 56px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
   .gm-date { font: 600 12px var(--label); color: var(--muted); padding-top: 3px; }
   .gm-row b { font: 600 16px var(--display); }
+  .gm-line { margin: 0 0 8px; font: 400 15px/1.5 var(--body); }
+  .gm-row b + small { display: block; margin-top: 2px; }
   .gm-row p { margin: 2px 0; font: 400 14px/1.45 var(--body); }
   .gm-row small { font: 500 12px var(--label); color: var(--muted); }
   .gm-key { font: 600 14px var(--label); margin: 8px 0 0; }
@@ -382,6 +384,9 @@
                      background: radial-gradient(80% 90% at 50% 100%, var(--glow), transparent 70%), var(--raised);
                      border-bottom: 2px solid var(--accent); }
   .portrait img { position: absolute; left: 50%; bottom: 0; height: 112px; transform: translateX(-50%); }
+  .portrait .initials { position: absolute; inset: 0; display: grid; place-items: center; font: 600 40px/1 var(--display);
+    color: var(--accent); background: var(--accent-soft); }
+  .portraits.two .portrait .initials { font-size: 32px; }
   .portrait span { display: block; font: 600 13px/1.2 var(--label); letter-spacing: .02em;
                    margin-top: 8px; color: var(--text); }
   .portraits .vs { font: italic 600 20px var(--display); color: var(--faint); padding: 0 6px 44px; }
@@ -1158,6 +1163,20 @@
 </div>
 
 <script>
+// A site that was asleep answers 503 until its stats are in. Wait for them, so
+// each part of the page fills in by itself instead of staying empty.
+// (Questions do their own waiting, with a message.)
+const plainFetch = window.fetch.bind(window);
+window.fetch = async (url, options) => {
+  let res = await plainFetch(url, options);
+  if (!String(url).startsWith("/api/") || String(url).startsWith("/api/ask")) return res;
+  for (let tries = 0; res.status === 503 && tries < 90; tries++) {
+    await new Promise((done) => setTimeout(done, 2000));
+    res = await plainFetch(url, options);
+  }
+  return res;
+};
+
 const EXAMPLES = [
   { title: "Players & teams", blurb: "What a player means to his team, and what a team is made of", items: [
     "How much do the Warriors win when Curry takes 10 threes?",
@@ -1603,6 +1622,8 @@ function renderRarity(chart) {
 function headshot(p) {
   return el("div", { class: "portrait" },
     el("div", { class: "frame" },
+      SHOW_HEADSHOTS ? "" : el("b", { class: "initials", "aria-hidden": "true" },
+        p.name.split(" ").filter((w) => !/^(jr|sr|ii|iii|iv)\.?$/i.test(w)).map((w) => w[0]).filter((c, i, all) => !i || i === all.length - 1).join("")),
       el("img", { src: playerPhoto(p.id, "1040x760"), alt: "",
                   referrerpolicy: "no-referrer", onerror: function () { this.remove(); } })),
     el("span", {}, p.name));
@@ -1767,25 +1788,22 @@ input.addEventListener("keydown", (e) => {
   }
 });
 // how current the stats are, so a missed update is obvious
-fetch("/api/status").then((r) => r.ok ? r.json() : null).then((s) => {
-  if (s && !s.ready) {
-    // the server just woke up: say so, and load the page again once it's ready
-    document.getElementById("season-badge").textContent = "Waking up…";
-    document.getElementById("data-note").textContent = "Courtside is waking up. This page will load itself in a moment.";
-    const timer = setInterval(async () => {
-      const now = await fetch("/api/status").then((r) => r.json()).catch(() => null);
-      if (now && now.ready) { clearInterval(timer); location.reload(); }
-    }, 3000);
-    return;
+async function showStatus() {
+  const s = await fetch("/api/status").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!s) return;
+  const badge = document.getElementById("season-badge"), note = document.getElementById("data-note");
+  if (s.data_through) {
+    const day = new Date(`${s.data_through}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    badge.textContent = `Data through ${day}`;
+    note.textContent = `Stats include games through ${day}${s.behind ? ". Newer games haven't been added yet." : "."}`;
+  } else if (!s.ready) {
+    badge.textContent = "Waking up…";
+    note.textContent = "Courtside is waking up. The rest of this page will fill in shortly.";
   }
-  if (!s || !s.data_through) return;
-  const day = new Date(`${s.data_through}T12:00:00`)
-    .toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  document.getElementById("season-badge").textContent = `Data through ${day}`;
-  document.getElementById("data-note").textContent =
-    `Stats include games through ${day}${s.behind ? ". Newer games haven't been added yet." : "."}`;
-  document.querySelector(".live").classList.toggle("behind", s.behind);
-}).catch(() => {});
+  document.querySelector(".live").classList.toggle("behind", !!s.behind);
+  if (!s.ready) setTimeout(showStatus, 3000);
+}
+showStatus();
 fetch("/api/popular").then((r) => r.ok ? r.json() : null).then((d) => {
   if (!d || !Array.isArray(d.questions) || !d.questions.length) return;
   suggestions = d.questions;
@@ -2327,6 +2345,13 @@ function renderGame(g) {
         el("div", {}, el("b", {}, m.score), el("p", {}, `What decided it: ${m.key}.`),
           el("small", {}, `Top scorers: ${m.scorers.filter(Boolean).join(" · ")}`)))),
       g.meetings_key ? el("p", { class: "gm-key" }, g.meetings_key) : "") : "",
+    // a rematch of last season's playoffs: how that series went
+    g.recap ? el("div", { class: "gmeet" },
+      el("h2", { class: "gq-title" }, g.recap.title),
+      ...g.recap.lines.map((t) => el("p", { class: "gm-line" }, t)),
+      ...g.recap.games.map((m, i) => el("div", { class: "gm-row" },
+        el("span", { class: "gm-date" }, m.date),
+        el("div", {}, el("b", {}, `Game ${i + 1}: ${m.score}`), el("small", {}, `Top scorers: ${m.scorers}`))))) : "",
     g.edge ? el("div", {}, el("h2", { class: "gq-title" }, "Key to this game"), el("p", { class: "edge" }, g.edge)) : "",
     el("h2", { class: "gq-title" }, "Ask about this game"),
     el("div", { class: "gqs" }, ...(g.questions || []).map((q) =>

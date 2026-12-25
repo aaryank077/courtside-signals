@@ -211,6 +211,24 @@ def _own_milestone(title, player):
     return not (other and other.group(1) not in normalize(player).split())
 
 
+# "return to New York" is a road trip; "return to action", "return Friday" is a comeback
+RETURNS = re.compile(r"\bback from\b|\b(?:return|returns|returning)\b(?! to (?!action|play|the (?:court|floor|lineup|team)|"
+                     r"court|practice|lineup|form|game))")
+OFF_COURT = re.compile(r"\b(nike|adidas|sneakers?|shoes?|lawsuits?|sues?|sued|suing|endorsements?|documentary|podcast|"
+                       r"ownership|stake in|arrest\w*|charity)\b")
+# a new team: players are only named in passing ("... expansion to Las Vegas: Seattle, LeBron James")
+EXPANSION = re.compile(r"\bexpansion\b|\b(?:las )?vegas\b.*\b(?:franchises?|ownership|owners?)\b|"
+                       r"\b(?:franchises?|ownership|owners?)\b.*\b(?:las )?vegas\b", re.I)
+
+
+def _named_absent(title, player):
+    """"without Luka Doncic", "the Zion Williamson-less Pelicans"."""
+    if not player:
+        return False
+    t, last = normalize(title), re.escape(normalize(player).split()[-1])
+    return bool(re.search(rf"\bwithout (?:\w+ )?{last}\b|\b{last} ?less\b", t))
+
+
 def frame_with_rules(title, body=""):
     text = f"{title}. {body}"
     low = text.lower()
@@ -240,7 +258,9 @@ def frame_with_rules(title, body=""):
         rf"career[- ]high (?:{line[s]} )?(?:{STAT_PATTERNS[s]})|career[- ]high[^.]{{0,20}}{line[s]} (?:{STAT_PATTERNS[s]})",
         low)]
 
-    if roundup:
+    if OFF_COURT.search(tlow) and not has_line:
+        frame["kind"] = "off_court"        # a shoe deal or a lawsuit has no stat angle
+    elif roundup:
         frame["kind"] = "feature"
     elif re.search(r"\b(buzzer|game-winn|game winn|as time expired|at the horn)", low):
         frame["kind"] = "game_winner"
@@ -258,9 +278,14 @@ def frame_with_rules(title, body=""):
         frame["kind"] = "big_game"     # "X scores 25 ... spoil Y's return" is X's game
     elif re.search(r"\bdebut\b", low):
         frame["kind"] = "debut"
-    elif re.search(r"\b(return|returns|returning|back from)\b", tlow):
+    elif re.search(r"\b(not|won't|won’t|without) (return|returning|play|playing)\b", tlow) or _named_absent(
+            title, frame["main_player"]):
+        frame["kind"] = "injury_out"
+    elif re.search(r"\b(plays?|played|playing) through\b", tlow):
+        frame["kind"] = "injury_return"    # hurt, but on the floor
+    elif RETURNS.search(tlow):
         frame["kind"] = "injury_return"
-    elif re.search(r"\b(out at least|to miss|will miss|out for|sprain|strain|injur|"
+    elif re.search(r"\b(out (?:with|vs|against|indefinitely|until)|sidelined|sits out|out at least|to miss|will miss|out for|sprain|strain|injur|"
                    r"contusion|ruled out|\(\w+\) to miss|blood clot|fitness to play|surgery)", tlow):
         frame["kind"] = "injury_out"
     elif re.search(r"\b(season-high|career-high|best game of the season)\b", low) and has_line:
@@ -315,7 +340,7 @@ def _team_word(abbr):
     words = TEAMS.get(abbr) or []
     single = [w for w in words if " " not in w and len(w) > 3]
     word = (single or words or [None])[0]
-    return word.title() if word else None
+    return " ".join(w[:1].upper() + w[1:] for w in word.split()) if word else None     # "76ers", not "76Ers"
 
 
 def notable(line):
@@ -364,19 +389,76 @@ def _game_winner_questions(frame):
     return out
 
 
+def absence(player):
+    """(team, games missed, straight games out now) this season, or None."""
+    import sqlite3
+    from engine import roster
+    from engine.handlers import DB_PATH
+    from engine.vocab import CURRENT_SEASON
+    pid = next((i for i, n in roster.current_season().items() if n == player), None)
+    if pid is None:
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            mine = conn.execute("SELECT game_id, substr(matchup, 1, 3) FROM games WHERE player_id = ? AND season_id = ?",
+                                (pid, f"2{CURRENT_SEASON[:4]}")).fetchall()
+            if not mine:
+                return None
+            played = {g for g, _ in mine}
+            # the team of his latest game, and its games since he joined
+            days = conn.execute("SELECT game_date, game_id, team FROM team_games WHERE season = ? ORDER BY game_date",
+                                (CURRENT_SEASON,)).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    teams = dict(mine)
+    his = [(d, g) for d, g, t in days if teams.get(g) == t]
+    if not his:
+        return None
+    team = teams[his[-1][1]]
+    since = min(d for d, g in his if teams[g] == team)
+    sched = [g for d, g, t in days if t == team and d >= since]
+    out_now = 0
+    for g in reversed(sched):
+        if g in played:
+            break
+        out_now += 1
+    return team, sum(g not in played for g in sched), out_now
+
+
+def without_question(player):
+    """"Lakers without Luka Dončić", or None if he hasn't missed a game."""
+    got = absence(player)
+    return f"{_team_word(got[0])} without {player}" if got and got[1] and _team_word(got[0]) else None
+
+
+def _injury_questions(frame, returning=False):
+    """A player out: how his team does without him, then his injury history.
+    One who's back: how he's played, then the history. Whether he's out now is
+    read from the games ("aiming to return in January" is still out)."""
+    p = frame["main_player"]
+    if not p:
+        return []
+    got = absence(p)
+    history = (f"{p} injury history", "availability")
+    if returning and not (got and got[2] >= 2):
+        return [(f"{p} last 5 games", "recent_games"), history]
+    team = without_question(p)
+    if team:
+        return [(team, "without"), history]
+    # nothing to show without him yet: his history, then what they'll miss
+    return [history, (f"{p} usage and turnovers", "usage")]
+
+
 QUESTIONS_BY_KIND = {
     "big_game": _big_game_questions,
     "season_high": _big_game_questions,
     "game_winner": _game_winner_questions,
     "debut": lambda f: [(f"{f['main_player']} career stats", "career_stat")] if f["main_player"] else [],
-    # an injury: his season so far and how often he's missed time (one answer),
-    # then his line; a return: how he's played since, and the history
-    "injury_out": lambda f: [(f"{f['main_player']} injury history", "availability"),
-                             (f"{f['main_player']} stats this season", "player_averages")]
-                            if f["main_player"] else [],
-    "injury_return": lambda f: [(f"{f['main_player']} last 5 games", "recent_games"),
-                                (f"{f['main_player']} injury history", "availability")]
-                               if f["main_player"] else [],
+    "injury_out": lambda f: _injury_questions(f),
+    "injury_return": lambda f: _injury_questions(f, returning=True),
     # a team on a run: what it's good at, then who's scoring
     "team_streak": lambda f: [q for q in [
         (f"What are the {_team_word(f['streak']['team'] or (f['teams'] or [''])[0])} good at?", "team_profile"),
@@ -468,8 +550,11 @@ def questions(frame):
     """[(question, category)] for a frame, keeping only those the parser reads
     as intended with no skipped words."""
     out = []
-    kind_questions = QUESTIONS_BY_KIND.get(frame["kind"], lambda f: [])(frame)
-    for question, category in _legend_questions(frame) + kind_questions:
+    if EXPANSION.search(frame.get("title") or ""):
+        wanted = [("How do expansion teams do in their first season?", "expansion")]
+    else:
+        wanted = _legend_questions(frame) + QUESTIONS_BY_KIND.get(frame["kind"], lambda f: [])(frame)
+    for question, category in wanted:
         got, _ = parse(question)
         if got == category and not unread_words(question, got):
             out.append((question, category))

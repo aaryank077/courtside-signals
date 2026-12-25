@@ -643,6 +643,79 @@ def parse(question):
 # ---------------------------------------------------------------- rules
 
 
+@rule("without",
+      words=(
+       "a and are been best better did do does doing done fare game games go good has have how in is lose "
+       "losing much of often play played playing record records team teams the their they well were when "
+       "win winning wins with without worse"))
+def _without(q):
+    """A team in the games a player missed: "Lakers without Luka", "how do the
+    Spurs do without Wemby", "Warriors with and without Curry"."""
+    m = re.search(r"\bwithout\b\s*", q.text)
+    if not m or not q.one_player() or q.stats or q.x["pairs"]:
+        return None
+    if 0 not in _find_players(q.text[m.end():])[2]:      # "without a turnover"
+        return None
+    params = {"player": q.player}
+    if q.team:
+        params["team"] = q.team
+    if q.x["season"]:
+        params["season"] = q.x["season"]
+    return params
+
+
+@rule("expansion",
+      words=(
+       "a after all are been best better cities city did do does ever every expansion fare few first franchise "
+       "franchises good has have history how in inaugural is its long move moved moving nba new of record records "
+       "relocate relocated relocating relocation season seasons start started take team teams the their they time "
+       "to was well were what win wins winning worst year years"))
+def _expansion(q):
+    """"How do expansion teams do in their first season?", "how do relocated teams do?"."""
+    if q.player or q.team or not q.has(r"\bteams?\b|\bfranchises?\b"):
+        return None
+    if q.has(r"\brelocat\w*\b|\bteams? (that |who )?(move|moved)\b"):
+        return {"kind": "relocated"}
+    return {} if q.has(r"\bexpansion\b") else None
+
+
+@rule("christmas",
+      words=(
+       "a been champion champions christmas day dec ever finalist finalists finals game games had happened has have how "
+       "in is many matchup matchups nba of often on played rematch rematches the there they was were with"))
+def _christmas(q):
+    """"How many Finals rematches have been played on Christmas?"."""
+    # "Christmas" has been read as "Dec 25" by now (_date_range)
+    if q.player or q.team or not (q.has(r"\bchristmas\b|\bdec(ember)? 25\b") and q.has(r"\bfinals?\b|\brematch\w*\b|\bfinalists?\b")):
+        return None
+    return {}
+
+
+@rule("series_recap",
+      words=(
+       "against and beat between champion championship decide decided did final finals for game games go happened how "
+       "in is it last lost nba of playoff playoffs recap s series summary the title versus vs was what whats who why "
+       "win winner won year years"))
+def _series_recap(q):
+    """"What decided the 2026 Finals?", "2016 finals recap", "who won last
+    year's finals?", "Knicks vs Spurs playoff recap"."""
+    if q.player or q.stats or q.has(r"\bconference\b|\bmvps?\b|\bmost\b|\bwill\b"):
+        return None
+    finals = q.has(r"\bfinals\b")
+    if not q.has(r"\b(recap|decided?|summary|what happened|who won|winner)\b|\bhow did\b.*\bwin\b"):
+        return None
+    params = {}
+    m = re.search(r"\b(19[4-9]\d|20\d\d)\b(?! \d\d\b)", q.text)       # "2016 finals": played in 2016
+    if m:
+        y = int(m.group(1)) - 1
+        params["season"] = f"{y}-{str(y + 1)[-2:]}"
+    elif q.x["season"] and not q.has(r"\blast (year|season)\b") and q.x["season"] != CURRENT_SEASON:
+        params["season"] = q.x["season"]
+    if len(q.teams) == 2 and (finals or q.has(r"\bplayoffs?\b")):
+        return {**params, "teams": q.teams[:2], **({"finals": True} if finals else {})}
+    return params if finals and not q.teams else None
+
+
 @rule("trade",
       words=(
        "a an analyse analyze and break breakdown deal down evaluate for good grade graded how is "
