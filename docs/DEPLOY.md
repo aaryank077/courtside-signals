@@ -68,7 +68,7 @@ Caddy in front:
 ```
 COURTSIDE_NO_NBA=1
 COURTSIDE_RATE_LIMIT=1
-COURTSIDE_TRUST_PROXY=1
+COURTSIDE_TRUST_PROXY=X-Forwarded-For
 COURTSIDE_DB_URL=https://github.com/aaryank077/courtside-signals/releases/download/data/courtside.db.gz
 ```
 
@@ -83,8 +83,9 @@ server reads ESPN itself each morning, with no GitHub job.
 | `COURTSIDE_NO_NBA=1` | never call stats.nba.com. Headlines, live scores and ESPN box scores still work |
 | `COURTSIDE_OFFLINE=1` | never call anything (tests). Also turns off live scores, so don't use it on a server |
 | `COURTSIDE_RATE_LIMIT=1` | per-visitor and daily limits (docs/DEVELOPMENT.md) |
-| `COURTSIDE_TRUST_PROXY` | the header the host's proxy puts the visitor's address in: `CF-Connecting-IP` on Render, `Fly-Client-IP` on Fly |
+| `COURTSIDE_TRUST_PROXY` | the header the host's proxy puts the visitor's address in: `CF-Connecting-IP` on Render, `Fly-Client-IP` on Fly, `X-Forwarded-For` on Cloud Run or behind your own proxy (only its last address is used) |
 | `COURTSIDE_MEMORY_MB` | the host's memory limit (512 on Render's free plan). Past half of it, tables kept in memory are dropped (`engine/memory.py`) |
+| `COURTSIDE_WORKERS` | how many new questions are worked out at once. Unset, it's 1 when `COURTSIDE_MEMORY_MB` is set and 8 when it isn't. Each one can need about 200 MB |
 | `COURTSIDE_DB`, `COURTSIDE_SITE_DB` | where the stats, and the visitors' questions, are kept |
 | `ANTHROPIC_API_KEY` | turns on AI answers. Start without it, and set a spending limit with the provider first |
 

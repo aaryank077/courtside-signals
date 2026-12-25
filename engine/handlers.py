@@ -3194,11 +3194,13 @@ def _coach_frames():
     """coach_games and coach_stints (engine/coaches.py), loaded once per day."""
     from engine import coaches as C
     day = datetime.date.today().isoformat()
-    if _COACH_CACHE.get("day") != day:
+    kept = _COACH_CACHE.get(day)        # held here: another question may clear the cache (engine/memory.py)
+    if kept is None:
         with _connect() as conn:
-            cg, st = C.load(conn)
-        _COACH_CACHE.update(day=day, cg=cg, st=st)
-    return _COACH_CACHE["cg"], _COACH_CACHE["st"]
+            kept = C.load(conn)
+        _COACH_CACHE.clear()
+        _COACH_CACHE[day] = kept
+    return kept
 
 
 def _ordinal(n):
