@@ -83,6 +83,20 @@ def test_live_parse():
     assert (g["away_score"], g["home_score"], g["state"]) == (76, 109, "in")
 
 
+def test_live_scores_stay_fresh():
+    from datetime import datetime
+    from engine import live
+    now = datetime.fromisoformat("2026-12-25T16:00:00+00:00").timestamp()
+    g = lambda state, start: {"state": state, "start": start}
+    later, soon = g("pre", "2026-12-25T22:00Z"), g("pre", "2026-12-25T16:02Z")
+    assert live.keep_for([later, g("in", "2026-12-25T15:00Z")], now) == live.LIVE_TTL
+    assert live.keep_for([later], now) == live.IDLE_TTL
+    assert live.keep_for([later, soon], now) == 120                               # not past the tip-off
+    assert live.keep_for([g("pre", "2026-12-25T15:58Z")], now) == live.DUE_TTL    # due, not started
+    assert live.keep_for([g("pre", "2026-12-25T10:00Z")], now) == live.IDLE_TTL   # postponed
+    assert live.keep_for([], now) == live.keep_for([g("post", "2026-12-25T10:00Z"), g("pre", "TBD")], now) == live.IDLE_TTL
+
+
 def test_stars():
     players = pd.DataFrame([
         {"player_id": 1, "player_name": "Scoring Rookie", "ppg": 25.7},

@@ -22,7 +22,7 @@ Routes:
     GET /api/shot_compare  JSON: two players' shooting (?a=id&as=season|career&b=id&bs=...)
     GET /api/standings     JSON: East and West standings (record, games back, last 10, streak, margin)
     GET /api/status        JSON: {ready, data_through, behind}: how current the stats are
-    GET /api/live          JSON: today's live scores (ESPN, shared 30-second cache; engine/live.py)
+    GET /api/live          JSON: today's live scores (ESPN, shared 10-second cache; engine/live.py)
 """
 
 import gzip

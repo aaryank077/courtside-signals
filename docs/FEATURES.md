@@ -178,7 +178,7 @@ Team profile answers end with it, and a story picks the team best at one thing
 and losing anyway ("Why can't the Hornets win when they rebound so well?").
 
 **Live standings.** On the Leaders tab, a team playing now shows its score and
-the quarter by its name, refreshed every 30 seconds; game cards show the
+the quarter by its name, refreshed every 15 seconds; game cards show the
 quarter, not the clock. Standings count finished games only.
 
 **Headline questions** fit the story: an injury asks for the player's injury
@@ -348,9 +348,10 @@ clock, then games still to come, then finals. Each card shows one of its
 questions at a time; every 10 seconds all cards move to their next one together (held while hovered
 or focused; still for people who ask for reduced motion; dots pick one). Scores come from ESPN's public
 scoreboard (NBA.com's refuses scripted requests): one request covers every
-game, cached on the server for 30 seconds while a game is on and 5 minutes
-otherwise, fetched only when someone has the page open; the page polls only
-while a game it shows is live or about to start (`engine/live.py`).
+game, cached on the server for 10 seconds while a game is on and otherwise 5
+minutes or until the next tip-off, fetched only when someone has the page open.
+The page asks every 15 seconds while a game is live; left open earlier in the
+day, it waits for the next tip-off and starts by itself (`engine/live.py`).
 
 **Advanced stats.** Regular-season PER, true shooting, usage, Win Shares,
 BPM and VORP are Basketball-Reference's numbers, from Sumitro Datta's [NBA

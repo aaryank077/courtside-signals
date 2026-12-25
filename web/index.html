@@ -2591,9 +2591,18 @@ function seriesChips(series) {
     ...series.map((r) => el("i", { class: r === "W" ? "w" : "l", "aria-hidden": "true" }, r)));
 }
 
-// Live scores: /api/live (ESPN, cached on the server) every 30 seconds, only
-// while a game on screen is live or starts within half an hour.
+// Live scores: /api/live (ESPN, cached on the server) every 15 seconds, only
+// while a game is live or due. A page left open sleeps until the next tip-off,
+// then starts by itself.
 let liveTimer = null;
+function nextLook(games, starts = []) {
+  const now = Date.now();
+  if ((games || []).some((g) => g.state === "in")) return 15000;
+  const done = new Set((games || []).filter((g) => g.state === "post").map((g) => Date.parse(g.start)));
+  const waits = [...(games || []).filter((g) => g.state === "pre").map((g) => Date.parse(g.start)), ...starts.map(Date.parse).filter((t) => !done.has(t))]
+    .filter((t) => t > now - 3 * 3600e3).map((t) => t - now);     // hours late is postponed, not due
+  return waits.length ? Math.min(Math.max(30000, Math.min(...waits)), 24 * 3600e3) : null;
+}
 // which part of the game, no clock: "3rd", "Half", "End 4th", "OT"
 function liveQuarter(g) {
   const d = (g.detail || "").replace(/^[\d:.]+\s*-\s*/, "").replace(/ of /, " ").replace("Halftime", "Half");
@@ -2601,12 +2610,9 @@ function liveQuarter(g) {
 }
 function applyLive(scores) {
   const byKey = Object.fromEntries((scores || []).map((g) => [g.key, g]));
-  let watching = false;
   document.querySelectorAll("[data-key]").forEach((card) => {
     const g = byKey[card.dataset.key];
-    const soon = Date.parse(card.dataset.start || "") - Date.now() < 30 * 60 * 1000;
-    if (!g || g.state === "pre") { if (soon) watching = true; return; }
-    if (g.state === "in") watching = true;
+    if (!g || g.state === "pre") return;
     card.classList.toggle("is-live", g.state === "in");
     card.classList.toggle("is-final", g.state === "post");
     const when = card.querySelector(".when");
@@ -2630,14 +2636,14 @@ function applyLive(scores) {
   const cards = [...list.children].sort((a, b) =>
     rank(a) - rank(b) || Date.parse(a.dataset.start || "") - Date.parse(b.dataset.start || ""));
   if (cards.some((c, i) => c !== list.children[i])) { list.append(...cards); list.scrollLeft = 0; }
-  return watching;
 }
 async function pollLive() {
   clearTimeout(liveTimer);
   if (document.hidden || !document.querySelector("[data-key]")) return;
   const data = await fetch("/api/live").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const watching = applyLive(data && data.games);
-  if (watching) liveTimer = setTimeout(pollLive, 30000);
+  applyLive(data && data.games);
+  const wait = nextLook(data && data.games, [...document.querySelectorAll("[data-key][data-start]:not(.is-final)")].map((c) => c.dataset.start));
+  if (wait) liveTimer = setTimeout(pollLive, wait);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollLive(); });
 
@@ -3370,7 +3376,7 @@ async function loadLeaderTop() {
   }
 }
 // Live games in the standings, like a search engine's: a chip by each team
-// playing now with its score first and the quarter; refreshed every 30
+// playing now with its score first and the quarter; refreshed every 15
 // seconds while a game is on and the Leaders tab is open.
 let lbLiveTimer = null;
 async function lbLive() {
@@ -3393,7 +3399,8 @@ async function lbLive() {
     chip.title = `Live: ${chip.dataset.team} ${g.us}, ${g.opp} ${g.them} · ${g.q}`;
     chip.replaceChildren(el("i"), `${g.us}–${g.them}`, el("small", {}, ` ${g.q}`));
   });
-  if (Object.keys(live).length) lbLiveTimer = setTimeout(lbLive, 30000);
+  const wait = nextLook(data && data.games);
+  if (wait) lbLiveTimer = setTimeout(lbLive, wait);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) lbLive(); });
 
