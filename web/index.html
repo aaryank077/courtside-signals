@@ -967,13 +967,21 @@
   @media (max-width: 760px) { .aw { grid-template-columns: 1fr; gap: 32px; } }
   .aw-h { font: 600 24px/1.2 var(--display); margin: 0 0 8px; }
   .aw ol { list-style: none; margin: 0; padding: 0; }
-  .aw li { display: grid; grid-template-columns: 24px 42px 1fr; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .aw li { border-top: 1px solid var(--border); }
+  .aw-cols { display: flex; justify-content: space-between; padding: 0 0 6px; font: 600 11px var(--label); color: var(--muted); }
+  .aw summary { position: relative; display: grid; grid-template-columns: 24px 34px 28px 1fr auto; gap: 10px; align-items: center; padding: 11px 0 13px; cursor: pointer; list-style: none; }
+  .aw summary::-webkit-details-marker { display: none; }
+  .aw summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .aw-who { font: 600 17px/1.25 var(--display); min-width: 0; } .aw summary:hover .aw-who { color: var(--accent); }
+  .aw li .aw-who small { margin: 2px 0 0; font: 600 11px var(--label); color: var(--muted); }
+  .aw-pts { font: 600 26px/1 var(--display); font-variant-numeric: tabular-nums; }
+  .aw li:first-child .aw-pts { color: var(--accent); }
+  .aw-bar { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--accent); opacity: .55; transform-origin: left; transform: scaleX(var(--of)); }
+  .aw-more { padding: 6px 0 16px 116px; } @media (max-width: 640px) { .aw-more { padding-left: 0; } }
+  .aw-stats { all: unset; cursor: pointer; display: inline-block; margin-top: 8px; font: 600 13px var(--label); color: var(--accent); } .aw-stats:focus-visible { outline: 2px solid var(--accent); }
   .aw-rank { font: 600 18px/1.3 var(--display); font-variant-numeric: tabular-nums; }
   .aw-move { font: 600 12px/2 var(--label); color: var(--muted); font-variant-numeric: tabular-nums; }
   .aw-move.up, .aw-move.new { color: var(--accent); } .aw-move.down { color: var(--error); }
-  .aw-name { all: unset; cursor: pointer; font: 600 17px/1.3 var(--display); } .aw-name:hover { color: var(--accent); }
-  .aw-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .aw-team { font: 600 11px var(--label); color: var(--muted); margin-left: 8px; }
   .aw li p { margin: 3px 0 0; font: 400 14px/1.45 var(--body); color: var(--muted); }
   .aw li p.aw-story { font-size: 13px; color: var(--text); }
   .aw li small { display: block; margin-top: 3px; font: 500 12px/1.4 var(--label); color: var(--text); }
@@ -1124,8 +1132,8 @@
       <div id="pw-body"><p class="status">Loading…</p></div>
     </div>
     <div class="xp-panel" data-panel="awards" hidden>
-      <p class="xp-intro">Our own MVP and Defensive Player of the Year rankings, from what past winners had in common. Updated every
-        morning, with where each player stood a week ago.</p>
+      <p class="xp-intro">Our own MVP and Defensive Player of the Year points, updated every morning. 100 is the average past winner at this point
+        of the season. Tap a player for his case.</p>
       <div id="aw-body"><p class="status">Loading…</p></div>
     </div>
     <div class="xp-panel" data-panel="rarity" hidden>
@@ -3134,14 +3142,21 @@ function renderAwards(a) {
     return el("span", { class: "aw-move" + (d > 0 ? " up" : d < 0 ? " down" : ""), title: `No. ${p.was} a week ago` },
       d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : "–");
   };
+  const weekly = (d) => (Math.abs(d) < 0.05 ? "Ranking points: no change this week" : `Ranking points: ${d > 0 ? "up" : "down"} ${Math.abs(d).toFixed(1)} this week`);
   return el("div", {}, el("div", { class: "aw" }, ...a.races.map((r) => el("section", {},
     el("h2", { class: "aw-h" }, r.name),
-    el("ol", {}, ...r.players.map((p) => el("li", {},
-      el("span", { class: "aw-rank" }, String(p.rank)), move(p),
-      el("div", {}, el("button", { type: "button", class: "aw-name", onclick: () => { showTab("ask"); askQuestion(`${p.player} stats this season`); } },
-        p.player), el("span", { class: "aw-team" }, p.team),
-        el("p", {}, p.why.join(" · ")),
-          ...(p.story || []).map((t) => el("p", { class: "aw-story" }, t)), p.note ? el("small", {}, p.note) : "")))),
+    el("div", { class: "aw-cols" }, el("span", {}, "Player"), el("span", {}, "Points")),
+    el("ol", {}, ...r.players.map((p) => el("li", {}, el("details", {},
+      el("summary", {}, el("span", { class: "aw-rank" }, String(p.rank)), move(p),
+        el("img", { src: `/img/teams/${p.team}.svg`, alt: "", width: 28, height: 28, loading: "lazy" }),
+        el("span", { class: "aw-who" }, p.player, el("small", {}, p.team)),
+        p.points == null ? null : el("b", { class: "aw-pts" }, p.points.toFixed(1)),
+        p.points == null ? null : el("i", { class: "aw-bar", "aria-hidden": "true", style: `--of: ${Math.max(0, p.points / r.players[0].points).toFixed(3)}` })),
+      el("div", { class: "aw-more" }, el("p", {}, p.why.join(" · ")),
+        ...(p.story || []).map((t) => el("p", { class: "aw-story" }, t)),
+        p.points == null || p.points_was == null ? null : el("p", { class: "aw-story" }, weekly(p.points - p.points_was)),
+        p.note ? el("small", {}, p.note) : null,
+        el("button", { type: "button", class: "aw-stats", onclick: () => { showTab("ask"); askQuestion(`${p.player} stats this season`); } }, "See his season →")))))),
     el("p", { class: "aw-check" }, r.check)))),
     el("div", { class: "method-wrap" }, renderMethod(a.method)));
 }

@@ -12,7 +12,8 @@ helps), and two ratings of our own:
 
 Everything is recomputed daily, and again as of a week ago for the movement.
 The method is tested by hiding each past season in turn and ranking it as of
-today's date. The page shows ranks and reasons only, never odds.
+today's date. The page shows points, never odds: 100 is what the average past winner had
+at this point of his season, and 0 is an average regular.
 """
 
 import numpy as np
@@ -252,6 +253,14 @@ def _nth(n):
     return ordinal(n)
 
 
+def scale(past, winners):
+    """What one hundred points is: the average score of past winners as of today's
+    date. The score is a sum, so half the points is half the case, not half the chance."""
+    won = [s for y, i, s in zip(past["y"], past["player_id"], past["score"]) if winners.get(y) == i]
+    typical = float(np.mean(won)) if won else 0.0
+    return typical if typical > 0 else None
+
+
 def race(conn, award, today, early, week, full):
     from engine import clutch as C
     uses = list(AWARDS[award]["uses"])
@@ -266,20 +275,23 @@ def race(conn, award, today, early, week, full):
     w = learn(past, winners, uses)
     q = candidates(today, uses)
     ranked = _rank(q, w, uses)
-    before = {r.player_id: i for i, r in enumerate(_rank(candidates(week, uses), w, uses).itertuples(), 1)} if week is not None else {}
+    last = _rank(candidates(week, uses), w, uses) if week is not None else None
+    before = {r.player_id: (i, r.score) for i, r in enumerate(last.itertuples(), 1)} if last is not None else {}
     # the test: hide each season, learn from the others, rank it as of this date
     places, now = [], candidates(early, uses)
     for year in sorted(set(now["y"]) & set(winners)):
         r = _rank(now[now["y"] == year], learn(past[past["y"] != year], winners, uses), uses)
         hit = r.index[r["player_id"] == winners[year]]
         places.append(int(hit[0]) + 1 if len(hit) else 99)
+    hundred = scale(_rank(now, w, uses), winners)
+    points = lambda score: round(100 * float(score) / hundred, 1) if hundred else None
     out = []
     for r in ranked.to_dict("records"):
         missed = int(r["tg"] - r["gp"])
         if missed > MAX_MISSED:
             continue                    # can't reach 65 games any more
-        old = before.get(r["player_id"])
-        out.append({"rank": len(out) + 1, "player": r["name"], "player_id": int(r["player_id"]), "team": r["team"],
+        old, then = before.get(r["player_id"], (None, None))
+        out.append({"rank": len(out) + 1, "points": points(r["score"]), "points_was": None if then is None else points(then), "player": r["name"], "player_id": int(r["player_id"]), "team": r["team"],
                     "why": _why(r, q, award, w, uses), "was": old,
                     "story": _storylines(r, teams, late) if award == "mvp" else [],
                     "note": f"has missed {missed} games; more than {MAX_MISSED} rules him out" if missed >= 8 else ""})
@@ -329,6 +341,8 @@ def build(conn):
     return {"as_of": day.strftime("%Y-%m-%d"), "week_ago": ago.strftime("%Y-%m-%d"), "races": races, "method": [
         {"title": "Learn from the winners", "text": f"Every winner since {_label(FIRST)}, against everyone else who played regularly that season. The model finds what set "
                                                     "the winners apart. For MVP, in order: " + ", ".join(races[0]["weights"]) + ". For defense: " + ", ".join(races[1]["weights"]) + "."},
+        {"title": "Points", "text": "100 points is the average past winner at this point of his season, and 0 is an average regular. A player can pass 100. "
+                                    "Points add up his case, so the gaps mean something: a player with 90 is close behind one with 95, and well ahead of one with 60."},
         {"title": "Our own ratings", "text": "Impact and defensive ratings are ours: built from box scores to track Basketball-Reference's box plus-minus, so they're up to date every morning."},
         {"title": "Supporting cast", "text": "For MVP, a strong best teammate counts against a player: winners have tended to be the only star. "
                                              "The cast ranking averages our impact rating over the rest of his team, by minutes."},
