@@ -1850,8 +1850,7 @@ def power_rankings(params):
         raise QueryError("It's too early in the season for power rankings, or playoff history isn't loaded.")
     name = lambda r: nick(r["team"], CURRENT_SEASON)
     flags = lambda r: "; ".join(f"{x['player']}: {x['why']}" for x in r["risk"])
-    table = pd.DataFrame([{"rank": r["rank"], "team": name(r), "record": r["record"], "record_rank": r["record_rank"], "why": "; ".join(r["why"]),
-                           "injury_watch": flags(r)} for r in o["teams"][:15]])
+    table = pd.DataFrame([{"rank": r["rank"], "team": name(r), "strength": r["strength"], "record": r["record"]} for r in o["teams"][:15]])
     c = o["champions"]
     how = f"At this point in {c['seasons']} past seasons, the eventual champion was in its top three {c['ours']} times, against {c['record']} for the standings."
     if params.get("team"):
@@ -1859,13 +1858,14 @@ def power_rankings(params):
         if not r:
             raise QueryError("That team isn't in this season's games.")
         cold = r["threes"]
-        return {"answer": f"The {name(r)} are {_ordinal(r['rank'])} in our playoff power rankings, and {_ordinal(r['record_rank'])} by record.",
+        table = pd.DataFrame([{"metric": m["name"], "value": m["value"], "league_rank": m["rank"], "counts": "yes" if m["counts"] else ""} for m in r["metrics"]])
+        return {"answer": f"The {name(r)} are {_ordinal(r['rank'])} in our playoff power rankings with a strength of {r['strength']}, and {_ordinal(r['record_rank'])} by record.",
                 "analysis": [f"They're {'; '.join(r['why'])}.", *([f"Injury watch: {flags(r)}."] if r["risk"] else []),
                              f"They take the {_ordinal(cold['rank'])}-most threes for their shots, and are {cold['w']}-{cold['l']} on cold three-point nights.", how],
                 "table": table, "data": {"method": o["method"]}}
     a, b, d = o["teams"][:3]
     return {"answer": f"The {name(a)} lead our playoff power rankings, ahead of the {name(b)} and the {name(d)}.",
-            "analysis": [f"The {name(a)} are {'; '.join(a['why'])}.", how], "table": table, "data": {"method": o["method"]}}
+            "analysis": [f"The {name(a)} have a strength of {a['strength']}; an average team is 50.", how], "table": table, "data": {"method": o["method"]}}
 
 
 def season_wins(params):

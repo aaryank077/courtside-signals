@@ -936,13 +936,30 @@
                  cursor: pointer; }
   .reader .back:hover { color: var(--accent); }
   .reader h1 { font: 600 clamp(34px, 5.4vw, 52px)/1.06 var(--display); letter-spacing: -.02em; margin: 14px 0 0; }
+  .pw-wrap { max-width: 640px; }
   .pw { list-style: none; margin: 0; padding: 0; }
   .pw[hidden] { display: none; }
-  .pw li { display: grid; grid-template-columns: 26px 38px 34px 1fr; gap: 10px; padding: 14px 0; border-top: 1px solid var(--border); }
-  .pw li p { margin: 3px 0 0; font: 400 14px/1.5 var(--body); color: var(--muted); }
-  .pw li p.pw-risk { color: var(--text); font-size: 13px; }
+  .pw li { border-top: 1px solid var(--border); }
+  .pw summary { display: grid; grid-template-columns: 26px 38px 34px 1fr auto; gap: 10px; align-items: center; padding: 11px 0; cursor: pointer; list-style: none; }
+  .pw summary::-webkit-details-marker { display: none; }
+  .pw-name { font: 600 17px/1.3 var(--display); } .pw-name small { font: 500 12px var(--label); color: var(--muted); margin-left: 8px; }
+  .pw summary:hover .pw-name { color: var(--accent); }
+  .pw-n { font: 600 22px/1 var(--display); font-variant-numeric: tabular-nums; }
+  .pw-more { padding: 2px 0 16px 118px; }
+  @media (max-width: 640px) { .pw-more { padding-left: 0; } }
+  .pw-more table { width: 100%; border-collapse: collapse; font: 400 14px/1.35 var(--body); font-variant-numeric: tabular-nums; }
+  .pw-more th { position: static; border: 0; text-align: left; font: inherit; text-transform: none; letter-spacing: 0; color: var(--text); background: none; padding: 5px 0; }
+  .pw-more td { text-align: right; padding: 5px 0 5px 14px; color: var(--muted); } .pw-more td b { color: var(--text); }
+  .pw-more thead th, .pw-more .pw-sub th { font: 600 11px var(--label); color: var(--muted); padding-top: 10px; } .pw-more thead th:last-child { text-align: right; }
+  .pw-risk { margin: 6px 0 0; font: 400 13px/1.5 var(--body); }
   .pw-risk b { font: 600 11px var(--label); color: var(--accent-2); margin-right: 4px; }
   .pw-risk.out b { color: var(--error); }
+  .pw-compare { margin-top: 18px; } .pw-compare > summary { cursor: pointer; font: 600 15px var(--label); color: var(--accent); }
+  .pw-compare p { margin: 8px 0 0; font: 400 13px var(--body); color: var(--muted); }
+  .pw-compare .wins th:first-child { position: sticky; left: 0; background: var(--bg); z-index: 1; padding-right: 14px; }
+  .pw-compare .wins thead th { white-space: normal; vertical-align: bottom; max-width: 92px; letter-spacing: 0; text-transform: none; }
+  .pw-compare th button { all: unset; cursor: pointer; } .pw-compare th button:focus-visible { outline: 2px solid var(--accent); }
+  .pw-compare [aria-sort="ascending"] { color: var(--accent); } .pw-compare td.on { font-weight: 600; color: var(--accent); }
   .aw { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px; }
   @media (max-width: 760px) { .aw { grid-template-columns: 1fr; gap: 32px; } }
   .aw-h { font: 600 24px/1.2 var(--display); margin: 0 0 8px; }
@@ -1100,7 +1117,7 @@
     <div id="pr-body"><p class="status">Loading…</p></div>
     </div>
     <div class="xp-panel" data-panel="power" hidden>
-      <p class="xp-intro">Teams by how they're built for April, not where they stand today. What counts was tested on every playoff series
+      <p class="xp-intro">One number for how strong each team is for a playoff run. 50 is average. What goes into it was tested on every playoff series
         since 1997.</p>
       <div id="pw-body"><p class="status">Loading…</p></div>
     </div>
@@ -3127,7 +3144,8 @@ function renderAwards(a) {
     el("div", { class: "method-wrap" }, renderMethod(a.method)));
 }
 
-// Our playoff-minded team ranking: where each stands, why, and who to worry about
+// Our playoff-minded team ranking: one number a team. Open a team for its rank
+// in each metric; the table under the list compares all 30 by any of them.
 function renderPower(p) {
   if (!p || !p.teams) return el("p", { class: "status" }, "Power rankings start once teams have played 10 games.");
   const move = (t) => {
@@ -3135,20 +3153,38 @@ function renderPower(p) {
     return el("span", { class: "aw-move" + (d > 0 ? " up" : d < 0 ? " down" : ""), title: t.was ? `${t.was} a week ago` : "" },
       d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : "–");
   };
-  const row = (t) => el("li", {},
-    el("span", { class: "aw-rank" }, String(t.rank)), move(t),
-    el("img", { src: `/img/teams/${t.team}.svg`, alt: "", width: 30, height: 30, loading: "lazy" }),
-    el("div", {}, el("button", { type: "button", class: "aw-name", onclick: () => { showTab("ask"); askQuestion(`${t.name.split(" ").pop()} power rankings`); } },
-      t.name), el("span", { class: "aw-team" }, `${t.record}, No. ${t.record_rank} by record`),
-      el("p", {}, t.why.join(" · ")),
-      el("p", {}, `No. ${t.threes.rank} in share of shots from three · ${t.threes.w}-${t.threes.l} on cold three-point nights`),
-      ...t.risk.map((x) => el("p", { class: "pw-risk" + (x.level === "out" ? " out" : "") }, el("b", {}, x.level === "out" ? "Out" : "Injury watch"), ` ${x.player}: ${x.why}`))));
+  const metric = (m) => el("tr", {}, el("th", { scope: "row" }, m.name), el("td", {}, m.value), el("td", {}, el("b", {}, `${m.rank}`)));
+  const row = (t) => el("li", {}, el("details", {},
+    el("summary", {}, el("span", { class: "aw-rank" }, String(t.rank)), move(t),
+      el("img", { src: `/img/teams/${t.team}.svg`, alt: "", width: 28, height: 28, loading: "lazy" }),
+      el("span", { class: "pw-name" }, t.name.split(" ").pop() === "Blazers" ? "Trail Blazers" : t.name.split(" ").pop(), el("small", {}, t.record)),
+      el("b", { class: "pw-n", title: "Strength: 50 is an average team" }, String(t.strength))),
+    el("div", { class: "pw-more" },
+      el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "What counts"), el("th", {}), el("th", { scope: "col" }, "Rank"))),
+        el("tbody", {}, ...t.metrics.filter((m) => m.counts).map(metric)),
+        el("tbody", {}, el("tr", { class: "pw-sub" }, el("th", { colspan: 3 }, "Also tracked")), ...t.metrics.filter((m) => !m.counts).map(metric))),
+      ...t.risk.map((x) => el("p", { class: "pw-risk" + (x.level === "out" ? " out" : "") }, el("b", {}, x.level === "out" ? "Out" : "Injury watch"), ` ${x.player}: ${x.why}`)))));
   const rest = el("ol", { class: "pw", hidden: "" }, ...p.teams.slice(10).map(row));
   const more = el("button", { type: "button", class: "explore-btn", onclick: () => { rest.hidden = false; more.remove(); } }, "Show all 30");
+
+  // every team by every metric; a heading sorts by it
+  const cols = p.teams[0].metrics, body = el("tbody", {}), heads = [];
+  const sort = (id) => {
+    const at = (t) => (id === "strength" ? t.rank : t.metrics.find((m) => m.id === id).rank);
+    body.replaceChildren(...[...p.teams].sort((x, y) => at(x) - at(y) || x.rank - y.rank).map((t) => el("tr", {},
+      el("th", { scope: "row" }, t.team), el("td", { class: id === "strength" ? "on" : "" }, String(t.strength)),
+      ...t.metrics.map((m) => el("td", { class: id === m.id ? "on" : "", title: m.value }, String(m.rank))))));
+    heads.forEach(([h, k]) => h.setAttribute("aria-sort", k === id ? "ascending" : "none"));
+  };
+  const head = (id, name) => { const h = el("th", { scope: "col" }, el("button", { type: "button", onclick: () => sort(id) }, name)); heads.push([h, id]); return h; };
+  const compare = el("details", { class: "pw-compare" }, el("summary", {}, "Compare all 30 teams by metric"),
+    el("p", {}, "League rank in each. Tap a heading to sort."),
+    el("div", { class: "wins-wrap" }, el("table", { class: "wins" }, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Team"),
+      head("strength", "Strength"), ...cols.map((m) => head(m.id, m.name)))), body)));
+  sort("strength");
   const c = p.champions;
-  return el("div", {}, el("ol", { class: "pw" }, ...p.teams.slice(0, 10).map(row)), rest, more,
-    el("p", { class: "aw-check" }, `At this point in ${c.seasons} past seasons, the eventual champion was in its top three ${c.ours} times, against ${c.record} for the standings. ` +
-      `It called ${p.check.right} of ${p.check.series} playoff series, against ${p.check.plain} for scoring margin alone: a small edge, not a crystal ball.`),
+  return el("div", { class: "pw-wrap" }, el("ol", { class: "pw" }, ...p.teams.slice(0, 10).map(row)), rest, more, compare,
+    el("p", { class: "aw-check" }, `At this point in ${c.seasons} past seasons, the eventual champion was in its top three ${c.ours} times, against ${c.record} for the standings.`),
     el("div", { class: "method-wrap" }, renderMethod(p.method)));
 }
 

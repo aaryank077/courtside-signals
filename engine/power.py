@@ -252,14 +252,31 @@ def build(conn):
     t, before = table(day), table(day - pd.Timedelta(days=7))
     was = {r.team: i for i, r in enumerate(before.itertuples(), 1)}
     share = missed(data)
+    # one number: 50 is an average team, and 10 points is one step (a standard
+    # deviation) among every team since FIRST
+    usual = rate(whole_seasons, w)
+    strength = lambda score: int(round(min(max(50 + 10 * (score - usual.mean()) / usual.std(), 1), 99)))
+    t["health"] = -t["missed"]
     place = lambda col: t[col].rank(ascending=False, method="min").astype(int)
+    places = {k: place(k) for k in ("net", "whole", "tested", "stars", "form", "health", "threes", "cold")}
     by_record, margin, exp, threes, full = place("wp"), place("net"), place("tested"), place("threes"), place("whole")
     out = []
     for i, r in t.iterrows():
         why = [f"{A._nth(margin[i])} in scoring margin", f"{A._nth(exp[i])} in playoff experience"]
         if r["whole_n"] >= 5 and abs(r["whole"]) >= 0.4:
             why.append(f"{'better' if r['whole'] > 0 else 'no better'} with {', '.join(x.split()[-1] for x in r['together'])} all playing: {r['whole_w']}-{r['whole_n'] - r['whole_w']}")
-        out.append({"rank": i + 1, "team": r["team"], "was": was.get(r["team"]), "record": f"{r['w']}-{r['l']}", "record_rank": int(by_record[i]),
+        metrics = [
+            {"id": "net", "name": "Scoring margin", "value": f"{r['net']:+.1f}", "counts": True},
+            {"id": "whole", "name": "Lift with best three playing", "value": f"{r['whole']:+.1f}", "counts": True},
+            {"id": "tested", "name": "Playoff experience", "value": f"{r['tested']:,.0f} min", "counts": True},
+            {"id": "stars", "name": "Star power", "value": f"{r['stars']:+.1f}", "counts": False},
+            {"id": "form", "name": "Recent form", "value": f"{r['form']:+.1f}", "counts": False},
+            {"id": "health", "name": "Health so far", "value": f"{r['missed'] * (r['w'] + r['l']) * 5:.0f} missed", "counts": False},
+            {"id": "threes", "name": "Share of shots from three", "value": f"{r['threes'] * 100:.0f} in 100", "counts": False},
+            {"id": "cold", "name": "Cold three-point nights", "value": f"{r['cold_w']}-{r['cold_l']}", "counts": False}]
+        for m in metrics:
+            m["rank"] = int(places[m["id"]][i])
+        out.append({"rank": i + 1, "team": r["team"], "strength": strength(r["score"]), "metrics": metrics, "was": was.get(r["team"]), "record": f"{r['w']}-{r['l']}", "record_rank": int(by_record[i]),
                     "why": why, "risk": risk(r, share, data, y, day),
                     "threes": {"rank": int(threes[i]), "w": r["cold_w"], "l": r["cold_l"]}})
     names = champions_names(conn)
@@ -342,6 +359,7 @@ def method(o, n):
                 f"the teams that shot the fewest, {in100(n['fewest'], 'cold')}. A cold night is hard on anyone: the high-volume teams won {in100(n['most'] | {'games': n['most']['cold']}, 'won')} of theirs. "
                 f"The way out is inside the arc. When they made twos at their usual rate or better, they still won {in100(n['made_twos'], 'won')}; when they didn't, {in100(n['missed_twos'], 'won')}. "
                 "Each team's record on cold nights this season is beside its rank."})
+    out.append({"title": "The number", "text": "50 is an average team since 1997, and most teams fall between 30 and 70. It combines only the three things that counted; the other metrics are there to compare."})
     out.append({"title": "What didn't count", "text": "Three-point volume, results on cold nights, a hot finish, games missed in the regular season, and star power beyond the pieces above."})
     ch = o["champions"]
     out.append({"title": "How good is it?", "text": f"A little better than the standings. At this point in {ch['seasons']} past seasons the eventual champion was in its top three {ch['ours']} times, "
