@@ -1,0 +1,370 @@
+"""Power rankings built for the playoffs, not the standings.
+
+What makes a team better or worse in April than its record says? Each idea was
+tested on every playoff series since 1997: does it help call the series once
+the regular-season margin and home court are known?
+
+    helped        how much better the team is with its best three playing together,
+                  playoff minutes its rotation has already played
+    made no difference   how many threes it takes, how it does when they don't
+                  fall, a hot finish, games its best players missed, and star
+                  power once the two above are counted
+
+The ranking weighs the ones that helped, as those series say to. Injury risk
+is a flag beside it: from who missed serious playoff time among regulars since
+1997, it's the games a player has missed this season and in the last three.
+"""
+
+import numpy as np
+import pandas as pd
+
+from engine import award_race as A
+from engine.vocab import CURRENT_SEASON
+
+FIRST = 1996            # the first season with every number needed (plus-minus, three seasons before)
+USES = ["net", "whole", "tested"]
+TRIED = ["stars", "threes", "cold", "form", "missed"]      # tested, didn't help
+COLD = 0.08             # this far under its own three-point percentage is a cold night
+SHRINK = 10             # games of its overall margin mixed into "at full strength"
+YEARS_BACK = 6          # playoff minutes counted
+REGULAR = 22            # minutes a game
+
+
+def _label(year):
+    return f"{year}-{str(year + 1)[-2:]}"
+
+
+def _cut(y, day):
+    """The date in season y that `day` ("12-23") falls on, or its end."""
+    if not day:
+        return pd.Timestamp(year=y + 1, month=10, day=1)
+    m, d = map(int, day.split("-"))
+    return pd.Timestamp(year=y if m >= 9 else y + 1, month=m, day=d)
+
+
+def read(conn, first):
+    """Everything the ranking needs, once: player-games, team-games, playoff minutes."""
+    g = pd.read_sql("SELECT CAST(substr(season_id, 2) AS INTEGER) AS y, game_id, player_id, player_name, substr(matchup, 1, 3) AS team, "
+                    "game_date, min, fg3a, fg3m, fga, fgm FROM games WHERE season_id >= ?", conn, params=[f"2{first - 3}"])
+    g["date"] = pd.to_datetime(g.pop("game_date"), format="%b %d, %Y")
+    t = pd.read_sql("SELECT CAST(substr(season, 1, 4) AS INTEGER) AS y, game_id, game_date, team, wl, plus_minus AS margin FROM team_games "
+                    "WHERE season >= ? AND wl IS NOT NULL", conn, params=[_label(first - 3)])
+    t["date"] = pd.to_datetime(t.pop("game_date"))
+    p = pd.read_sql("SELECT CAST(substr(season_id, 2) AS INTEGER) AS y, game_id, player_id, substr(matchup, 1, 3) AS team, "
+                    "substr(matchup, -3) AS opp, game_date, wl, min, pts FROM playoff_games WHERE season_id >= ?", conn,
+                    params=[f"4{first - YEARS_BACK}"])
+    return {"games": g, "teams": t, "playoffs": p}
+
+
+def missed(data):
+    """{(season, player id): share of his team's games missed}, whole seasons.
+    Only seasons he was a regular: a bench player's empty nights aren't injuries."""
+    n = data["teams"].groupby(["y", "team"]).size()
+    s = data["games"].groupby(["y", "player_id"]).agg(gp=("min", "size"), total=("min", "sum"), team=("team", "last"))
+    s = s[s["total"] / s["gp"] >= 20]
+    return {k: 1 - min(r.gp / n.get((k[0], r.team), 82), 1) for k, r in zip(s.index, s.itertuples())}
+
+
+def teams(data, impact, years, day=None):
+    """One row per team-season as of `day`: the margin and what the ranking adds to it."""
+    po = data["playoffs"].groupby(["y", "player_id"])["min"].sum()
+    rows = []
+    for y in years:
+        cut = _cut(y, day)
+        gy = data["games"][(data["games"]["y"] == y) & (data["games"]["date"] <= cut)]
+        ty = data["teams"][(data["teams"]["y"] == y) & (data["teams"]["date"] <= cut)]
+        for team, tg in ty.groupby("team"):
+            if len(tg) < 10:
+                continue
+            tg = tg.sort_values("date")
+            mine = gy[gy["team"] == team]
+            p = mine.groupby("player_id").agg(name=("player_name", "last"), gp=("min", "size"), total=("min", "sum")).reset_index()
+            lately = set(mine[mine["date"] >= tg["date"].iloc[-min(15, len(tg))]]["player_id"])
+            p["mpg"], p["impact"] = p["total"] / p["gp"], [impact.get((y, i), -2.0) for i in p["player_id"]]
+            now = p[(p["gp"] >= min(10, len(tg) / 3)) & p["player_id"].isin(lately)]
+            best = now[now["mpg"] >= REGULAR].nlargest(3, "impact")
+            if len(best) < 3:
+                best = now.nlargest(3, "mpg")
+            both = mine[mine["player_id"].isin(best["player_id"])].groupby("game_id").size()
+            whole = tg[tg["game_id"].isin(both[both == len(best)].index)]
+            net = tg["margin"].mean()
+            shots = mine.groupby("game_id")[["fg3a", "fg3m", "fga"]].sum()
+            usual = shots["fg3m"].sum() / max(shots["fg3a"].sum(), 1)
+            cold = tg[tg["game_id"].isin(shots[shots["fg3m"] / shots["fg3a"].clip(lower=1) < usual - COLD].index)]
+            five = p.nlargest(5, "total")
+            old = now.nlargest(6, "mpg")
+            rows.append({"y": y, "team": team, "w": int((tg["wl"] == "W").sum()), "l": int((tg["wl"] == "L").sum()), "net": net,
+                         "whole": (whole["margin"].sum() + net * SHRINK) / (len(whole) + SHRINK) - net, "whole_n": len(whole),
+                         "whole_w": int((whole["wl"] == "W").sum()), "together": list(best["name"]),
+                         "tested": float(np.mean([sum(po.get((k, i), 0) for k in range(y - YEARS_BACK, y)) for i in old["player_id"]] or [0])),
+                         "stars": float(best["impact"].mean()) if len(best) else -2.0,
+                         "threes": float(shots["fg3a"].sum() / max(shots["fga"].sum(), 1)),
+                         "cold": (cold["margin"].sum() + net * SHRINK) / (len(cold) + SHRINK) - net,
+                         "cold_w": int((cold["wl"] == "W").sum()), "cold_l": int((cold["wl"] == "L").sum()),
+                         "form": tg["margin"].tail(20).mean() - net, "missed": float(1 - five["gp"].clip(upper=len(tg)).mean() / len(tg)),
+                         "core": [(int(r.player_id), r.name_, r.impact) for r in now.nlargest(5, "mpg").rename(columns={"name": "name_"}).itertuples()]})
+    out = pd.DataFrame(rows)
+    out["wp"] = out["w"] / (out["w"] + out["l"])
+    return out
+
+
+def series(data):
+    """Every playoff series since FIRST: season, team a, team b, whether a won."""
+    p = data["playoffs"]
+    g = p[p["y"] >= FIRST].drop_duplicates(["game_id", "team"])
+    s = g[g["team"] < g["opp"]].groupby(["y", "team", "opp"])["wl"].agg(w=lambda x: (x == "W").sum(), n="size").reset_index()
+    return s.assign(won=s["w"] * 2 > s["n"])
+
+
+def _pairs(t, s, cols):
+    at = t.set_index(["y", "team"])
+    s = s[[(y, a) in at.index and (y, b) in at.index for y, a, b in zip(s["y"], s["team"], s["opp"])]]
+    a, b = (at.loc[list(zip(s["y"], s[k]))].reset_index(drop=True) for k in ("team", "opp"))
+    d = a[cols] - b[cols]
+    d["home"] = np.sign(a["wp"] - b["wp"])
+    return s, d
+
+
+def _logit(x, y, l2=0.5):
+    w = np.zeros(x.shape[1])
+    for _ in range(40):
+        p = 1 / (1 + np.exp(-x @ w))
+        step = np.linalg.solve((x * (p * (1 - p))[:, None]).T @ x + l2 * np.eye(len(w)), x.T @ (y - p) - l2 * w)
+        w += step
+        if np.abs(step).max() < 1e-8:
+            break
+    return w
+
+
+def learn(t, s, cols=USES):
+    """{column: weight} from who won each series (home court fitted alongside, then left out)."""
+    s, d = _pairs(t, s, cols)
+    sd = d.std().replace(0, 1.0)            # a column that never differs says nothing
+    w = _logit((d / sd).to_numpy(), s["won"].to_numpy(float))
+    return {c: w[i] / sd[c] for i, c in enumerate(cols)}
+
+
+def rate(t, w):
+    return sum(t[c] * v for c, v in w.items())
+
+
+def tests(t, s, extra, cols=USES):
+    """Hide each postseason, learn from the rest, call its series. Returns
+    (log-likelihood, share called right, series) with `extra` added to cols."""
+    s, d = _pairs(t, s, [*cols, *extra])
+    x, y, year = (d / d.std().replace(0, 1.0)).to_numpy(), s["won"].to_numpy(float), s["y"].to_numpy()
+    total = right = 0
+    for k in np.unique(year):
+        p = 1 / (1 + np.exp(-x[year == k] @ _logit(x[year != k], y[year != k])))
+        hit = y[year == k] == 1
+        total += np.log(np.where(hit, p, 1 - p)).sum()
+        right += ((p > 0.5) == hit).sum()
+    return float(total), right / len(y), len(y)
+
+
+# ---------------------------------------------------------------- injury risk
+
+SERIOUS = 0.2           # share of his team's playoff games
+BANDS = ((0.05, "under 5%"), (0.12, "5 to 12%"), (0.25, "12 to 25%"), (0.40, "25 to 40%"), (1.01, "over 40%"))
+
+
+def band(share):
+    return next(name for top, name in BANDS if share < top)
+
+
+def injuries(data, share):
+    """Who missed serious playoff time, among 30-minute regulars on playoff
+    teams who were healthy when the season ended: by the games he'd missed that
+    season, and in the three before. [{what, band, players, hurt}]."""
+    g, t, p = data["games"], data["teams"], data["playoffs"]
+    end, n = t.groupby(["y", "team"])["date"].max(), p.groupby(["y", "team"])["game_id"].nunique()
+    played = p[p["min"] > 0].groupby(["y", "team", "player_id"])["game_id"].nunique()
+    s = g[g["y"] >= FIRST].groupby(["y", "player_id", "team"]).agg(gp=("min", "size"), total=("min", "sum"), last=("date", "max")).reset_index()
+    s = s.sort_values("last").drop_duplicates(["y", "player_id"], keep="last")
+    s = s[(s["total"] / s["gp"] >= 30) & np.array([(y, k) in n.index for y, k in zip(s["y"], s["team"])])]
+    s = s[[(end[y, k] - d).days <= 8 for y, k, d in zip(s["y"], s["team"], s["last"])]]
+    s["hurt"] = [1 - played.get((y, k, i), 0) / n[y, k] > SERIOUS for y, k, i in zip(s["y"], s["team"], s["player_id"])]
+    s["this"] = [share.get((y, i), 0) for y, i in zip(s["y"], s["player_id"])]
+    s["past"] = [past(share, y, i) for y, i in zip(s["y"], s["player_id"])]
+    out = []
+    for what in ("this", "past"):
+        q = s.dropna(subset=[what])
+        by = q.groupby(q[what].map(band))["hurt"].agg(["size", "sum"])
+        out += [{"what": what, "band": b, "players": int(by.loc[b, "size"]), "hurt": int(by.loc[b, "sum"])} for _, b in BANDS if b in by.index]
+    return out
+
+
+def past(share, y, player):
+    """His share of games missed over the three seasons before, or None."""
+    got = [share[k, player] for k in range(y - 3, y) if (k, player) in share]
+    return float(np.mean(got)) if got else None
+
+
+def risk(row, share, data, y, cut):
+    """The regulars worth worrying about: [{player, level, why}]."""
+    out = []
+    mine = data["games"][(data["games"]["y"] == y) & (data["games"]["date"] <= cut) & (data["games"]["team"] == row["team"])]
+    tg = data["teams"][(data["teams"]["y"] == y) & (data["teams"]["date"] <= cut) & (data["teams"]["team"] == row["team"])].sort_values("date")
+    regulars = mine.groupby("player_id").agg(name=("player_name", "last"), gp=("min", "size"), total=("min", "sum"), first=("date", "min"), last=("date", "max"))
+    regulars = regulars[(regulars["total"] / regulars["gp"] >= 26) & (regulars["gp"] >= 5)].sort_values("total", ascending=False)
+    for r in regulars.itertuples():
+        since = tg[tg["date"] >= (r.first if r.first > tg["date"].iloc[min(4, len(tg) - 1)] else tg["date"].iloc[0])]
+        now, before = 1 - min(r.gp / max(len(since), 1), 1), past(share, y, r.Index)
+        out_for = int((tg["date"] > r.last).sum())
+        if out_for >= 3:
+            out.append({"player": r.name, "level": "out", "why": f"out for the last {out_for} games"})
+        elif before is not None and before >= 0.25 or now >= 0.40:
+            why = f"missed {before:.0%} of games over the last three seasons" if before is not None and before >= 0.25 else f"has missed {len(since) - r.gp} of {len(since)} games"
+            out.append({"player": r.name, "level": "high", "why": why})
+    return sorted(out, key=lambda x: x["level"] != "out")[:3]
+
+
+# ---------------------------------------------------------------- the page
+
+def build(conn):
+    """The rankings with their reasons and flags, or None too early or without the data."""
+    have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if not {"games", "team_games", "playoff_games", "advanced", "player_awards"} <= have:
+        return None
+    y = int(CURRENT_SEASON[:4])
+    data = read(conn, FIRST)
+    now = data["teams"][data["teams"]["y"] == y]
+    if now.empty or now.groupby("team").size().median() < 10:
+        return None
+    day = now["date"].max()
+    train = A.table(conn, A.FIRST, y - 1)
+    ratings = A.fit_ratings(conn, train)
+    if ratings is None:
+        return None
+
+    def impact(p):
+        return dict(zip(zip(p["y"], p["player_id"]), ratings(p)[0]))
+    whole_seasons = teams(data, impact(train), range(FIRST, y))
+    s = series(data)
+    w = learn(whole_seasons, s)
+    base, plain = tests(whole_seasons, s, []), tests(whole_seasons, s, [], ["net"])
+    dropped = {k: tests(whole_seasons, s, [k])[0] - base[0] for k in TRIED}
+
+    def table(d):
+        md = d.strftime("%m-%d")
+        t = teams(data, impact(A.table(conn, y, y, md)), [y], md)
+        return t.assign(score=rate(t, w)).sort_values("score", ascending=False).reset_index(drop=True)
+    t, before = table(day), table(day - pd.Timedelta(days=7))
+    was = {r.team: i for i, r in enumerate(before.itertuples(), 1)}
+    share = missed(data)
+    place = lambda col: t[col].rank(ascending=False, method="min").astype(int)
+    by_record, margin, exp, threes, full = place("wp"), place("net"), place("tested"), place("threes"), place("whole")
+    out = []
+    for i, r in t.iterrows():
+        why = [f"{A._nth(margin[i])} in scoring margin", f"{A._nth(exp[i])} in playoff experience"]
+        if r["whole_n"] >= 5 and abs(r["whole"]) >= 0.4:
+            why.append(f"{'better' if r['whole'] > 0 else 'no better'} with {', '.join(x.split()[-1] for x in r['together'])} all playing: {r['whole_w']}-{r['whole_n'] - r['whole_w']}")
+        out.append({"rank": i + 1, "team": r["team"], "was": was.get(r["team"]), "record": f"{r['w']}-{r['l']}", "record_rank": int(by_record[i]),
+                    "why": why, "risk": risk(r, share, data, y, day),
+                    "threes": {"rank": int(threes[i]), "w": r["cold_w"], "l": r["cold_l"]}})
+    names = champions_names(conn)
+    for r in out:
+        r["name"] = names(r["team"])
+    body = {"as_of": day.strftime("%Y-%m-%d"), "teams": out, "injuries": injuries(data, share),
+            "check": {"series": base[2], "right": round(base[1] * base[2]), "plain": round(plain[1] * plain[2]), "dropped": sorted(dropped, key=dropped.get)},
+            "champions": champions(conn, data, ratings, whole_seasons, s, day.strftime("%m-%d")),
+            "toronto": toronto(conn, whole_seasons, w)}
+    return {**body, "method": method(body, nights(conn))}
+
+
+def champions_names(conn):
+    from engine import champions as C
+    names = C.team_names(conn)
+    return lambda t: C.team_name(names, t, CURRENT_SEASON)
+
+
+def toronto(conn, t, w):
+    """The 2018-19 Raptors on every measure: a champion the standings had second."""
+    q = t[t["y"] == 2018]
+    if "TOR" not in set(q["team"]):
+        return None
+    q = q.assign(score=rate(q, w))
+    at = lambda col: int(q[col].rank(ascending=False, method="min")[q["team"] == "TOR"].iloc[0])
+    r = q[q["team"] == "TOR"].iloc[0]
+    games = conn.execute("SELECT t.wl, EXISTS(SELECT 1 FROM games g WHERE g.game_id = t.game_id AND g.player_name = 'Kawhi Leonard') "
+                         "FROM team_games t WHERE t.season = '2018-19' AND t.team = 'TOR'").fetchall()
+    rec = lambda k: f"{sum(a == 'W' for a, b in games if b == k)}-{sum(a == 'L' for a, b in games if b == k)}"
+    return {"record": f"{r['w']}-{r['l']}", "record_rank": at("wp"), "margin": at("net"), "tested": at("tested"), "ours": at("score"),
+            "with": rec(1), "without": rec(0)}
+
+
+def nights(conn):
+    """Playoff games since 2012-13 by how the threes fell: whether teams that
+    shoot a lot of them have more cold nights, how those go, and what the
+    survivors did instead."""
+    g = pd.read_sql("SELECT CAST(substr(season_id, 2) AS INTEGER) AS y, game_id, substr(matchup, 1, 3) AS team, wl, SUM(fg3a) AS a3, SUM(fg3m) AS m3, "
+                    "SUM(fga) AS a, SUM(fgm) AS m FROM playoff_games WHERE season_id >= '42012' GROUP BY game_id, team", conn)
+    r = pd.read_sql("SELECT CAST(substr(season_id, 2) AS INTEGER) AS y, substr(matchup, 1, 3) AS team, SUM(fg3a) * 1.0 / SUM(fga) AS volume, "
+                    "SUM(fg3m) * 1.0 / SUM(fg3a) AS usual, (SUM(fgm) - SUM(fg3m)) * 1.0 / (SUM(fga) - SUM(fg3a)) AS inside FROM games "
+                    "WHERE season_id >= '22012' GROUP BY season_id, team", conn)
+    r["third"] = r.groupby("y")["volume"].rank(pct=True)
+    g = g.merge(r, on=["y", "team"])
+    g["cold"] = g["m3"] / g["a3"].clip(lower=1) < g["usual"] - COLD
+    g["twos"] = (g["m"] - g["m3"]) / (g["a"] - g["a3"]).clip(lower=1) >= g["inside"]
+    out = {}
+    for name, q in (("most", g[g["third"] > 2 / 3]), ("fewest", g[g["third"] <= 1 / 3])):
+        c = q[q["cold"]]
+        out[name] = {"games": len(q), "cold": len(c), "won": int((c["wl"] == "W").sum())}
+    c = g[(g["third"] > 2 / 3) & g["cold"]]
+    out["made_twos"], out["missed_twos"] = ({"games": len(q), "won": int((q["wl"] == "W").sum())} for q in (c[c["twos"]], c[~c["twos"]]))
+    return out
+
+
+def method(o, n):
+    """How it's made, and what the testing found: the story behind the ranking."""
+    c, i, t = o["check"], {(x["what"], x["band"]): x for x in o["injuries"]}, o["toronto"]
+    in100 = lambda x, k="hurt": f"{100 * x[k] / max(x['players' if k == 'hurt' else 'games'], 1):.0f} in 100"
+    low, high = i.get(("past", "under 5%")), i.get(("past", "over 40%"))
+    lo2, hi2 = i.get(("this", "under 5%")), i.get(("this", "over 40%"))
+    out = [
+        {"title": "Ask what wins a series", "text": f"We took all {c['series']} playoff series since 1997 and tested each idea on postseasons hidden from it. An idea counts only if it "
+                                                    "helps call the series once scoring margin and home court are known."},
+        {"title": "What counted", "text": "Scoring margin; how much better a team is with its best three all playing; and how many playoff minutes its rotation has already played. "
+                                          "A team that rested or lost its stars in January is better than its record, and one that has been there before does better than its margin."}]
+    if t:
+        out.append({"title": "The 2018-19 Raptors", "text":
+                    f"They weren't weak in the regular season: {t['record']}, {A._nth(t['record_rank'])} in the league, and {A._nth(t['margin'])} in scoring margin. What the standings undersold was "
+                    f"playoff experience, {A._nth(t['tested'])} in the league. Resting Kawhi Leonard cost them little: {t['with']} with him, {t['without']} without. "
+                    f"Our ranking had them {A._nth(t['ours'])} at the end of the season, so numbers alone didn't pick them. They also needed a Game 7 buzzer-beater against the 76ers, "
+                    "and a Finals opponent missing Kevin Durant for most of the series."})
+    if low and high and lo2 and hi2:
+        out.append({"title": "Who gets hurt in April", "text":
+                    f"Missed games predict missed games. Of regulars who were healthy at the end of the season, {in100(lo2)} missed at least a fifth of the playoffs if they'd missed under 5% of "
+                    f"the season, and {in100(hi2)} if they'd missed over 40%. The three seasons before say the same: {in100(low)} against {in100(high)}. Age and heavy minutes said little. "
+                    "A player is flagged at a quarter of his games over three seasons, or two in five this season. The flag doesn't move the ranking."})
+    out.append({"title": "Living by the three", "text":
+                f"Taking a lot of threes didn't hurt a team's chances. In the playoffs since 2013, the teams that shot the most had a cold night {in100(n['most'], 'cold')} times; "
+                f"the teams that shot the fewest, {in100(n['fewest'], 'cold')}. A cold night is hard on anyone: the high-volume teams won {in100(n['most'] | {'games': n['most']['cold']}, 'won')} of theirs. "
+                f"The way out is inside the arc. When they made twos at their usual rate or better, they still won {in100(n['made_twos'], 'won')}; when they didn't, {in100(n['missed_twos'], 'won')}. "
+                "Each team's record on cold nights this season is beside its rank."})
+    out.append({"title": "What didn't count", "text": "Three-point volume, results on cold nights, a hot finish, games missed in the regular season, and star power beyond the pieces above."})
+    ch = o["champions"]
+    out.append({"title": "How good is it?", "text": f"A little better than the standings. At this point in {ch['seasons']} past seasons the eventual champion was in its top three {ch['ours']} times, "
+                                                    f"against {ch['record']} by record. It called {c['right']} of {c['series']} series, against {c['plain']} for scoring margin alone. "
+                                                    "It can't see trades still to come, matchups or luck."})
+    return out
+
+
+def champions(conn, data, ratings, whole_seasons, s, day):
+    """At this date in past seasons: how often the eventual champion was in our
+    top three, and in the top three by record. Each season hidden before it's ranked."""
+    won = {int(a[:4]): b for a, b in conn.execute("SELECT season, team FROM champions")}
+    y = int(CURRENT_SEASON[:4])
+    p = A.table(conn, FIRST, y - 1, day)
+    early = teams(data, dict(zip(zip(p["y"], p["player_id"]), ratings(p)[0])), range(FIRST, y), day)
+    ours = record = n = 0
+    for k, t in early.groupby("y"):
+        if k not in won or t["w"].add(t["l"]).median() < 15:
+            continue
+        w = learn(whole_seasons[whole_seasons["y"] != k], s[s["y"] != k])
+        n += 1
+        for col, add in ((rate(t, w), "ours"), (t["wp"], "record")):
+            top = set(t["team"][col.rank(ascending=False, method="min") <= 3])
+            ours += add == "ours" and won[k] in top
+            record += add == "record" and won[k] in top
+    return {"seasons": n, "ours": int(ours), "record": int(record)}

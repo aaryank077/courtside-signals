@@ -35,7 +35,7 @@ CREATE = "CREATE TABLE IF NOT EXISTS projections_cache (key TEXT PRIMARY KEY, da
 
 # ------------------------------------------------------------------ cache
 
-CACHE_VERSION = 5  # bump when an item gains fields, so today's cached copy is rebuilt
+CACHE_VERSION = 7  # bump when an item gains fields, so today's cached copy is rebuilt
 
 
 def _cached(conn, key, build):
@@ -394,8 +394,8 @@ KEYS = ([f"career_{s}" for s, _ in CAREER_RECORDS] + [f"team_{k}" for k in TEAM_
 
 def this_season(conn, key):
     """Season wins or the award rankings, worked out once a day."""
-    from engine import award_race, season_wins
-    make = {"wins": season_wins.outlook, "awards": award_race.build}[key]
+    from engine import award_race, power, season_wins
+    make = {"wins": season_wins.outlook, "awards": award_race.build, "power": power.build}[key]
     return _cached(conn, key, lambda: _clean(make(conn)))
 
 
@@ -428,7 +428,7 @@ def build(conn, progress=None):
         if progress:
             progress(f"contemporary: {e}")
     season = {}
-    for key in ("wins", "awards"):
+    for key in ("wins", "awards", "power"):
         try:
             season[key] = this_season(conn, key)
         except Exception as e:

@@ -57,6 +57,60 @@ def test_learns_what_winners_share():
     assert last["player_id"].iloc[0] == winners[2019]
 
 
+def test_supporting_cast():
+    p = pd.DataFrame([{"y": 2020, "team": t, "player_id": i, "name": n, "impact": v, "min": 1000, "mpg": 30.0, "tg": 30}
+                      for i, (t, n, v) in enumerate([("A", "Star", 9.0), ("A", "Mate", 5.0), ("A", "Bench", 0.0), ("B", "Solo", 9.0), ("B", "Weak", -1.0)])])
+    c = A.add_cast(p).set_index("name")
+    assert c.loc["Star", "help"] == 5.0 and c.loc["Star", "mate"] == "Mate" and c.loc["Mate", "mate"] == "Star"
+    assert c.loc["Star", "cast"] == 2.5 and c.loc["Solo", "help"] == -1.0
+
+
+def test_clutch_time():
+    from engine import clutch
+    play = lambda who, left, home, away, made=True, kind="Jump Shot", period=4, value=2: {
+        "period": {"number": period}, "clock": {"displayValue": left}, "type": {"text": kind}, "shootingPlay": True, "scoringPlay": made,
+        "scoreValue": value, "participants": [{"athlete": {"id": who}}], "homeScore": home, "awayScore": away}
+    close, lines = clutch.parse({"plays": [
+        play("a", "6:00", 90, 88),                                     # too early
+        play("a", "4:59", 92, 88), play("b", "3:00", 92, 91, value=3), play("a", "2:00", 92, 91, made=False),
+        play("a", "1:00", 93, 91, kind="Free Throw - 1 of 1", value=1),
+        play("b", "0:50", 100, 91), play("b", "0:01", 100, 93)]})      # nine ahead by then: no longer close
+    assert close and lines == {"a": [3, 1, 2, 1, 1], "b": [5, 2, 2, 0, 0]}, lines
+
+
+def test_full_strength_and_series():
+    from engine import power as W
+    day = lambda i: pd.Timestamp("2020-11-01") + pd.Timedelta(days=i)
+    g, t = [], []
+    for i in range(20):                    # wins by 10 with all three stars, loses by 10 without
+        star = i < 10
+        t.append({"y": 2020, "game_id": f"g{i}", "team": "AAA", "wl": "W" if star else "L", "margin": 10.0 if star else -10.0, "date": day(i)})
+        for pid in (1, 2, 3, 4, 5, 6) if star or i >= 18 else (2, 3, 4, 5, 6):
+            if i >= 18 and pid == 1:
+                pid = 1
+            g.append({"y": 2020, "game_id": f"g{i}", "player_id": pid, "player_name": f"P{pid}", "team": "AAA", "date": day(i), "min": 30, "fg3a": 5,
+                      "fg3m": 2, "fga": 10, "fgm": 5})
+    empty = pd.DataFrame(columns=["y", "player_id", "min"])
+    r = W.teams({"games": pd.DataFrame(g), "teams": pd.DataFrame(t), "playoffs": empty}, {(2020, 1): 9.0, (2020, 2): 5.0, (2020, 3): 4.0}, [2020]).iloc[0]
+    assert r["net"] == 0 and r["whole"] > 2 and set(r["together"]) == {"P1", "P2", "P3"} and r["whole_n"] == 12, r
+    # weights: the better team wins every series, so margin counts and noise doesn't
+    rng = np.random.default_rng(3)
+    teams = pd.DataFrame([{"y": y, "team": k, "net": rng.normal(0, 5), "whole": rng.normal(), "tested": rng.normal(), "wp": 0.5}
+                          for y in range(2000, 2030) for k in "ABCDEFGH"])
+    net = teams.set_index(["y", "team"])["net"]
+    s = pd.DataFrame([{"y": y, "team": a, "opp": b, "won": net[y, a] > net[y, b]} for y in range(2000, 2030) for a, b in ("AB", "CD", "EF", "GH")])
+    w = W.learn(teams, s)
+    assert w["net"] * 5 > 3 * abs(w["whole"]) and w["net"] > 0, w
+    assert W.tests(teams, s, [])[1] > 0.9
+
+
+def test_injury_history():
+    from engine import power as W
+    share = {(2020, 1): 0.5, (2021, 1): 0.1, (2015, 1): 0.9}
+    assert abs(W.past(share, 2022, 1) - 0.3) < 1e-9 and W.past(share, 2022, 2) is None
+    assert W.band(0.0) == "under 5%" and W.band(0.25) == "25 to 40%" and W.band(1.0) == "over 40%"
+
+
 def test_nothing_on_the_page_is_odds():
     """The award page and the win table never carry a chance."""
     source = (ROOT / "engine" / "award_race.py").read_text() + (ROOT / "engine" / "season_wins.py").read_text()

@@ -1840,6 +1840,34 @@ def without(params):
     return {**out, "data": {}}
 
 
+def power_rankings(params):
+    """Our playoff-minded team ranking (engine/power.py). params: optional team."""
+    from engine import projections as P
+    with _connect() as conn:
+        o = P.this_season(conn, "power")
+        nick = _nicks(conn)
+    if not o:
+        raise QueryError("It's too early in the season for power rankings, or playoff history isn't loaded.")
+    name = lambda r: nick(r["team"], CURRENT_SEASON)
+    flags = lambda r: "; ".join(f"{x['player']}: {x['why']}" for x in r["risk"])
+    table = pd.DataFrame([{"rank": r["rank"], "team": name(r), "record": r["record"], "record_rank": r["record_rank"], "why": "; ".join(r["why"]),
+                           "injury_watch": flags(r)} for r in o["teams"][:15]])
+    c = o["champions"]
+    how = f"At this point in {c['seasons']} past seasons, the eventual champion was in its top three {c['ours']} times, against {c['record']} for the standings."
+    if params.get("team"):
+        r = next((x for x in o["teams"] if x["team"] == params["team"].upper()), None)
+        if not r:
+            raise QueryError("That team isn't in this season's games.")
+        cold = r["threes"]
+        return {"answer": f"The {name(r)} are {_ordinal(r['rank'])} in our playoff power rankings, and {_ordinal(r['record_rank'])} by record.",
+                "analysis": [f"They're {'; '.join(r['why'])}.", *([f"Injury watch: {flags(r)}."] if r["risk"] else []),
+                             f"They take the {_ordinal(cold['rank'])}-most threes for their shots, and are {cold['w']}-{cold['l']} on cold three-point nights.", how],
+                "table": table, "data": {"method": o["method"]}}
+    a, b, d = o["teams"][:3]
+    return {"answer": f"The {name(a)} lead our playoff power rankings, ahead of the {name(b)} and the {name(d)}.",
+            "analysis": [f"The {name(a)} are {'; '.join(a['why'])}.", how], "table": table, "data": {"method": o["method"]}}
+
+
 def season_wins(params):
     """How many games a team will win (engine/season_wins.py). params: team, mark."""
     from engine import projections as P
@@ -1872,6 +1900,33 @@ def season_wins(params):
             "data": {"method": o["method"]}}
 
 
+def clutch(params):
+    """Clutch scoring this season (engine/clutch.py). params: optional player."""
+    from engine import clutch as C
+    with _connect() as conn:
+        d = C.season(conn, CURRENT_SEASON)
+        names = dict(conn.execute("SELECT player_id, player_name FROM games WHERE season_id = ? GROUP BY player_id",
+                                  (f"2{CURRENT_SEASON[:4]}",))) if len(d) else {}
+    if d.empty:
+        raise QueryError("Clutch scoring isn't loaded yet.")
+    d["player"] = d["player_id"].map(names)
+    table = pd.DataFrame({"rank": d["rank"], "player": d["player"], "pts": d["pts"], "games": d["games"], "fgm": d["fgm"], "fga": d["fga"],
+                          "ftm": d["ftm"], "fta": d["fta"], "ts_pct": d["ts"].round(3)})
+    what = "Clutch is the last five minutes of the fourth quarter or overtime with the score within five points."
+    if params.get("player"):
+        player = _resolve_player(params["player"])
+        mine = d[d["player_id"] == player["id"]]
+        if mine.empty:
+            raise QueryError(f"{player['full_name']} hasn't taken a clutch shot this season.")
+        r = mine.iloc[0]
+        return {"answer": f"{player['full_name']} has {int(r['pts'])} clutch points this season, {_ordinal(int(r['rank']))} in the league.",
+                "analysis": [f"He's {int(r['fgm'])} of {int(r['fga'])} from the field and {int(r['ftm'])} of {int(r['fta'])} at the line, "
+                             f"in {int(r['games'])} games.", what], "table": table[table["player"] == r["player"]], "data": {}}
+    a, b = d.iloc[0], d.iloc[1]
+    return {"answer": f"{a['player']} has the most clutch points this season: {int(a['pts'])}, ahead of {b['player']} with {int(b['pts'])}.",
+            "analysis": [what], "table": table.head(10), "data": {}}
+
+
 def award_race(params):
     """Our MVP or Defensive Player of the Year ranking (engine/award_race.py).
     params: award, optional player (where he ranks)."""
@@ -1888,10 +1943,10 @@ def award_race(params):
         name = _resolve_player(params["player"])["full_name"]
         p = next((x for x in ps if x["player"] == name), None)
         answer = f"{name} is No. {p['rank']} in our {r['name']} ranking." if p else f"{name} isn't in the top {len(ps)} of our {r['name']} ranking."
-        analysis = [f"His case: {', '.join(p['why'])}."] if p else []
+        analysis = [f"His case: {', '.join(p['why'])}.", *(f"{t}." for t in p.get("story", []))] if p else []
     else:
         answer = f"{ps[0]['player']} leads our {r['name']} ranking, ahead of {ps[1]['player']} and {ps[2]['player']}."
-        analysis = [f"His case: {', '.join(ps[0]['why'])}."]
+        analysis = [f"His case: {', '.join(ps[0]['why'])}.", *(f"{t}." for t in ps[0].get("story", []))]
     return {"answer": answer, "analysis": analysis + [r["check"]], "table": table, "data": {"method": o["method"]}}
 
 
@@ -4283,7 +4338,9 @@ HANDLERS = {
     "without": without,
     "former_teams": former_teams,
     "season_wins": season_wins,
+    "power_rankings": power_rankings,
     "award_race": award_race,
+    "clutch": clutch,
     "expansion": expansion,
     "christmas": christmas,
     "series_recap": series_recap,

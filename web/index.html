@@ -936,6 +936,13 @@
                  cursor: pointer; }
   .reader .back:hover { color: var(--accent); }
   .reader h1 { font: 600 clamp(34px, 5.4vw, 52px)/1.06 var(--display); letter-spacing: -.02em; margin: 14px 0 0; }
+  .pw { list-style: none; margin: 0; padding: 0; }
+  .pw[hidden] { display: none; }
+  .pw li { display: grid; grid-template-columns: 26px 38px 34px 1fr; gap: 10px; padding: 14px 0; border-top: 1px solid var(--border); }
+  .pw li p { margin: 3px 0 0; font: 400 14px/1.5 var(--body); color: var(--muted); }
+  .pw li p.pw-risk { color: var(--text); font-size: 13px; }
+  .pw-risk b { font: 600 11px var(--label); color: var(--accent-2); margin-right: 4px; }
+  .pw-risk.out b { color: var(--error); }
   .aw { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px; }
   @media (max-width: 760px) { .aw { grid-template-columns: 1fr; gap: 32px; } }
   .aw-h { font: 600 24px/1.2 var(--display); margin: 0 0 8px; }
@@ -948,6 +955,7 @@
   .aw-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .aw-team { font: 600 11px var(--label); color: var(--muted); margin-left: 8px; }
   .aw li p { margin: 3px 0 0; font: 400 14px/1.45 var(--body); color: var(--muted); }
+  .aw li p.aw-story { font-size: 13px; color: var(--text); }
   .aw li small { display: block; margin-top: 3px; font: 500 12px/1.4 var(--label); color: var(--text); }
   .aw-check { font: 400 13px/1.5 var(--body); color: var(--muted); border-top: 1px solid var(--border); padding-top: 12px; }
   .wins-wrap { overflow-x: auto; margin: 14px 0 10px; }
@@ -1053,6 +1061,7 @@
     </header>
     <nav class="xp-nav" id="xp-nav" aria-label="Explore sections">
       <button type="button" data-panel="stories" aria-current="true">Stories</button>
+      <button type="button" data-panel="power">Power rankings</button>
       <button type="button" data-panel="shots">Shot comparison</button>
       <button type="button" data-panel="primes">Best primes</button>
       <button type="button" data-panel="awards">Award races</button>
@@ -1089,6 +1098,11 @@
     </div>
     <details class="pr-weights" id="pr-weights"><summary>Adjust the weights</summary><div class="pr-groups" id="pr-groups"></div></details>
     <div id="pr-body"><p class="status">Loading…</p></div>
+    </div>
+    <div class="xp-panel" data-panel="power" hidden>
+      <p class="xp-intro">Teams by how they're built for April, not where they stand today. What counts was tested on every playoff series
+        since 1997.</p>
+      <div id="pw-body"><p class="status">Loading…</p></div>
     </div>
     <div class="xp-panel" data-panel="awards" hidden>
       <p class="xp-intro">Our own MVP and Defensive Player of the Year rankings, from what past winners had in common. Updated every
@@ -1225,7 +1239,7 @@ window.fetch = async (url, options) => {
 const EXAMPLES = [
   { title: "Players & teams", blurb: "What a player means to his team, and what a team is made of", items: [
     "How much do the Warriors win when Curry takes 10 threes?",
-    "Will the Spurs win 60 games?",
+    "Power rankings",
     "What do the Lakers struggle with?",
     "Which team does LeBron lose the most to?" ] },
   { title: "Big nights", blurb: "How rare a stat line is, who does it, and what it costs", items: [
@@ -3107,9 +3121,35 @@ function renderAwards(a) {
       el("span", { class: "aw-rank" }, String(p.rank)), move(p),
       el("div", {}, el("button", { type: "button", class: "aw-name", onclick: () => { showTab("ask"); askQuestion(`${p.player} stats this season`); } },
         p.player), el("span", { class: "aw-team" }, p.team),
-        el("p", {}, p.why.join(" · ")), p.note ? el("small", {}, p.note) : "")))),
+        el("p", {}, p.why.join(" · ")),
+          ...(p.story || []).map((t) => el("p", { class: "aw-story" }, t)), p.note ? el("small", {}, p.note) : "")))),
     el("p", { class: "aw-check" }, r.check)))),
     el("div", { class: "method-wrap" }, renderMethod(a.method)));
+}
+
+// Our playoff-minded team ranking: where each stands, why, and who to worry about
+function renderPower(p) {
+  if (!p || !p.teams) return el("p", { class: "status" }, "Power rankings start once teams have played 10 games.");
+  const move = (t) => {
+    const d = (t.was || t.rank) - t.rank;
+    return el("span", { class: "aw-move" + (d > 0 ? " up" : d < 0 ? " down" : ""), title: t.was ? `${t.was} a week ago` : "" },
+      d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : "–");
+  };
+  const row = (t) => el("li", {},
+    el("span", { class: "aw-rank" }, String(t.rank)), move(t),
+    el("img", { src: `/img/teams/${t.team}.svg`, alt: "", width: 30, height: 30, loading: "lazy" }),
+    el("div", {}, el("button", { type: "button", class: "aw-name", onclick: () => { showTab("ask"); askQuestion(`${t.name.split(" ").pop()} power rankings`); } },
+      t.name), el("span", { class: "aw-team" }, `${t.record}, No. ${t.record_rank} by record`),
+      el("p", {}, t.why.join(" · ")),
+      el("p", {}, `No. ${t.threes.rank} in share of shots from three · ${t.threes.w}-${t.threes.l} on cold three-point nights`),
+      ...t.risk.map((x) => el("p", { class: "pw-risk" + (x.level === "out" ? " out" : "") }, el("b", {}, x.level === "out" ? "Out" : "Injury watch"), ` ${x.player}: ${x.why}`))));
+  const rest = el("ol", { class: "pw", hidden: "" }, ...p.teams.slice(10).map(row));
+  const more = el("button", { type: "button", class: "explore-btn", onclick: () => { rest.hidden = false; more.remove(); } }, "Show all 30");
+  const c = p.champions;
+  return el("div", {}, el("ol", { class: "pw" }, ...p.teams.slice(0, 10).map(row)), rest, more,
+    el("p", { class: "aw-check" }, `At this point in ${c.seasons} past seasons, the eventual champion was in its top three ${c.ours} times, against ${c.record} for the standings. ` +
+      `It called ${p.check.right} of ${p.check.series} playoff series, against ${p.check.plain} for scoring margin alone: a small edge, not a crystal ball.`),
+    el("div", { class: "method-wrap" }, renderMethod(p.method)));
 }
 
 // This season's win totals: a range, and each mark in words
@@ -3144,6 +3184,7 @@ async function loadProjections() {
     if (!res.ok || !data.items) throw new Error();
     projLoaded = true;
     $("xp-young").replaceChildren(renderYoung(data.young) || el("p", { class: "status" }, "No young players to compare yet."));
+    $("pw-body").replaceChildren(renderPower(data.power));
     $("aw-body").replaceChildren(renderAwards(data.awards));
     $("proj-body").replaceChildren(...[renderWins(data.wins), renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
       const items = data.items.filter((it) => it.group === g.id);
@@ -3160,7 +3201,7 @@ async function loadProjections() {
 
 // Tabs: Ask (home), Explore (stories, best primes, young players, projections;
 // one section at a time) and Leaders. The hash keeps the place: #explore/primes.
-const XP_PANELS = ["stories", "shots", "primes", "awards", "rarity", "young", "projections"];
+const XP_PANELS = ["stories", "shots", "primes", "power", "awards", "rarity", "young", "projections"];
 let xpPanel = "stories";
 function showTab(name, panel) {
   closeStory(false);
@@ -3195,7 +3236,7 @@ function showPanel(panel) {
   if (panel === "primes") loadPrimes();
   if (panel === "shots") loadShotTool();
   if (panel === "rarity") loadRarityTool();
-  if (["young", "projections", "awards"].includes(panel)) loadProjections();
+  if (["young", "projections", "awards", "power"].includes(panel)) loadProjections();
 }
 document.querySelectorAll("#xp-nav button").forEach((b) => b.addEventListener("click", () => showTab("explore", b.dataset.panel)));
 document.querySelectorAll("[data-xp]").forEach((a) => a.addEventListener("click", (e) => {
