@@ -130,6 +130,48 @@ def test_honors_come_from_earlier_seasons():
     assert W.honors(won, [2], 2021) == 2 and W.honors({}, [1], 2020) == 0
 
 
+def test_the_page_doesnt_give_the_recipe():
+    """Teams are compared in broad categories; what moves the number isn't listed."""
+    from engine import power as W
+    names = [n for n, _ in W.CATEGORIES]
+    assert len(names) <= 6 and any(len(c) > 1 for _, c in W.CATEGORIES)
+    page = (ROOT / "web" / "index.html").read_text()
+    body = page[page.index("function renderPower("):].split("\nfunction ")[0]
+    assert "counts" not in body and "m.value" not in body
+    source = (ROOT / "engine" / "power.py").read_text()
+    text = source[source.index("def method("):source.index("def at_this_point(")]
+    for word in ("BLOWOUT", "HONORS", "All-NBA", "All-Defensive", "capped", "COST", "Four things", "four things"):
+        assert word not in text, word
+
+
+def test_out_for_the_season():
+    import sqlite3
+    from engine import injuries as J
+    from engine import power as W
+    report = {"injuries": [{"injuries": [
+        {"status": "Out", "athlete": {"displayName": "Luka Doncic"}, "details": {"returnDate": "2027-10-01", "type": "Knee"}},
+        {"status": "Out", "athlete": {"displayName": "Back Soon"}, "details": {"returnDate": "2027-03-01"}},
+        {"status": "Day-To-Day", "athlete": {"displayName": "Fine"}, "details": {"returnDate": "2027-10-01"}},
+        {"status": "Out", "athlete": {"displayName": "No Date"}}]}]}
+    conn = sqlite3.connect(":memory:")
+    assert J.out_for_playoffs(conn, 2026, "2026-12-25") == set()          # no report yet
+    pd.DataFrame(J.parse(report)).assign(updated="2026-12-24").to_sql("injury_report", conn, index=False)
+    assert J.out_for_playoffs(conn, 2026, "2026-12-25") == {"luka doncic"}
+    assert J.out_for_playoffs(conn, 2026, "2027-01-20") == set(), "an old report is ignored"
+    # losing the star lowers the score, and more the better he is; an unhurt team doesn't move
+    day = lambda i: pd.Timestamp("2020-11-01") + pd.Timedelta(days=i)
+    t = [{"y": 2020, "game_id": f"g{i}", "team": k, "wl": w, "margin": m, "date": day(i)} for i in range(12) for k, w, m in (("AAA", "W", 8.0), ("BBB", "L", -8.0))]
+    g = [{"y": 2020, "game_id": f"g{i}", "player_id": p + b, "player_name": f"P{p + b}", "team": k, "date": day(i), "min": 32, "fg3a": 4, "fg3m": 1, "fga": 10, "fgm": 5}
+         for i in range(12) for k, b in (("AAA", 0), ("BBB", 10)) for p in range(1, 7)]
+    data = {"games": pd.DataFrame(g), "teams": pd.DataFrame(t), "playoffs": pd.DataFrame(columns=["y", "player_id", "min"]), "awards": {("mvp", 1): {2019}}}
+    impact, w = {(2020, 1): 7.0, (2020, 2): 1.0}, {"capped": 0.1, "wp": 3.0, "whole": 0.1, "honors": 0.2}
+    score = lambda out: W.rate(W.teams(data, impact, [2020], None, out).set_index("team"), w)
+    whole, star, other = score(frozenset()), score({1}), score({2})
+    assert star["AAA"] < other["AAA"] < whole["AAA"] and star["BBB"] == whole["BBB"], (whole, star, other)
+    r = W.teams(data, impact, [2020], None, {1}).set_index("team").loc["AAA"]
+    assert abs(r["loss"] - W.COST * 9 * 32 / 48) < 1e-9 and r["honors"] == 0 and r["gone"] == ["P1"] and r["capped"] == 8, r
+
+
 def test_injury_history():
     from engine import power as W
     share = {(2020, 1): 0.5, (2021, 1): 0.1, (2015, 1): 0.9}
