@@ -177,7 +177,21 @@ four factors worth so many points a game against an average team, both ends.
 Team profile answers end with it, and a story picks the team best at one thing
 and losing anyway ("Why can't the Hornets win when they rebound so well?").
 
-**Live standings.** On the Leaders tab, a team playing now shows its score and
+**Tabs.** Ask is the home page. This season has the standings and leaders, power
+rankings, award races, a page for every team and star, and season wins. Explore has
+stories, shot comparison, best primes, how rare, young players and records ahead.
+Older links (`#leaders`, `#explore/power`) open the same things in their new place.
+
+**Team and star pages** (`engine/pages.py`, `#team/SAS`, `#player/1641705`). A star has
+made an All-Star or All-NBA team, or scores 18 a game this season.
+
+**Ask next** (`engine/next_questions.py`). Every answer offers up to four follow-ups that
+are true to ask now: "Lakers without Luka" only when he has missed games, "last 5 games"
+only when a player is well above or below his average. No two are of the same kind. From
+a game or headline card, the rest of its questions come first, then the next card's.
+A power rankings or award question answers with that whole page under the search box.
+
+**Live standings.** On the This season tab, a team playing now shows its score and
 the quarter by its name, refreshed every 15 seconds; game cards show the
 quarter, not the clock. Standings count finished games only.
 

@@ -18,6 +18,9 @@ Routes:
     GET /api/leaders       JSON: one leaderboard (?stat=&who=players|teams&scope=season|career&per=game|total)
     GET /api/leaders/catalog  JSON: the stats a leaderboard can show (for the searchable picker)
     GET /api/primes        JSON: stars' seasons in pieces, for the best-primes formula
+    GET /api/pages         JSON: every team, and every star with a page (engine/pages.py)
+    GET /api/team          JSON: one team's page (?id=SAS)
+    GET /api/player        JSON: one player's page (?id=1641705)
     GET /api/shot_players  JSON: players since 1996-97, for the shot-comparison picker
     GET /api/shot_compare  JSON: two players' shooting (?a=id&as=season|career&b=id&bs=...)
     GET /api/standings     JSON: East and West standings (record, games back, last 10, streak, margin)
@@ -154,6 +157,10 @@ def _adopt(path):
             _LEADERS_CACHE[SCORING] = (FOREVER, data)
         elif name == "shot_players":
             _LEADERS_CACHE[name] = (FOREVER, data)
+        elif name in ("primes", "pages"):
+            _LEADERS_CACHE[name] = (FOREVER, data)
+        elif name == "page_bodies":
+            _LEADERS_CACHE.update({("page", kind, key): (FOREVER, body) for kind, key, body in data})
         elif name == "shot_ideas":
             COMPARED.update({tuple(pair): body for pair, body in data})
         elif name == "status" and not dbsync.ready.is_set():
@@ -180,9 +187,12 @@ SCORING = ("pts", "players", "season", "game")      # the scoring race on the Le
 def _first_screen():
     """What the Leaders tab and the shot tool open with, and how current the data is: computed by
     the daily job and published, so the page has them at once."""
-    from engine import leaders, refresh, shots
+    from engine import leaders, primes, refresh, shots
+    index = _page_index()
+    # every team, and the stars playing this season: the greats' pages are worked out when opened
+    bodies = [["team", t, _page_of("team", t)] for t, _ in index["teams"]] + [["player", str(i), _page_of("player", i)] for i, _, team in index["stars"] if team]
     with _db() as conn:
-        return {"shot_players": shots.shot_players(conn), "standings": leaders.standings(conn), "scoring": leaders.board(conn, *SCORING),
+        return {"pages": index, "page_bodies": [b for b in bodies if b[2]], "primes": primes.payload(conn), "shot_players": shots.shot_players(conn), "standings": leaders.standings(conn), "scoring": leaders.board(conn, *SCORING),
                 "status": {"data_through": refresh.data_through(conn)}, "shot_ideas": _shot_ideas(conn)}
 
 
@@ -215,7 +225,7 @@ def _while_loading(path, question=None):
                 return 200, (_soon(data) if path == "/api/previews" else
                              scheduled.merge(data) if path == "/api/findings" else data)
         name = path.rsplit("/", 1)[1]
-        if name in ("standings", "shot_players") and name in _LEADERS_CACHE:
+        if name in ("standings", "shot_players", "primes", "pages") and name in _LEADERS_CACHE:
             return 200, _LEADERS_CACHE[name][1]
         if path == "/api/ask" and question:
             body = prepared.lookup(dbsync.home_path(handlers.DB_PATH), question)
@@ -441,7 +451,72 @@ def answer(question, visitor=None):
     if body.get("source") == "rules" and body.get("category") != "unknown":
         body["related"] = related_story(body)
     body["question"] = question
+    return with_next(body)
+
+
+_context_lock = threading.Lock()
+
+
+def _context():
+    """This season at a glance (engine/next_questions.py), worked out once per database."""
+    from engine import next_questions
+    with _context_lock:
+        hit = _LEADERS_CACHE.get("context")
+        if not hit:
+            try:
+                with _db() as conn:
+                    hit = (FOREVER, next_questions.context(conn, SNAPSHOTS["projections"].data))
+            except Exception:
+                traceback.print_exc()
+                hit = (FOREVER, None)
+            _LEADERS_CACHE["context"] = hit
+        return hit[1]
+
+
+def with_next(body):
+    """The answer with a few questions to ask next. The prepared ones carry theirs."""
+    if "next" not in body:
+        from engine import next_questions
+        try:
+            body["next"] = next_questions.suggest(body, _context())
+        except Exception:               # an answer never fails over its follow-ups
+            traceback.print_exc()
+            body["next"] = []
     return body
+
+
+def _page_of(kind, key):
+    """A team's or a star's page (engine/pages.py), with what the daily models say
+    about them and what to ask. Kept until the data changes."""
+    from engine import next_questions, pages
+    hit = _LEADERS_CACHE.get(("page", kind, str(key)))
+    if hit:
+        return hit[1]
+    c, pr = _context(), SNAPSHOTS["projections"].data
+    with _db() as conn:
+        pr = pr or next_questions.stored(conn)
+        body = pages.team(conn, key) if kind == "team" else pages.player(conn, key)
+    if body and kind == "team":
+        body["power"] = next(({"rank": t["rank"], "strength": t["strength"], "metrics": t["metrics"]} for t in (pr.get("power") or {}).get("teams", []) if t["team"] == key), None)
+        w = next((t for t in (pr.get("wins") or {}).get("teams", []) if t["team"] == key), None)
+        body["wins"] = {"wins": w["wins"], "low": w["low"], "high": w["high"]} if w else None
+        body["ask"] = next_questions.pick(next_questions.for_team(key, c), n=6) if c else []
+    elif body:
+        body["awards"] = [{"id": r["id"], "name": r["name"], "rank": p["rank"], "points": p.get("points")}
+                          for r in (pr.get("awards") or {}).get("races", []) for p in r["players"] if p["player_id"] == int(key)]
+        body["ask"] = next_questions.pick(next_questions.for_player(body["name"], c), n=6) if c else []
+    if body:
+        _LEADERS_CACHE[("page", kind, str(key))] = (FOREVER, body)
+    return body
+
+
+def _page_index():
+    from engine import pages
+    hit = _LEADERS_CACHE.get("pages")
+    if not hit:
+        with _db() as conn:
+            hit = _LEADERS_CACHE["pages"] = (FOREVER, pages.index(conn))
+    return hit[1]
 
 
 def answer_json(question, visitor=None):
@@ -506,6 +581,15 @@ class Handler(SimpleHTTPRequestHandler):
             pair = tuple((qs.get(k) or ["career" if k in ("as", "bs") else ""])[0] for k in ("a", "as", "b", "bs"))
             if pair in COMPARED:        # worked out before, here or by the daily job
                 return self._json(200, COMPARED[pair])
+        if url.path in ("/api/team", "/api/player"):
+            kind, key = url.path[5:], (parse_qs(url.query).get("id") or [""])[0].strip()
+            key = key.upper() if kind == "team" else key
+            ready = _LEADERS_CACHE.get(("page", kind, key))         # the daily job's, while the database loads
+            if not ready and dbsync.ready.is_set():
+                body = _page_of(kind, key) if kind == "team" or key.isdigit() else None
+                return self._json(200, body) if body else self._json(404, {"error": "There's no page for that."})
+            if ready:
+                return self._json(200, ready[1])
         if url.path.startswith("/api/") and url.path != "/api/live" and not dbsync.ready.is_set():
             asked = (parse_qs(url.query).get("q") or [""])[0].strip()[:300]
             status, body = _while_loading(url.path, asked)
@@ -585,7 +669,7 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path == "/api/primes":
             # every star's seasons in pieces; the page weighs and ranks them
             hit = _LEADERS_CACHE.get("primes")
-            if hit and time.time() - hit[0] < 3600:
+            if hit and (hit[0] == FOREVER or time.time() - hit[0] < 3600):
                 return self._json(200, hit[1], keep="primes")
             from engine import primes
             with _db() as conn:
@@ -594,6 +678,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(404, {"error": "Primes aren't built yet: run seed.py --advanced bballref.zip."})
             _LEADERS_CACHE["primes"] = (time.time(), body)
             return self._json(200, body, keep="primes")
+
+        if url.path == "/api/pages":
+            return self._json(200, _page_index(), keep="pages")
 
         if url.path == "/api/leaders/catalog":
             from engine import leaders

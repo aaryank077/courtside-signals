@@ -622,7 +622,7 @@ def _shot_value_params(text):
                  r"final seconds?)\b", text):
         params["late"] = True
     explicit = re.search(r"\b(per shot|points per shot|shot chart|shot value|expected points|"
-                         r"shot quality|hot zones?|where does \w+( \w+)? (score|shoot)|"
+                         r"shot quality|hot zones?|where does \w+( \w+){0,3} (score|shoot)|"
                          r"(best|favorite|favourite) (spots?|zones?|places? to shoot))\b", text)
     if not params and not explicit:
         return None

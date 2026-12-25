@@ -59,3 +59,5 @@ jobs:
         run: python tests/test_scheduled.py && python stories.py
       - name: Season wins and award rankings
         run: python tests/test_season.py
+      - name: Team and star pages, next questions, tabs
+        run: python tests/test_pages.py
