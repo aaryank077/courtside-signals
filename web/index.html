@@ -950,7 +950,7 @@
   .pw-more table { width: 100%; border-collapse: collapse; font: 400 14px/1.35 var(--body); font-variant-numeric: tabular-nums; }
   .pw-more th { position: static; border: 0; text-align: left; font: inherit; text-transform: none; letter-spacing: 0; color: var(--text); background: none; padding: 5px 0; }
   .pw-more td { text-align: right; padding: 5px 0 5px 14px; color: var(--muted); } .pw-more td b { color: var(--text); }
-  .pw-more thead th, .pw-more .pw-sub th { font: 600 11px var(--label); color: var(--muted); padding-top: 10px; } .pw-more thead th:last-child { text-align: right; }
+  .pw-more thead th { font: 600 11px var(--label); color: var(--muted); padding-top: 10px; } .pw-more thead th:last-child { text-align: right; }
   .pw-risk { margin: 6px 0 0; font: 400 13px/1.5 var(--body); }
   .pw-risk b { font: 600 11px var(--label); color: var(--accent-2); margin-right: 4px; }
   .pw-risk.out b { color: var(--error); }
@@ -3155,17 +3155,16 @@ function renderPower(p) {
     return el("span", { class: "aw-move" + (d > 0 ? " up" : d < 0 ? " down" : ""), title: t.was ? `${t.was} a week ago` : "" },
       d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : "–");
   };
-  const metric = (m) => el("tr", {}, el("th", { scope: "row" }, m.name), el("td", {}, m.value), el("td", {}, el("b", {}, `${m.rank}`)));
+  const metric = (m) => el("tr", {}, el("th", { scope: "row" }, m.name), el("td", {}, el("b", {}, `${m.rank}`)));
   const row = (t) => el("li", {}, el("details", {},
     el("summary", {}, el("span", { class: "aw-rank" }, String(t.rank)), move(t),
       el("img", { src: `/img/teams/${t.team}.svg`, alt: "", width: 28, height: 28, loading: "lazy" }),
       el("span", { class: "pw-name" }, t.name.split(" ").pop() === "Blazers" ? "Trail Blazers" : t.name.split(" ").pop(), el("small", {}, t.record)),
       el("b", { class: "pw-n", title: "Strength: 50 is an average team" }, t.strength.toFixed(1))),
     el("div", { class: "pw-more" },
-      el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "What counts"), el("th", {}), el("th", { scope: "col" }, "Rank"))),
-        el("tbody", {}, ...t.metrics.filter((m) => m.counts).map(metric)),
-        el("tbody", {}, el("tr", { class: "pw-sub" }, el("th", { colspan: 3 }, "Also tracked")), ...t.metrics.filter((m) => !m.counts).map(metric))),
-      t.gone ? el("p", { class: "pw-risk out" }, el("b", {}, "Out for the season"), ` ${t.gone.players.join(", ")}${t.gone.cost >= 0.1 ? `. Lowers their number by ${t.gone.cost.toFixed(1)}` : ""}`) : null,
+      el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Category"), el("th", { scope: "col" }, "League rank"))),
+        el("tbody", {}, ...t.metrics.map(metric))),
+      t.gone && t.gone.length ? el("p", { class: "pw-risk out" }, el("b", {}, "Out for the season"), ` ${t.gone.join(", ")}`) : null,
       ...t.risk.map((x) => el("p", { class: "pw-risk" + (x.level === "out" ? " out" : "") }, el("b", {}, x.level === "out" ? "Out" : "Injury watch"), ` ${x.player}: ${x.why}`)))));
   const rest = el("ol", { class: "pw", hidden: "" }, ...p.teams.slice(10).map(row));
   const more = el("button", { type: "button", class: "explore-btn", onclick: () => { rest.hidden = false; more.remove(); } }, "Show all 30");
@@ -3176,11 +3175,11 @@ function renderPower(p) {
     const at = (t) => (id === "strength" ? t.rank : t.metrics.find((m) => m.id === id).rank);
     body.replaceChildren(...[...p.teams].sort((x, y) => at(x) - at(y) || x.rank - y.rank).map((t) => el("tr", {},
       el("th", { scope: "row" }, t.team), el("td", { class: id === "strength" ? "on" : "" }, t.strength.toFixed(1)),
-      ...t.metrics.map((m) => el("td", { class: id === m.id ? "on" : "", title: m.value }, String(m.rank))))));
+      ...t.metrics.map((m) => el("td", { class: id === m.id ? "on" : "" }, String(m.rank))))));
     heads.forEach(([h, k]) => h.setAttribute("aria-sort", k === id ? "ascending" : "none"));
   };
   const head = (id, name) => { const h = el("th", { scope: "col" }, el("button", { type: "button", onclick: () => sort(id) }, name)); heads.push([h, id]); return h; };
-  const compare = el("details", { class: "pw-compare" }, el("summary", {}, "Compare all 30 teams by metric"),
+  const compare = el("details", { class: "pw-compare" }, el("summary", {}, "Compare all 30 teams by category"),
     el("p", {}, "League rank in each. Tap a heading to sort."),
     el("div", { class: "wins-wrap" }, el("table", { class: "wins" }, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Team"),
       head("strength", "Strength"), ...cols.map((m) => head(m.id, m.name)))), body)));
@@ -3189,7 +3188,7 @@ function renderPower(p) {
   return el("div", { class: "pw-wrap" }, el("ol", { class: "pw" }, ...p.teams.slice(0, 10).map(row)), rest, more, compare,
     el("p", { class: "aw-check" }, `At this point in ${c.seasons} past seasons, the eventual champion was in its top three ${c.ours} times, against ${c.record} for the standings and ${c.margin} for scoring margin.`),
     p.profile ? el("details", { class: "pw-compare pw-eras" }, el("summary", {}, "What champions were good at, by era"),
-      el("p", {}, "Champions in the league's top ten at each. Only recent honors move the ranking."),
+      el("p", {}, "Champions in the league's top ten at each."),
       el("div", { class: "wins-wrap" }, el("table", { class: "wins" },
         el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Top ten in"), ...p.profile.eras.map((e) => el("th", { scope: "col" }, e.name)))),
         el("tbody", {}, ...p.profile.rows.map((r) => el("tr", {}, el("th", { scope: "row" }, r.name),

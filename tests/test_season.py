@@ -130,6 +130,20 @@ def test_honors_come_from_earlier_seasons():
     assert W.honors(won, [2], 2021) == 2 and W.honors({}, [1], 2020) == 0
 
 
+def test_the_page_doesnt_give_the_recipe():
+    """Teams are compared in broad categories; what moves the number isn't listed."""
+    from engine import power as W
+    names = [n for n, _ in W.CATEGORIES]
+    assert len(names) <= 6 and any(len(c) > 1 for _, c in W.CATEGORIES)
+    page = (ROOT / "web" / "index.html").read_text()
+    body = page[page.index("function renderPower("):].split("\nfunction ")[0]
+    assert "counts" not in body and "m.value" not in body
+    source = (ROOT / "engine" / "power.py").read_text()
+    text = source[source.index("def method("):source.index("def at_this_point(")]
+    for word in ("BLOWOUT", "HONORS", "All-NBA", "All-Defensive", "capped", "COST", "Four things", "four things"):
+        assert word not in text, word
+
+
 def test_out_for_the_season():
     import sqlite3
     from engine import injuries as J
