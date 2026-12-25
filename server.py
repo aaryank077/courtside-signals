@@ -25,6 +25,8 @@ Routes:
     GET /api/live          JSON: today's live scores (ESPN, shared 30-second cache; engine/live.py)
 """
 
+import gzip
+import hashlib
 import json
 import math
 import os
@@ -115,6 +117,10 @@ def _new_day(saved_at):
     return day(saved_at) != day(time.time())
 
 
+_PACKED = {}          # name -> (body, that body gzipped): big ones aren't compressed again for every visitor
+_PAGE = {}            # the page itself: {"at": when it changed, "body", "gzip", "tag"}
+COMPARED = {}         # (player, season, player, season) -> the shot comparison
+COMPARED_MAX = 200
 _LEADERS_CACHE = {}   # (stat, who, scope, per) -> (built at, board); boards are rebuilt after 10 minutes
 
 
@@ -124,6 +130,8 @@ def _forget():
     frames.clear()
     MEMO.clear()
     _LEADERS_CACHE.clear()
+    _PACKED.clear()
+    COMPARED.clear()
     handlers._COACH_CACHE.clear()
     roster._cache.update(ts=0.0, current=None)
     for f in vars(parser).values():
@@ -146,6 +154,8 @@ def _adopt(path):
             _LEADERS_CACHE[SCORING] = (FOREVER, data)
         elif name == "shot_players":
             _LEADERS_CACHE[name] = (FOREVER, data)
+        elif name == "shot_ideas":
+            COMPARED.update({tuple(pair): body for pair, body in data})
         elif name == "status" and not dbsync.ready.is_set():
             _LEADERS_CACHE["home_status"] = (FOREVER, data)
 
@@ -173,7 +183,25 @@ def _first_screen():
     from engine import leaders, refresh, shots
     with _db() as conn:
         return {"shot_players": shots.shot_players(conn), "standings": leaders.standings(conn), "scoring": leaders.board(conn, *SCORING),
-                "status": {"data_through": refresh.data_through(conn)}}
+                "status": {"data_through": refresh.data_through(conn)}, "shot_ideas": _shot_ideas(conn)}
+
+
+def _shot_ideas(conn):
+    """The shot tool's suggested pairs (SC_IDEAS on the page), compared:
+    [[[player, season, player, season], comparison]]. One without a chart is left out."""
+    from engine import roster, shots
+    listed = re.search(r"const SC_IDEAS = (\[.*?\]);", (WEB_DIR / "index.html").read_text(), re.S)
+    people, out = {p["full_name"]: p for p in roster.get_players()}, []
+    for a, a_season, b, b_season in json.loads(listed.group(1)) if listed else []:
+        if a not in people or b not in people:
+            continue
+        side = lambda name, season: (people[name], None if season == "career" else season)
+        try:
+            body = shots.compare(conn, side(a, a_season), side(b, b_season))
+        except shots.NoShots:
+            continue
+        out.append([[str(people[a]["id"]), a_season, str(people[b]["id"]), b_season], body])
+    return out
 
 
 def _while_loading(path, question=None):
@@ -451,6 +479,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/" or path.endswith(".html"):
             self.send_header("Cache-Control", "no-cache")
+        elif path.startswith("/img/"):
+            self.send_header("Cache-Control", "public, max-age=86400")
         super().end_headers()
 
     def do_GET(self):
@@ -467,8 +497,15 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _route(self):
         url = urlparse(self.path)
+        if url.path in ("/", "/index.html"):
+            return self._page()
         if url.path == "/api/status":
             return self._json(200, _status())
+        if url.path == "/api/shot_compare":
+            qs = parse_qs(url.query)
+            pair = tuple((qs.get(k) or ["career" if k in ("as", "bs") else ""])[0] for k in ("a", "as", "b", "bs"))
+            if pair in COMPARED:        # worked out before, here or by the daily job
+                return self._json(200, COMPARED[pair])
         if url.path.startswith("/api/") and url.path != "/api/live" and not dbsync.ready.is_set():
             asked = (parse_qs(url.query).get("q") or [""])[0].strip()[:300]
             status, body = _while_loading(url.path, asked)
@@ -502,18 +539,19 @@ class Handler(SimpleHTTPRequestHandler):
             # everyone since 1996-97, sent once; the picker filters as you type
             hit = _LEADERS_CACHE.get("shot_players")
             if hit and time.time() - hit[0] < 24 * 3600:
-                return self._json(200, hit[1])
+                return self._json(200, hit[1], keep="shot_players")
             from engine import shots
             with _db() as conn:
                 body = shots.shot_players(conn)
             _LEADERS_CACHE["shot_players"] = (time.time(), body)
-            return self._json(200, body)
+            return self._json(200, body, keep="shot_players")
 
         if url.path == "/api/shot_compare":
             # two players' shooting; a season each, or "career" (since 1996-97)
             qs = parse_qs(url.query)
             arg = lambda k: (qs.get(k) or [""])[0]
             from engine import roster, shots
+            version = MEMO.version          # changes when a new database arrives
             by_id = {p["id"]: p for p in roster.get_players()}
             try:
                 sides = []
@@ -538,20 +576,24 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 traceback.print_exc()
                 return self._json(500, {"error": "Couldn't compare those two."})
+            if dbsync.URL and version == MEMO.version:      # without a URL, charts can still be fetched during the day
+                while len(COMPARED) >= COMPARED_MAX:
+                    COMPARED.pop(next(iter(COMPARED)), None)
+                COMPARED[pair] = body
             return self._json(200, body)
 
         if url.path == "/api/primes":
             # every star's seasons in pieces; the page weighs and ranks them
             hit = _LEADERS_CACHE.get("primes")
             if hit and time.time() - hit[0] < 3600:
-                return self._json(200, hit[1])
+                return self._json(200, hit[1], keep="primes")
             from engine import primes
             with _db() as conn:
                 body = primes.payload(conn)
             if body is None:
                 return self._json(404, {"error": "Primes aren't built yet: run seed.py --advanced bballref.zip."})
             _LEADERS_CACHE["primes"] = (time.time(), body)
-            return self._json(200, body)
+            return self._json(200, body, keep="primes")
 
         if url.path == "/api/leaders/catalog":
             from engine import leaders
@@ -650,16 +692,51 @@ class Handler(SimpleHTTPRequestHandler):
             traceback.print_exc()
             self._json(500, {"error": "Something went wrong answering that."})
 
-    def _json(self, status, body, headers=None):
-        data = json.dumps(body, ensure_ascii=False, default=str, separators=(",", ":")).encode()
+    def _page(self):
+        """The search page, gzipped once per change: not every host compresses it.
+        A browser that already has this version is told so, and downloads nothing."""
+        file = WEB_DIR / "index.html"
+        at = file.stat().st_mtime_ns
+        page = dict(_PAGE)
+        if page.get("at") != at:
+            body = file.read_bytes()
+            page = {"at": at, "body": body, "gzip": gzip.compress(body, 9), "tag": f'W/"{hashlib.sha256(body).hexdigest()[:16]}"'}
+            _PAGE.update(page)
+        self._replied = True
+        have = [t.strip().removeprefix("W/") for t in (self.headers.get("If-None-Match") or "").split(",")]
+        same = page["tag"].removeprefix("W/") in have
+        self.send_response(304 if same else 200)
+        self.send_header("ETag", page["tag"])
+        self.send_header("Vary", "Accept-Encoding")
+        if same:
+            return self.end_headers()
+        data = page["body"]
+        if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            data = page["gzip"]
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _json(self, status, body, headers=None, keep=None):
+        """keep: a name for a big body that's the same for everyone, to hold on to it compressed."""
+        zipped = "gzip" in (self.headers.get("Accept-Encoding") or "")
+        kept = _PACKED.get(keep) if keep and zipped else None
+        if kept and kept[0] is body:
+            data = kept[1]
+        else:
+            data = json.dumps(body, ensure_ascii=False, default=str, separators=(",", ":")).encode()
+            zipped = zipped and len(data) > 1_400           # below that it's one packet either way
+            if zipped:
+                data = gzip.compress(data, compresslevel=6)
+                if keep:
+                    _PACKED[keep] = (body, data)
         self._replied = True
         self.send_response(status)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
-        # big bodies (the primes data, projections) go gzipped when the browser takes it
-        if len(data) > 20_000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
-            import gzip
-            data = gzip.compress(data, compresslevel=6)
+        if zipped:
             self.send_header("Content-Encoding", "gzip")
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Type", "application/json; charset=utf-8")

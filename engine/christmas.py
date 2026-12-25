@@ -15,7 +15,12 @@ def _label(year):
 
 def finals(conn):
     """{season: (champion, runner-up)} as team abbreviations: the two teams in
-    each season's last playoff game."""
+    each season's last playoff game. Kept until the playoff games change."""
+    from engine.frames import cached
+    return cached(conn, "finals", ["playoff_games"], lambda: _finals(conn))
+
+
+def _finals(conn):
     p = pd.read_sql("SELECT DISTINCT season_id, game_date, game_id, matchup, wl FROM playoff_games", conn)
     p["season"] = p["season_id"].map(lambda s: _label(int(str(s)[1:])))
     out = {}

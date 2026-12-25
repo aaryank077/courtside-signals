@@ -5,6 +5,7 @@ Offline: synthetic games, and "downloads" from local files.
     venv/bin/python tests/test_deploy.py
 """
 
+import json
 import os
 import sqlite3
 import sys
@@ -315,6 +316,78 @@ def test_no_database_is_an_error_not_a_dropped_connection():
     got = _serve({"COURTSIDE_OFFLINE": "1", "COURTSIDE_DB": str(Path(tempfile.mkdtemp()) / "none.db")},
                  ["/api/standings", "/api/primes"])
     assert all("error" in body for _, body in got.values()) and got["/api/standings"][0] == 500, got
+
+
+class _Reply:
+    """Enough of a request to see what the server sends back."""
+    def __init__(self, path, **headers):
+        import io
+        import server
+        self.sent, self.wfile, self.path = {}, io.BytesIO(), path
+        self.headers = {k.replace("_", "-"): v for k, v in headers.items()}
+        for name in ("_page", "_json", "_route"):
+            setattr(self, name, getattr(server.Handler, name).__get__(self))
+
+    def send_response(self, status):
+        self.status = status
+
+    def send_header(self, k, v):
+        self.sent[k] = v
+
+    def end_headers(self):
+        pass
+
+
+def test_the_page_is_small_and_sent_once():
+    import gzip
+    page = (ROOT / "web" / "index.html").read_bytes()
+    plain, zipped = _Reply("/"), _Reply("/", Accept_Encoding="gzip, br")
+    plain._route(), zipped._route()
+    assert plain.wfile.getvalue() == page and "Content-Encoding" not in plain.sent
+    body = zipped.wfile.getvalue()
+    assert gzip.decompress(body) == page and len(body) < len(page) / 3 and zipped.sent["Content-Length"] == str(len(body))
+    again = _Reply("/", If_None_Match=zipped.sent["ETag"])
+    again._route()
+    assert again.status == 304 and not again.wfile.getvalue()
+    stale = _Reply("/", If_None_Match='W/"old"')
+    stale._route()
+    assert stale.status == 200
+
+
+def test_big_bodies_are_kept_compressed_until_they_change():
+    import gzip
+    import server
+    server._PACKED.clear()
+    for body in ({"x": ["a"] * 2000}, {"x": ["b"] * 2000}):
+        for _ in range(2):
+            r = _Reply("/api/primes", Accept_Encoding="gzip")
+            r._json(200, body, keep="t")
+            assert json.loads(gzip.decompress(r.wfile.getvalue())) == body
+        plain = _Reply("/api/primes")
+        plain._json(200, body, keep="t")
+        assert json.loads(plain.wfile.getvalue()) == body and "Content-Encoding" not in plain.sent
+    server._PACKED.clear()
+
+
+def test_suggested_comparisons_are_ready_before_the_database():
+    import server
+    was = dbsync.ready.is_set()
+    dbsync.ready.clear()
+    try:
+        server.COMPARED[("1", "career", "2", "career")] = {"type": "shot_compare"}
+        for query in ("a=1&as=career&b=2&bs=career", "a=1&b=2"):
+            r = _Reply("/api/shot_compare?" + query)
+            r._route()
+            assert r.status == 200 and json.loads(r.wfile.getvalue()) == {"type": "shot_compare"}
+        r = _Reply("/api/shot_compare?a=1&as=2015-16&b=2&bs=career")
+        r._route()
+        assert r.status == 503
+        server._forget()
+        assert not server.COMPARED, "new data drops them"
+    finally:
+        server.COMPARED.clear()
+        if was:
+            dbsync.ready.set()
 
 
 def test_render_needs_no_settings():

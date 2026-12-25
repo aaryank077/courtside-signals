@@ -127,8 +127,9 @@ class Tail:
 
 
 def _crossing(cum, target):
-    hit = np.nonzero(cum >= target)[0]
-    return int(hit[0]) + 1 if len(hit) else None   # season of career (1 = rookie year)
+    hit = cum >= target
+    first = int(hit.argmax())
+    return first + 1 if hit[first] else None   # season of career (1 = rookie year)
 
 
 NEIGHBORS = 30
@@ -174,11 +175,9 @@ def _project(p, n, finished, rng):
     shift = p["raw"] - c
     if not comps or c <= 0:
         return [p["cum"] + shift] * n
-    out = []
-    for i in rng.integers(0, len(comps), n):
-        f = comps[i]
-        out.append(np.concatenate([p["cum"], f["cum"][k:] * (c / f["cum"][k - 1])]) + shift)
-    return out
+    # the same few careers are drawn over and over: work each path out once
+    paths = [np.concatenate([p["cum"], f["cum"][k:] * (c / f["cum"][k - 1])]) + shift for f in comps]
+    return [paths[i] for i in rng.integers(0, len(comps), n)]
 
 
 _SETUP_MEMO = {}

@@ -171,7 +171,10 @@ def player_titles(conn, player_id):
                         conn, params=[player_id])
     if games.empty or champs.empty:
         return champs.iloc[0:0]
-    games["date"] = pd.to_datetime(games["game_date"], format="mixed")
+    try:        # naming the format is many times faster than working each date out
+        games["date"] = pd.to_datetime(games["game_date"], format="%b %d, %Y")
+    except ValueError:
+        games["date"] = pd.to_datetime(games["game_date"], format="mixed")
     last = games.sort_values("date").groupby("season_id").tail(1)
     last = last.assign(season=last["season_id"].map(lambda s: _label(int(str(s)[1:]))),
                        team=last["matchup"].str[:3])

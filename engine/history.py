@@ -263,9 +263,10 @@ def season_rates(games, seasons, line):
     the stats were recorded, and who had the most such games."""
     hits = matches(games, line)
     recorded = set(covered(seasons, line)["season"])
+    by_season = dict(tuple(hits.groupby("season")))
     rows = []
     for _, sea in seasons.iterrows():
-        mine = hits[hits["season"] == sea["season"]]
+        mine = by_season.get(sea["season"], hits.iloc[:0])
         top = mine["player_name"].value_counts()
         team_games = sea["team_games"] or 0
         rows.append({"season": sea["season"], "games": len(mine),

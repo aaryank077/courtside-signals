@@ -99,6 +99,40 @@ def test_only_offers_what_is_there():
     assert row[5:] == [["2015-16"], 1], row
 
 
+def test_hexes_match_counting_one_shot_at_a_time():
+    import math
+    import numpy as np
+    import pandas as pd
+    from engine import shots as S
+    rng = np.random.default_rng(1)
+    side = lambda n: pd.DataFrame({"loc_x": rng.integers(-250, 251, n), "loc_y": rng.integers(-40, 420, n), "pts": rng.choice([0, 2, 3], n)})
+    a, b = side(3000), side(2000)
+
+    def slow(shots, radius):
+        out = {}
+        for x, y, pts in shots[shots["loc_y"] <= S.COURT_MAX_Y].itertuples(index=False):
+            qf, rf = (math.sqrt(3) / 3 * x - y / 3) / radius, (2 / 3 * y) / radius
+            cy = -qf - rf
+            rx, ry, rz = round(qf), round(cy), round(rf)
+            dx, dy, dz = abs(rx - qf), abs(ry - cy), abs(rz - rf)
+            if dx > dy and dx > dz:
+                rx = -ry - rz
+            elif dy <= dz:
+                rz = -rx - ry
+            n, p = out.get((rx, rz), (0, 0))
+            out[rx, rz] = n + 1, p + pts
+        return out
+    for radius in (S.HEX_RADIUS, 32):
+        want_a, want_b = slow(a, radius), slow(b, radius)
+        got = S.compare_hexes(a, b, radius=radius)
+        keys = [k for k in dict.fromkeys([*want_a, *want_b]) if want_a.get(k, (0, 0))[0] + want_b.get(k, (0, 0))[0] >= 3]
+        assert len(got) == len(keys) > 20
+        for k, h in zip(keys, got):
+            na, pa = want_a.get(k, (0, 0))
+            assert h["a_fga"] == na and h["b_fga"] == want_b.get(k, (0, 0))[0] and h["a_pps"] == (round(pa / na, 2) if na else None), (k, h)
+            assert h["x"] == round(radius * math.sqrt(3) * (k[0] + k[1] / 2), 1), (k, h)
+
+
 if __name__ == "__main__":
     import traceback
     failed = 0
