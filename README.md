@@ -1,7 +1,6 @@
 # Courtside
 
-**Try it: [courtside-signals.onrender.com](https://courtside-signals.onrender.com/)**
-(free hosting: if it has been asleep, the first load takes a minute or two)
+**Try it: [courtside-signals.cloud.run](https://courtside-signals.cloud.run)**
 
 [![CI](https://github.com/aaryank077/courtside-signals/actions/workflows/ci.yml/badge.svg)](https://github.com/aaryank077/courtside-signals/actions/workflows/ci.yml)
 
