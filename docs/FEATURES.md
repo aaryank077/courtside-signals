@@ -14,6 +14,7 @@ Every question category with examples, the filters that work across them, and ho
 | `league_leaders` | Who leads the league in assists among players averaging 30+ minutes? |
 | `compare_players` | Curry vs Luka points per game · Scottie Pippen vs Kawhi Leonard (with career honors) |
 | `without` | Lakers without Luka · Warriors with and without Curry last season |
+| `former_teams` | LeBron record against former teams · How does Durant do vs his old teams? |
 | `series_recap` | What decided the 2026 Finals? · Lakers vs Timberwolves playoff recap |
 | `expansion` | How do expansion teams do in their first season? · How do relocated teams do? |
 | `christmas` | How many Finals rematches have been played on Christmas? |

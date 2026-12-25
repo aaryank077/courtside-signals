@@ -112,6 +112,29 @@ def test_record_without():
         handlers.DB_PATH = old
 
 
+def test_former_teams():
+    path = Path(tempfile.mkdtemp()) / "t.db"
+    conn = sqlite3.connect(path)
+    from schema import CREATE_GAMES_TABLE
+    conn.execute(CREATE_GAMES_TABLE)
+    # CLE, then MIA, then back to CLE: Cleveland is a former team only in between
+    for n, (sid, day, match, wl) in enumerate([
+            ("22009", "Nov 01, 2009", "CLE @ MIA", "W"), ("22010", "Dec 02, 2010", "MIA @ CLE", "W"),
+            ("22010", "Dec 05, 2010", "MIA vs. CLE", "L"), ("22010", "Dec 07, 2010", "MIA vs. BOS", "W"),
+            ("22014", "Dec 25, 2014", "CLE @ MIA", "L")]):
+        conn.execute("INSERT INTO games (game_id, player_id, player_name, season_id, game_date, matchup, wl, pts, reb, ast) "
+                     "VALUES (?, 2544, 'LeBron James', ?, ?, ?, ?, 20, 5, 5)", (f"g{n}", sid, day, match, wl))
+    conn.commit()
+    conn.close()
+    old, handlers.DB_PATH = handlers.DB_PATH, path
+    try:
+        r = handlers.former_teams({"player": "LeBron James"})
+        assert r["answer"] == "LeBron James's teams are 1-2 against his former teams.", r["answer"]
+        assert sorted(zip(r["table"]["w"], r["table"]["l"])) == [(0, 1), (1, 1)], r["table"]
+    finally:
+        handlers.DB_PATH = old
+
+
 if __name__ == "__main__":
     import traceback
     failed = 0

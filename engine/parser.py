@@ -664,6 +664,24 @@ def _without(q):
     return params
 
 
+@rule("former_teams",
+      words=(
+       "a against all average averages been club clubs did do does ex facing faced former games had has have how in is "
+       "lose losing lost much often old played playing plays ppg points previous prior record records s "
+       "scoring stats team teams the they time versus vs was well what when win wins winning won"))
+def _former_teams(q):
+    """"LeBron's record against his former teams", "how does Durant do vs his old teams?"."""
+    if not q.one_player() or not q.has(r"\b(former|old|ex|previous|prior)( \w+)? (teams?|clubs?)\b") \
+            or not q.has(r"\b(against|vs|versus|facing|faced|playing|plays|played|face|beat)\b") or q.x["pairs"]:
+        return None
+    params = {"player": q.player}
+    if q.x["season"]:
+        params["season"] = q.x["season"]
+    if q.team:
+        params["team"] = q.team
+    return params
+
+
 @rule("expansion",
       words=(
        "a after all are been best better cities city did do does ever every expansion fare few first franchise "

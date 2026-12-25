@@ -1840,6 +1840,65 @@ def without(params):
     return {**out, "data": {}}
 
 
+def former_teams(params):
+    """A player's record and scoring against teams he used to play for: every
+    regular-season game against a franchise he had already left. A team he went
+    back to doesn't count while he was there again.
+
+    params: player, optional season, team (only that former team).
+    """
+    player, df = _player_games({"player": params["player"]})
+    name = player["full_name"]
+    with _connect() as conn:
+        try:        # a franchise keeps its id when it moves or is renamed
+            ids = {(t, s): i for t, s, i in conn.execute("SELECT DISTINCT team, season, team_id FROM team_games")}
+        except Exception:
+            ids = {}
+        nick = _nicks(conn)
+    own, other = df["matchup"].str[:3], df["matchup"].str[-3:]
+    key = lambda t, s: ids.get((t, s), t)
+    df = df.assign(mine=[key(t, s) for t, s in zip(own, df["season"])], opp=[key(t, s) for t, s in zip(other, df["season"])],
+                   abbr=other)
+    been, former = [], []
+    for mine, opp in zip(df["mine"], df["opp"]):        # oldest first
+        if mine not in been:
+            been.append(mine)
+        former.append(opp in been and opp != mine)
+    if len(been) < 2:
+        raise QueryError(f"{name} has only played for one team.")
+    faced = df[former]
+    if params.get("season"):
+        faced = faced[faced["season"] == params["season"]]
+    if params.get("team"):
+        faced = faced[faced["abbr"] == params["team"].upper()]
+    if faced.empty:
+        raise QueryError(f"{name} hasn't played a former team{' ' + _when(params['season']) if params.get('season') else ' yet'}.")
+    rest = df[~pd.Series(former, index=df.index)]
+    rec = lambda d: (int((d["wl"] == "W").sum()), int((d["wl"] == "L").sum()))
+    w, l = rec(faced)
+    rows = []
+    for opp, g in faced.groupby("opp", sort=False):
+        a, b = rec(g)
+        rows.append({"former_team": nick(g["abbr"].iloc[-1], g["season"].iloc[-1]), "gp": len(g), "w": a, "l": b,
+                     "win_pct": round(a / len(g), 3), "ppg": round(g["pts"].mean(), 1), "rpg": round(g["reb"].mean(), 1),
+                     "apg": round(g["ast"].mean(), 1)})
+    table = pd.DataFrame(rows).sort_values("gp", ascending=False).reset_index(drop=True)
+    when = f" {_when(params['season'])}" if params.get("season") else ""
+    analysis = []
+    if len(table) > 1:
+        analysis.append("By team: " + ", ".join(f"{r.w}-{r.l} against the {r.former_team}" for r in table.itertuples()) + ".")
+    if not params.get("season") and not params.get("team"):
+        unmet = [nick(own[df["mine"] == t].iloc[-1], df["season"][df["mine"] == t].iloc[-1]) for t in been
+                 if t != df["mine"].iloc[-1] and t not in set(faced["opp"])]
+        if unmet:
+            analysis.append(f"He hasn't played the {' or the '.join(unmet)} since leaving.")
+    rw, rl = rec(rest)
+    analysis.append(f"He averaged {faced['pts'].mean():.1f} points in those games, against {rest['pts'].mean():.1f} in all others."
+                    + (f" His teams won {_rate(w / (w + l))} of them and {_rate(rw / (rw + rl))} of the rest." if w + l and rw + rl else ""))
+    return {"answer": f"{name}'s teams are {w}-{l} against his former teams{when}.", "analysis": analysis, "table": table,
+            "data": {"wins": w, "losses": l}}
+
+
 def expansion(params):
     """How new teams (or, kind "relocated", moved teams) did in their first
     years (engine/franchises.py)."""
@@ -4138,6 +4197,7 @@ HANDLERS = {
     "compare_at_age": compare_at_age,
     "record": record,
     "without": without,
+    "former_teams": former_teams,
     "expansion": expansion,
     "christmas": christmas,
     "series_recap": series_recap,

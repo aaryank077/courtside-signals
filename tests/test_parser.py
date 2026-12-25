@@ -33,6 +33,8 @@ PARSE_CASES = [
     ("Lakers record without Luka Doncic", "without", {"player": "Luka Dončić", "team": "LAL"}),
     ("How do the Lakers do without Luka?", "without", {"player": "Luka Dončić", "team": "LAL"}),
     ("How do expansion teams do in their first season?", "expansion", {}),
+    ("lebron record against former teams", "former_teams", {"player": "LeBron James"}),
+    ("How does Durant do vs his old teams?", "former_teams", {"player": "Kevin Durant"}),
     ("How do relocated teams do?", "expansion", {"kind": "relocated"}),
     ("How many Finals rematches have been played on Christmas?", "christmas", {}),
     ("What decided the 2016 Finals?", "series_recap", {"season": "2015-16"}),
