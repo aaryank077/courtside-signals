@@ -134,6 +134,8 @@ def run(conn):
         _step("stats.nba.com update", lambda: _from_nba(conn))
         # it can answer the small test and then time out on the games themselves
         source = "nba" if _nba_games_today(conn) and not behind(conn) else None
+        if source is None:
+            _nba.update(at=time.time(), ok=False)     # so building the stories doesn't ask it again
     if source is None:
         from engine import boxscores
         with without_nba():
