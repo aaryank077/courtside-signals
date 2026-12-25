@@ -182,6 +182,90 @@ def _ambiguous_names():
             if k not in last and k not in NOT_NAMES | STOPWORDS}
 
 
+@lru_cache(maxsize=1)
+def _surname_teams():
+    """{full name: (team now, every team he's played for)} for the players in
+    _shared_surnames; the team now is None for someone not playing this season."""
+    import sqlite3
+    from engine.handlers import DB_PATH
+    wanted = {n for names in _shared_surnames().values() for _, n, _ in names}
+    ids = {p["id"]: p["full_name"] for p in roster.get_players() if p["full_name"] in wanted}
+    current, out = roster.current_season(), {}
+    try:
+        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            for pid, name in ids.items():
+                rows = conn.execute("SELECT substr(matchup, 1, 3), season_id, game_date FROM games WHERE player_id = ?", (pid,)).fetchall()
+                if not rows:
+                    continue
+                last = max(s for _, s, _ in rows)
+                months = "Oct Nov Dec Jan Feb Mar Apr May Jun Jul Aug Sep".split()
+                now = max((r for r in rows if r[1] == last), key=lambda r: (months.index(r[2][:3]) if r[2][:3] in months else 0, r[2]))[0]
+                out[name] = (now if pid in current else None, {t for t, _, _ in rows})
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
+    return out
+
+
+def _by_team(text, covered, teams):
+    """A shared surname with a team right beside it ("Thompson, Pistons",
+    "the Pistons' Thompson") is that team's player, however famous another one
+    is: [(position, full name)], the covered positions, and the teams that only
+    said who (not an opponent). "Thompson vs Pistons" has a word between them,
+    so it's left alone."""
+    names, used = [], []
+    for m in re.finditer(r"[a-z]+", text) if teams else ():
+        shared = _shared_surnames().get(m.group())
+        span = set(range(m.start(), m.end()))
+        if not shared or span & covered or m.group() in NOT_NAMES | STOPWORDS:
+            continue
+        near = [f for f in teams if f["start"] - m.end() == 1 or m.start() - f["end"] == 1]
+        beside = {f["value"] for f in near}
+        # most career points first, so Jalen before Jaylin; a retired player counts for any team he was on
+        fits = [n for _, n, active in shared for now, ever in [_surname_teams().get(n, (None, set()))]
+                if (now in beside if active else ever & beside)]
+        if fits:
+            names.append((m.start(), fits[0]))
+            covered = covered | span
+            now, ever = _surname_teams()[fits[0]]
+            used += [f for f in near if f["value"] == now or f["value"] in ever]
+    return names, covered, used
+
+
+def news_players(text):
+    """Players named in a headline. A surname alone means someone playing now,
+    and with teams in the headline, someone on one of them ("Thompson scores 22
+    as Rockets beat Suns" is Amen). A shared surname nobody there fits is
+    dropped: no name beats the wrong one."""
+    names, _, _ = _find_players(text)
+    teams, out = {f["value"] for f in _find_phrases(text, set())[0] if f["kind"] == "team"}, []
+    for name in names:
+        surname = normalize(name).split()[-1]
+        shared = _shared_surnames().get(surname)
+        if shared and normalize(name) not in text and normalize(name) not in _nicknamed(text):
+            playing = [n for _, n, active in shared if active]
+            here = [n for n in playing if _surname_teams().get(n, (None,))[0] in teams] if teams else []
+            if teams and _surname_teams():
+                name = name if name in here else here[0] if len(here) == 1 else None
+            elif name not in playing:
+                name = None
+        if name and name not in out:
+            out.append(name)
+    # a surname no one owns ("Murray's 40 lifts Nuggets"): the only one on a team it names
+    for word in re.findall(r"[a-z]+", text) if teams else ():
+        here = [n for n in _ambiguous_names().get(word, []) if _surname_teams().get(n, (None,))[0] in teams]
+        if len(here) == 1 and not any(normalize(n).split()[-1] == word for n in out):
+            out.append(here[0])
+    return out
+
+
+def _nicknamed(text):
+    """Players in the text by nickname ("Klay", "KD"), normalized."""
+    return {normalize(f["value"]) for f in _find_phrases(text, set())[0] if f["kind"] == "player"}
+
+
 DOMINANT_MIN_PTS = 5000   # a shared surname needs a real career behind it to mean one player
 
 
@@ -274,6 +358,9 @@ def _find_players(text):
     names, covered = _find_all_names(text, set(), (4, 3, 2), full)
     found, covered = _find_phrases(text, covered)
     names += [(f["start"], f["value"]) for f in found if f["kind"] == "player"]
+    teamed, covered, used = _by_team(text, covered, [f for f in found if f["kind"] == "team"])
+    found = [f for f in found if f not in used]
+    names += teamed
     more, covered = _find_all_names(text, covered, (2, 1), last)
     names += more
     found = [f for f in found if f["kind"] != "player"]
