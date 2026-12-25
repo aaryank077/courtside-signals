@@ -936,6 +936,36 @@
                  cursor: pointer; }
   .reader .back:hover { color: var(--accent); }
   .reader h1 { font: 600 clamp(34px, 5.4vw, 52px)/1.06 var(--display); letter-spacing: -.02em; margin: 14px 0 0; }
+  .aw { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px; }
+  @media (max-width: 760px) { .aw { grid-template-columns: 1fr; gap: 32px; } }
+  .aw-h { font: 600 24px/1.2 var(--display); margin: 0 0 8px; }
+  .aw ol { list-style: none; margin: 0; padding: 0; }
+  .aw li { display: grid; grid-template-columns: 24px 42px 1fr; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .aw-rank { font: 600 18px/1.3 var(--display); font-variant-numeric: tabular-nums; }
+  .aw-move { font: 600 12px/2 var(--label); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .aw-move.up, .aw-move.new { color: var(--accent); } .aw-move.down { color: var(--error); }
+  .aw-name { all: unset; cursor: pointer; font: 600 17px/1.3 var(--display); } .aw-name:hover { color: var(--accent); }
+  .aw-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .aw-team { font: 600 11px var(--label); color: var(--muted); margin-left: 8px; }
+  .aw li p { margin: 3px 0 0; font: 400 14px/1.45 var(--body); color: var(--muted); }
+  .aw li small { display: block; margin-top: 3px; font: 500 12px/1.4 var(--label); color: var(--text); }
+  .aw-check { font: 400 13px/1.5 var(--body); color: var(--muted); border-top: 1px solid var(--border); padding-top: 12px; }
+  .wins-wrap { overflow-x: auto; margin: 14px 0 10px; }
+  .wins { border-collapse: collapse; width: 100%; min-width: 640px; font: 400 14px/1.3 var(--body); font-variant-numeric: tabular-nums; }
+  .wins th, .wins td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--border); }
+  .wins thead th { font: 600 12px var(--label); color: var(--muted); }
+  .wins tbody th { font-weight: 600; white-space: nowrap; } .wins tbody th img { vertical-align: -6px; margin-right: 8px; }
+  .wins td small { color: var(--muted); }
+  .wins .lv5, .wins .lv4 { color: var(--accent); font-weight: 600; } .wins .lv3 { color: var(--accent); } .wins .lv1 { color: var(--muted); } .wins .lv0 { color: var(--faint); }
+  .tryrow { display: flex; gap: 8px; overflow-x: auto; margin: 14px -14px 0; padding: 2px 14px 6px; scroll-snap-type: x proximity;
+            scroll-padding-left: 14px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .tryrow[hidden] { display: none; }
+  .tryrow::-webkit-scrollbar { display: none; }
+  .tryrow button { flex: none; scroll-snap-align: start; min-height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px;
+                   background: var(--surface); color: var(--text); font: 500 14px var(--body); white-space: nowrap; }
+  .tryrow button:active { border-color: var(--accent); color: var(--accent); }
+  /* rows swipe on a phone: no arrows, and no key hint */
+  @media (pointer: coarse), (max-width: 640px) { .kicker .controls { display: none; } #q-key { display: none; } }
   .story-body ul, .story-body ol { margin: 0 0 18px; padding-left: 22px; max-width: 34em; font: 400 18px/1.65 var(--display); }
   .story-body li { margin: 0 0 8px; }
   .story-body a { color: var(--accent); }
@@ -1025,6 +1055,7 @@
       <button type="button" data-panel="stories" aria-current="true">Stories</button>
       <button type="button" data-panel="shots">Shot comparison</button>
       <button type="button" data-panel="primes">Best primes</button>
+      <button type="button" data-panel="awards">Award races</button>
       <button type="button" data-panel="rarity">How rare?</button>
       <button type="button" data-panel="young">Young players</button>
       <button type="button" data-panel="projections">Projections</button>
@@ -1058,6 +1089,11 @@
     </div>
     <details class="pr-weights" id="pr-weights"><summary>Adjust the weights</summary><div class="pr-groups" id="pr-groups"></div></details>
     <div id="pr-body"><p class="status">Loading…</p></div>
+    </div>
+    <div class="xp-panel" data-panel="awards" hidden>
+      <p class="xp-intro">Our own MVP and Defensive Player of the Year rankings, from what past winners had in common. Updated every
+        morning, with where each player stood a week ago.</p>
+      <div id="aw-body"><p class="status">Loading…</p></div>
     </div>
     <div class="xp-panel" data-panel="rarity" hidden>
       <p class="xp-intro">Type a stat line and see how often it has happened: this season, in history, by whom, and the last time.</p>
@@ -1134,6 +1170,8 @@
       <kbd id="q-key" title="Press / to search">/</kbd>
       <button class="ask" id="go" type="submit">Ask</button>
     </form>
+    <!-- phones: suggestions to swipe through and tap, in place of the rotating placeholder -->
+    <div class="tryrow" id="try" role="group" aria-label="Questions to try" hidden></div>
   </section>
 
   <section class="signals" id="signals" hidden>
@@ -1187,9 +1225,11 @@ window.fetch = async (url, options) => {
 const EXAMPLES = [
   { title: "Players & teams", blurb: "What a player means to his team, and what a team is made of", items: [
     "How much do the Warriors win when Curry takes 10 threes?",
+    "Will the Spurs win 60 games?",
     "What do the Lakers struggle with?",
     "Which team does LeBron lose the most to?" ] },
   { title: "Big nights", blurb: "How rare a stat line is, who does it, and what it costs", items: [
+    "MVP race",
     "How rare is a 40-point triple-double?",
     "Who has the most 40-point games this season?",
     "Luka Dončić usage and turnovers" ] },
@@ -1783,7 +1823,19 @@ renderHistory();
 // The placeholder rotates through the most-asked questions; Tab in an empty box
 // fills in the one showing. The key hint reads "/" away from the box, "Tab" in it.
 const qKey = $("q-key");
+// A phone has no Tab key and little room, so there the box keeps a short prompt
+// and the suggestions become a row under it: swipe to see more, tap to ask.
+const onPhone = window.matchMedia("(pointer: coarse), (max-width: 640px)").matches;
 let suggestions = [input.placeholder], suggestion = 0;
+function showTryRow(questions) {
+  const short = questions.filter((q) => q.length <= 34);       // so the next one shows at the edge
+  $("try").replaceChildren(...(short.length > 2 ? short : questions).map((q) => el("button", { type: "button", onclick: () => askQuestion(q) }, q)));
+  $("try").hidden = false;
+}
+if (onPhone) {
+  input.placeholder = "Ask a stat question";
+  showTryRow(suggestions);
+}
 function syncKeyHint() {
   const focused = document.activeElement === input;
   qKey.hidden = focused && input.value !== "";
@@ -1794,7 +1846,7 @@ input.addEventListener("focus", syncKeyHint);
 input.addEventListener("blur", syncKeyHint);
 input.addEventListener("input", syncKeyHint);
 input.addEventListener("keydown", (e) => {
-  if (e.key === "Tab" && !e.shiftKey && input.value === "" && input.placeholder) {
+  if (e.key === "Tab" && !onPhone && !e.shiftKey && input.value === "" && input.placeholder) {
     e.preventDefault();
     input.value = input.placeholder;
     syncKeyHint();
@@ -1820,6 +1872,7 @@ showStatus();
 fetch("/api/popular").then((r) => r.ok ? r.json() : null).then((d) => {
   if (!d || !Array.isArray(d.questions) || !d.questions.length) return;
   suggestions = d.questions;
+  if (onPhone) { showTryRow(suggestions); return; }
   input.placeholder = suggestions[0];
   setInterval(() => {
     if (input.value !== "" || document.hidden) return;  // nobody sees it while typing
@@ -2431,7 +2484,7 @@ function showQuestion(card, i) {
   const btn = card.querySelector(".q");
   btn.classList.remove("in");
   void btn.offsetWidth;                 // restart the fade
-  btn.textContent = qs[card._at] + " →";
+  btn.textContent = qs[card._at] + "\u00a0→";      // the arrow never wraps alone
   btn.classList.add("in");
   card.querySelectorAll(".qdots button").forEach((d, j) => d.setAttribute("aria-current", j === card._at ? "true" : "false"));
 }
@@ -3038,6 +3091,45 @@ function renderYoung(young) {
     picks, el("div", { class: "yc-frame" }, prev, track, next), dots);
 }
 
+// Our award rankings: rank, movement over a week, and the case in a few pieces.
+// Ranks and reasons only, on purpose: no chances anywhere.
+function renderAwards(a) {
+  if (!a || !a.races) return el("p", { class: "status" }, "Award rankings start once teams have played 10 games.");
+  const move = (p) => {
+    if (!p.was || p.was > 30) return el("span", { class: "aw-move new" }, "new");
+    const d = p.was - p.rank;
+    return el("span", { class: "aw-move" + (d > 0 ? " up" : d < 0 ? " down" : ""), title: `No. ${p.was} a week ago` },
+      d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : "–");
+  };
+  return el("div", {}, el("div", { class: "aw" }, ...a.races.map((r) => el("section", {},
+    el("h2", { class: "aw-h" }, r.name),
+    el("ol", {}, ...r.players.map((p) => el("li", {},
+      el("span", { class: "aw-rank" }, String(p.rank)), move(p),
+      el("div", {}, el("button", { type: "button", class: "aw-name", onclick: () => { showTab("ask"); askQuestion(`${p.player} stats this season`); } },
+        p.player), el("span", { class: "aw-team" }, p.team),
+        el("p", {}, p.why.join(" · ")), p.note ? el("small", {}, p.note) : "")))),
+    el("p", { class: "aw-check" }, r.check)))),
+    el("div", { class: "method-wrap" }, renderMethod(a.method)));
+}
+
+// This season's win totals: a range, and each mark in words
+function renderWins(w) {
+  if (!w || !w.teams) return null;
+  const level = { "Almost certain": 5, "Very likely": 4, "Likely": 3, "Could go either way": 2, "Unlikely": 1, "Long shot": 1, "Very long shot": 0, "Out of reach": 0 };
+  const top = w.teams.filter((t) => w.marks.some((m) => level[t.marks[m]] > 0));
+  return el("section", { class: "proj-group" },
+    el("h2", { class: "kicker" }, el("span", { class: "dot" }), "This season: how many wins?"),
+    el("p", {}, `Each team's rating, played out over the schedule it has left. Teams that could still reach ${w.marks[0]} wins, best first.`),
+    el("div", { class: "wins-wrap" }, el("table", { class: "wins" },
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Team"), el("th", { scope: "col" }, "Now"), el("th", { scope: "col" }, "Projected"),
+        ...w.marks.map((m) => el("th", { scope: "col" }, `${m} wins`)))),
+      el("tbody", {}, ...top.map((t) => el("tr", {},
+        el("th", { scope: "row" }, el("img", { src: `/img/teams/${t.team}.svg`, alt: "", width: 22, height: 22, loading: "lazy" }), t.name.split(" ").pop()),
+        el("td", {}, `${t.w}-${t.l}`), el("td", {}, el("b", {}, String(t.wins)), el("small", {}, ` ${t.low} to ${t.high}`)),
+        ...w.marks.map((m) => el("td", { class: `lv${level[t.marks[m]]}` }, t.marks[m]))))))),
+    renderMethod(w.method));
+}
+
 async function loadProjections() {
   if (projLoaded) return;
   try {
@@ -3052,7 +3144,8 @@ async function loadProjections() {
     if (!res.ok || !data.items) throw new Error();
     projLoaded = true;
     $("xp-young").replaceChildren(renderYoung(data.young) || el("p", { class: "status" }, "No young players to compare yet."));
-    $("proj-body").replaceChildren(...[renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
+    $("aw-body").replaceChildren(renderAwards(data.awards));
+    $("proj-body").replaceChildren(...[renderWins(data.wins), renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
       const items = data.items.filter((it) => it.group === g.id);
       if (!items.length) return null;
       return el("section", { class: "proj-group" },
@@ -3067,7 +3160,7 @@ async function loadProjections() {
 
 // Tabs: Ask (home), Explore (stories, best primes, young players, projections;
 // one section at a time) and Leaders. The hash keeps the place: #explore/primes.
-const XP_PANELS = ["stories", "shots", "primes", "rarity", "young", "projections"];
+const XP_PANELS = ["stories", "shots", "primes", "awards", "rarity", "young", "projections"];
 let xpPanel = "stories";
 function showTab(name, panel) {
   closeStory(false);
@@ -3102,7 +3195,7 @@ function showPanel(panel) {
   if (panel === "primes") loadPrimes();
   if (panel === "shots") loadShotTool();
   if (panel === "rarity") loadRarityTool();
-  if (panel === "young" || panel === "projections") loadProjections();
+  if (["young", "projections", "awards"].includes(panel)) loadProjections();
 }
 document.querySelectorAll("#xp-nav button").forEach((b) => b.addEventListener("click", () => showTab("explore", b.dataset.panel)));
 document.querySelectorAll("[data-xp]").forEach((a) => a.addEventListener("click", (e) => {

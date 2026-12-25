@@ -969,8 +969,8 @@ FIVE_GAMES = 2008                           # the first Christmas with five game
 
 
 def _christmas_finding(conn, today=None):
-    """Finals rematches on Christmas, Christmas games that turned out to be the
-    Finals, and finalists left off the schedule (engine/christmas.py)."""
+    """Finalists who had no Christmas game that season, Finals rematches on the
+    day, and Christmas games that turned out to be the Finals (engine/christmas.py)."""
     from engine import christmas as X
     from engine import recap as R
     from engine.handlers import _nicks
@@ -1011,6 +1011,56 @@ def _christmas_finding(conn, today=None):
     else:
         P(f"The league has put a rematch of June's Finals on Christmas {len(done)} times since {done[0]['year']}.")
 
+    # that same season's finalists: were they on Christmas before anyone knew?
+    recent = [r for r in f["unseen"] if r["year"] >= FIVE_GAMES]
+    seasons = [x for x in f["seasons_done"] if int(x[:4]) >= FIVE_GAMES]
+    early = [r for r in f["unseen"] if r["year"] < FIVE_GAMES]
+    early_n = 2 * (len(f["seasons_done"]) - len(seasons))
+    champs = [r for r in recent if r["role"] == "champion"]
+    others = [r for r in recent if r["role"] != "champion"]
+    named = lambda r: f"the {nick(r['team'], r['season'])} in {r['season']}"
+    both = [x for x in seasons if sum(r["season"] == x for r in recent) == 2]
+    Hd("Finalists the schedule missed")
+    P(f"The Christmas games are picked before the season starts. Since {FIVE_GAMES}, when the league went to five every year, "
+      f"{len(recent)} of {len(seasons) * 2} teams that reached the Finals had no Christmas game that same season.")
+    if champs:
+        P(f"{len(champs)} of them won the title: " + ", ".join(named(r) for r in champs) + "."
+          + (" The runners-up: " + ", ".join(named(r) for r in others) + "." if others else ""))
+    if both:
+        P(f"In {' and '.join(both)}, neither finalist was on the schedule.")
+    P(f"Before {FIVE_GAMES} it was common: {len(early)} of {early_n} finalists weren't on it.")
+    chart = {"type": "bars", "unit": "finalists", "highlight": None,
+             "items": [{"label": f"{d}s", "tick": f"{d}s", "value": sum(d <= r["year"] < d + 10 for r in f["unseen"])}
+                       for d in range(1940, int(CURRENT_SEASON[:4]) + 1, 10)]}
+    blocks.append({"type": "figure", "title": "Finalists with no Christmas game that season, by decade", "chart": chart,
+                   "caption": "Two finalists a season. The 1998-99 season started after Christmas and isn't counted."})
+    o = X.odds(conn)
+    if o and o["top"][False]["teams"] >= 10 and o["top"][True]["teams"] >= 10:
+        no, yes, any_ = o["top"][False], o["top"][True], o["all"][False]
+        share = lambda r, k: f"{r[k] / r['teams']:.0%}"
+        Hd("Can a snubbed team win it?")
+        P(f"It happens, but not often. Take teams with a top-five record on Christmas morning. {no['teams']} of them had no game "
+          f"that day: {no['finals']} reached the Finals ({share(no, 'finals')}) and {no['titles']} won the title "
+          f"({share(no, 'titles')}). Of the {yes['teams']} that did play, {yes['finals']} reached the Finals "
+          f"({share(yes, 'finals')}) and {yes['titles']} won ({share(yes, 'titles')}).")
+        blocks.append({"type": "figure", "title": "Top-five teams on Christmas morning: how their season ended",
+                       "chart": {"type": "pairs", "then": "no game", "now": "had a game", "shared": True,
+                                 "items": [{"label": "Reached the Finals, %", "then": round(100 * no["finals"] / no["teams"]),
+                                            "now": round(100 * yes["finals"] / yes["teams"])},
+                                           {"label": "Won the title, %", "then": round(100 * no["titles"] / no["teams"]),
+                                            "now": round(100 * yes["titles"] / yes["teams"])}]},
+                       "caption": f"{o['seasons']} seasons since {FIVE_GAMES}, by record before December 25. Seasons that started "
+                                  "around Christmas are left out."})
+        P("That doesn't mean the game helps. The league picks teams it expects to be good, and a surprise start is more likely "
+          f"to fade. Counting every team, good or bad, those without a game won {any_['titles']} titles in {any_['teams']} tries, "
+          f"about 1 in {any_['teams'] / max(any_['titles'], 1):.0f}.")
+        if o["snubbed"]:
+            names = [f"the {nick(t, CURRENT_SEASON)}" for t in o["snubbed"]]
+            P(f"This year's top-five {'team' if len(names) == 1 else 'teams'} without a game: {', '.join(names)}.")
+    if lately:
+        P(f"Teams coming off a Finals are easier to spot. Only {len(lately)} of {years * 2} were left off the next Christmas: "
+          + " and ".join(f"the {nick(r['team'], r['last'])} in {r['year']}" for r in lately) + ".")
+
     Hd("Does the champion win again?")
     P(f"Not reliably. June's winner is {won}-{len(done) - won} in those rematches. Champions in general do better: they're "
       f"{f['champ_w']}-{f['champ_l']} on Christmas the season after a title, against anyone.")
@@ -1029,35 +1079,18 @@ def _christmas_finding(conn, today=None):
         P(f"Only {len(prev)} Christmas games in {f['seasons']} seasons turned out to be that season's Finals.{who} "
           f"The team that won on Christmas lost the title in {len(wrong)} of the {len(prev)}.")
 
-    Hd("Finalists who didn't get a game")
-    P(f"Since {FIVE_GAMES}, when the league went to five Christmas games every year, "
-      + (f"{len(lately)} of {years * 2} finalists from the June before were left off: "
-         + " and ".join(f"the {nick(r['team'], r['last'])} in {r['year']}" for r in lately) + "."
-         if lately else "every finalist from the June before has played."))
-    early = [r for r in f["left_out"] if r["year"] < FIVE_GAMES]
-    P(f"It used to be common. Before that, with fewer games on the day, {len(early)} of {f['chances'] - years * 2} missed out, "
-      f"including {sum(r['role'] == 'champion' for r in early)} champions. The last champion without a game was the "
-      f"{(lambda r: nick(r['team'], r['last']))([r for r in f['left_out'] if r['role'] == 'champion'][-1])} in "
-      f"{[r for r in f['left_out'] if r['role'] == 'champion'][-1]['year']}.")
-    chart = {"type": "bars", "unit": "finalists left off", "highlight": None,
-             "items": [{"label": f"{d}s", "tick": f"{d}s", "value": sum(d <= r["year"] < d + 10 for r in f["left_out"])}
-                       for d in range(1940, int(CURRENT_SEASON[:4]) + 1, 10)]}
-    blocks.append({"type": "figure", "title": "Finalists with no Christmas game the next season, by decade", "chart": chart,
-                   "caption": "Two finalists a season. The 1998-99 season started after Christmas and isn't counted."})
     method = [{"title": "Rematches", "text": "A Christmas game between the two teams from the Finals six months earlier, "
                                              "followed by franchise when a team has moved."},
               {"title": "Data", "text": f"{f['games']} games played on December 25 in {f['seasons']} seasons since "
                                         f"{f['first']}, and the last two teams in each season's playoffs."}]
     subjects = [now["champ"], now["other"]] if now else []
-    title = "How often is Christmas a Finals rematch?"
-    big = f"{_nth(len(done) + (1 if now and not now['score'] else 0))}" if now else str(len(done))
-    small = ("Finals rematch on Christmas: " + f"{nick(now['other'], last(now))} against {nick(now['champ'], last(now))}") if now \
-        else f"Finals rematches on Christmas since {done[0]['year']}"
-    headline = (f"June's winner is {won}-{len(done) - won} in Christmas rematches, and only {len(lately)} finalists have been "
-                f"left off since {FIVE_GAMES}.")
+    title = "Which finalists did Christmas miss?"
+    big, small = f"{len(recent)} of {len(seasons) * 2}", f"finalists since {FIVE_GAMES} had no Christmas game that season"
+    headline = (f"{len(recent)} of {len(seasons) * 2} finalists since {FIVE_GAMES} weren't on that season's Christmas schedule"
+                + (f", including {len(champs)} champions." if champs else "."))
     return {"id": "christmas", "subjects": subjects, "kicker": "Christmas", "title": title,
             "banner": {"big": big, "small": small}, "headline": headline, "detail": headline,
-            "ask": "How many Finals rematches have been played on Christmas?", "chart": chart,
+            "ask": "How many finalists didn't play on Christmas?", "chart": chart,
             "article": {"dek": headline, "blocks": blocks, "method": method}}
 
 

@@ -57,3 +57,5 @@ jobs:
         run: python tests/test_shotcharts.py
       - name: Scheduled stories
         run: python tests/test_scheduled.py && python stories.py
+      - name: Season wins and award rankings
+        run: python tests/test_season.py

@@ -57,7 +57,24 @@ def test_christmas_counts():
         [(2002, "AAA", "101-95", False)], f["rematches"]
     assert [(r["year"], r["winner"], r["champ_won"]) for r in f["previews"]] == [(2001, "BBB", False)], f["previews"]
     assert [(r["year"], r["team"], r["role"]) for r in f["left_out"]] == [(2003, "AAA", "runner-up")], f["left_out"]
+    # the same season's finalists: C won in 2002-03 without a Christmas game
+    assert [(r["season"], r["team"], r["role"]) for r in f["unseen"]] == [("2002-03", "CCC", "champion")], f["unseen"]
     assert (f["champ_w"], f["champ_l"], f["chances"]) == (1, 1, 4), f
+
+
+def test_christmas_odds():
+    conn = sqlite3.connect(":memory:")
+    line = (100, 40, 10, 10)
+    _playoffs(conn, [(2010, "2011-06-10", "x1", "AAA", "BBB", line, line)])       # A, left off, beats B, who played
+    rows = [("2010-11", f"2010-11-{i:02d}", *(("AAA", "CCC") if i % 2 else ("BBB", "DDD")), 100, 90) for i in range(1, 25)]
+    _team_games(conn, rows + [("2010-11", "2010-12-25", "BBB", "DDD", 100, 90)])
+    old, christmas.TOP = christmas.TOP, 2
+    try:
+        o = christmas.odds(conn)
+    finally:
+        christmas.TOP = old
+    assert o["top"] == {True: {"teams": 1, "titles": 0, "finals": 1}, False: {"teams": 1, "titles": 1, "finals": 1}}, o
+    assert o["all"][False] == {"teams": 2, "titles": 1, "finals": 1} and o["seasons"] == 1, o
 
 
 def test_recap():

@@ -14,10 +14,12 @@ Every question category with examples, the filters that work across them, and ho
 | `league_leaders` | Who leads the league in assists among players averaging 30+ minutes? |
 | `compare_players` | Curry vs Luka points per game · Scottie Pippen vs Kawhi Leonard (with career honors) |
 | `without` | Lakers without Luka · Warriors with and without Curry last season |
+| `season_wins` | Will the Spurs win 60 games? · How many games will the Lakers win? |
+| `award_race` | MVP race · Who should win DPOY this season? · Where does Luka rank in the MVP race? |
 | `former_teams` | LeBron record against former teams · How does Durant do vs his old teams? |
 | `series_recap` | What decided the 2026 Finals? · Lakers vs Timberwolves playoff recap |
 | `expansion` | How do expansion teams do in their first season? · How do relocated teams do? |
-| `christmas` | How many Finals rematches have been played on Christmas? |
+| `christmas` | How many finalists didn't play on Christmas? · How many Finals rematches have been played on Christmas? |
 | `record_by_opponent` | Which team does LeBron lose the most to? · Which team has LeBron beaten the most · Curry toughest opponent |
 | `defense` | LeBron defensive stats · Wemby defense · Best defenders this season · Best defensive seasons ever · Best defensive player of all time · Lakers defensive rating |
 | `trade` | The Nuggets are trading Aaron Gordon … to the Clippers for Rui Hachimura … · Grade the Aaron Gordon trade · Who won the Hachimura trade |
