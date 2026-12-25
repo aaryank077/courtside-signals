@@ -3158,7 +3158,7 @@ function renderPower(p) {
     el("summary", {}, el("span", { class: "aw-rank" }, String(t.rank)), move(t),
       el("img", { src: `/img/teams/${t.team}.svg`, alt: "", width: 28, height: 28, loading: "lazy" }),
       el("span", { class: "pw-name" }, t.name.split(" ").pop() === "Blazers" ? "Trail Blazers" : t.name.split(" ").pop(), el("small", {}, t.record)),
-      el("b", { class: "pw-n", title: "Strength: 50 is an average team" }, String(t.strength))),
+      el("b", { class: "pw-n", title: "Strength: 50 is an average team" }, t.strength.toFixed(1))),
     el("div", { class: "pw-more" },
       el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "What counts"), el("th", {}), el("th", { scope: "col" }, "Rank"))),
         el("tbody", {}, ...t.metrics.filter((m) => m.counts).map(metric)),
@@ -3172,7 +3172,7 @@ function renderPower(p) {
   const sort = (id) => {
     const at = (t) => (id === "strength" ? t.rank : t.metrics.find((m) => m.id === id).rank);
     body.replaceChildren(...[...p.teams].sort((x, y) => at(x) - at(y) || x.rank - y.rank).map((t) => el("tr", {},
-      el("th", { scope: "row" }, t.team), el("td", { class: id === "strength" ? "on" : "" }, String(t.strength)),
+      el("th", { scope: "row" }, t.team), el("td", { class: id === "strength" ? "on" : "" }, t.strength.toFixed(1)),
       ...t.metrics.map((m) => el("td", { class: id === m.id ? "on" : "", title: m.value }, String(m.rank))))));
     heads.forEach(([h, k]) => h.setAttribute("aria-sort", k === id ? "ascending" : "none"));
   };
