@@ -255,7 +255,7 @@ def build(conn):
     # one number: 50 is an average team, and 10 points is one step (a standard
     # deviation) among every team since FIRST
     usual = rate(whole_seasons, w)
-    strength = lambda score: int(round(min(max(50 + 10 * (score - usual.mean()) / usual.std(), 1), 99)))
+    strength = lambda score: round(float(min(max(50 + 10 * (score - usual.mean()) / usual.std(), 1), 99)), 1)
     t["health"] = -t["missed"]
     place = lambda col: t[col].rank(ascending=False, method="min").astype(int)
     places = {k: place(k) for k in ("net", "whole", "tested", "stars", "form", "health", "threes", "cold")}
