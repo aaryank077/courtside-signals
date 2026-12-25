@@ -5,6 +5,7 @@
     python update.py --publish    # update, then upload to the GitHub release
     python update.py --publish --no-refresh   # upload courtside.db as it is
     python update.py --pack FILE  # update, then write the upload to FILE instead
+    python update.py --shots 20   # also spend 20 minutes adding past seasons' shot charts
     python update.py --pull       # first download the published database if there's none here
 
 .github/workflows/update-data.yml runs `--pull --publish` every day, so nothing
@@ -88,6 +89,14 @@ def _prepare(wanted):
     return prepared.build(wanted, lambda q: server.rules_json(q, server.ask(q)))
 
 
+def shot_games():
+    with sqlite3.connect(DB_PATH, timeout=60) as conn:
+        try:
+            return conn.execute("SELECT COUNT(*) FROM shot_events").fetchone()[0]
+        except sqlite3.Error:
+            return 0
+
+
 def published_today():
     """Whether the database here was already published since 5 a.m. Eastern.
     Previews and prepared answers are redone each day even when no games were played."""
@@ -121,6 +130,15 @@ def main():
             late = refresh.behind(conn)
         print(f"Source: {result['source'] or 'none reachable'}; {result['games']} player-games added; "
               f"data through {result['data_through']}.")
+        if "--shots" in args:
+            # past seasons' shot charts, a few minutes a day until they're all in
+            from engine import shotcharts
+            before = shot_games()
+            with sqlite3.connect(DB_PATH, timeout=60) as conn:
+                left = refresh._step("past shot charts", lambda: shotcharts.backfill(
+                    conn, float(args[args.index("--shots") + 1])))
+            print(f"Shot charts: {shot_games() - before} games added; seasons left: {', '.join(left or []) or 'none'}.")
+            result["games"] += shot_games() - before       # worth publishing
         if late:
             sys.exit("Finished games are missing, so nothing was published.")
         if result["source"] is None and "--publish" in args and "--force" not in args:

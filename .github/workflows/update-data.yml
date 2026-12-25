@@ -20,7 +20,7 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,6 +33,6 @@ jobs:
       - name: Update and publish
         if: github.event_name != 'push'
         # run by hand, it always publishes again (after a change to stories or answers)
-        run: python update.py --pull --publish ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
+        run: python update.py --pull --publish --shots ${{ github.event_name == 'workflow_dispatch' && '90 --force' || '15' }}
         env:
           GH_TOKEN: ${{ github.token }}

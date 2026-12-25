@@ -77,7 +77,7 @@ def parse_month(payload):
         if status == FINAL and not kind.get("completed"):
             status = 1                                       # postponed or suspended
         start = pd.Timestamp(e["date"])
-        row = {"event": e["id"], "day": start.tz_convert("America/New_York").strftime("%Y-%m-%d"),
+        row = {"event": e["id"], "year": e["season"].get("year"), "day": start.tz_convert("America/New_York").strftime("%Y-%m-%d"),
                "start_utc": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "status": status,
                "status_text": kind.get("shortDetail", ""), "arena": comp.get("venue", {}).get("fullName", ""),
                "city": comp.get("venue", {}).get("address", {}).get("city", "")}
@@ -207,7 +207,7 @@ def update_schedule(conn, games, sched):
     """Bring the schedule table's dates, status and scores up to date, and add
     games it doesn't have (the Cup's knockout rounds are set in December)."""
     ids = _team_ids()
-    rows = pd.DataFrame([{**{k: v for k, v in g.items() if k not in ("event", "day")}, "date_est": g["day"],
+    rows = pd.DataFrame([{**{k: v for k, v in g.items() if k not in ("event", "day", "year")}, "date_est": g["day"],
                           "label": "", "home_id": ids.get(g["home"]), "away_id": ids.get(g["away"])}
                          for g in games])
     if len(sched):

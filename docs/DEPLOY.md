@@ -25,6 +25,10 @@ daily job reads ESPN (`engine/boxscores.py`). For the 2026-27 season through
 Nov 15, the ESPN totals matched NBA.com's for all 471 players, with no
 difference in points, assists, steals, blocks or made shots.
 
+Shot charts come from ESPN's play-by-play too (`engine/shotcharts.py`): this season's
+every day, and past seasons back to 2002-03 a few minutes a day until they're all in (90
+minutes when the job is run by hand). The comparison tool only offers what's stored.
+
 ## First time (about 30 minutes)
 
 1. **Merge this branch into `main`.** GitHub only runs scheduled jobs from there.
@@ -90,9 +94,9 @@ server reads ESPN itself each morning, with no GitHub job.
   days without a commit. Any commit prevents it; to restart, use Actions > Update
   data > Enable workflow. The site shows "Newer games haven't been added yet" if data falls behind.
 - **Once or twice a season, optional:** run `venv/bin/python update.py --pull
-  --publish --force` at home. Shot charts and new players' official ids only come from
-  NBA.com. Everything else updates without it. Move your old `courtside.db` aside
-  first, so `--pull` starts from the published copy.
+  --publish --force` at home. New players' official ids only come from NBA.com.
+  Everything else updates without it. Move your old `courtside.db` aside first, so
+  `--pull` starts from the published copy.
 - **After the playoffs:** `seed.py --playoffs`, `--champions` and `--awards`, then
   `update.py --publish`. Playoff games aren't added daily.
 - **Each October:** change `CURRENT_SEASON` in `engine/vocab.py`.

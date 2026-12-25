@@ -147,13 +147,21 @@ def ensure_shot_splits(conn, player_id, season):
 
 def load(conn, player_id, season):
     """(shots with pts and expected pts, zone averages) for a player-season."""
+    from engine import shotcharts
     try:
-        shots = pd.read_sql("SELECT * FROM shots WHERE player_id = ? AND season = ?",
-                            conn, params=(player_id, season))
         zones = pd.read_sql("SELECT * FROM zone_averages WHERE season = ?",
                             conn, params=(season,))
     except Exception:
         raise NoShots(season)
+    try:
+        shots = pd.read_sql("SELECT * FROM shots WHERE player_id = ? AND season = ?",
+                            conn, params=(player_id, season))
+    except Exception:
+        shots = pd.DataFrame()
+    # NBA.com's own chart, unless ESPN's has more of his games by now
+    espn = shotcharts.load(conn, player_id, season)
+    if espn is not None and len(espn) > len(shots) * 1.02:
+        shots = espn
     if shots.empty:
         raise NoShots(season)
     shots["value"] = shots["shot_type"].str[0].astype(int)
@@ -296,6 +304,36 @@ def ensure_career(conn, player_id, pause=0.6):
         time.sleep(pause)
 
 
+MIN_SHOTS = 50          # fewer than this isn't a chart
+COVERED = 0.85          # of his attempts that season; less and it isn't his season
+
+
+def available(conn, player_id=None):
+    """{player id: [seasons with a chart we can show]} from what's stored."""
+    from engine import shotcharts
+    have = shotcharts.counts(conn)
+    try:
+        fga = {(int(p), s): f or 0 for p, s, f in conn.execute(
+            "SELECT player_id, season, SUM(fga) FROM season_totals_all WHERE season >= ? GROUP BY player_id, season",
+            (FIRST_SHOT_SEASON,))}
+    except Exception:
+        fga = {}
+    out = {}
+    for (pid, season), n in have.items():
+        if (player_id is None or pid == player_id) and n >= MIN_SHOTS and n >= COVERED * fga.get((pid, season), 0):
+            out.setdefault(pid, []).append(season)
+    return {p: sorted(s) for p, s in out.items()}
+
+
+def career_from(seasons, have):
+    """The first season a career chart can start from, or None if there's a hole
+    in it. seasons: every season he played since 1996-97; have: those stored.
+    Seasons before ESPN's shots begin can be missing; the chart says so."""
+    if not have:
+        return None
+    return have[0] if all(s in have for s in seasons if s >= have[0]) else None
+
+
 def load_career(conn, player_id):
     """All of a player's stored seasons together; each shot keeps its own
     season's league average, so 'vs league' stays era-fair."""
@@ -309,6 +347,16 @@ def load_career(conn, player_id):
     if not frames:
         raise NoShots("career")
     return pd.concat(frames, ignore_index=True)
+
+
+def _regular(conn, player_id, season):
+    """Whether he shot enough that season for its absence to matter."""
+    try:
+        row = conn.execute("SELECT SUM(fga) FROM season_totals_all WHERE player_id = ? AND season = ?",
+                           (player_id, season)).fetchone()
+    except Exception:
+        return True
+    return row[0] is None or row[0] >= 2 * MIN_SHOTS
 
 
 def hex_keys(shots, radius=HEX_RADIUS):
@@ -420,14 +468,14 @@ def _surname(name):
     return parts[-1] if parts else name
 
 
-def shooting_splits(conn, player_id, season=None):
+def shooting_splits(conn, player_id, season=None, since=None):
     """Attempts a game (FGA, 3PA, FTA) and splits (FG%, 3P%, FT%, true
     shooting) from his game logs: one season, or every season since shot
-    charts began (1996-97) when season is None."""
-    if season:
+    charts began (1996-97), or `since`, when season is None."""
+    if season and not since:
         where, args = "season_id = ?", [int("2" + season[:4])]
     else:
-        where, args = "season_id >= ?", [int("2" + FIRST_SHOT_SEASON[:4])]
+        where, args = "season_id >= ?", [int("2" + (since or FIRST_SHOT_SEASON)[:4])]
     row = conn.execute("SELECT COUNT(*), SUM(fgm), SUM(fga), SUM(fg3m), SUM(fg3a), SUM(ftm), SUM(fta), SUM(pts) "
                        f"FROM games WHERE player_id = ? AND {where}", [player_id, *args]).fetchone()
     gp, fgm, fga, fg3m, fg3a, ftm, fta, pts = row
@@ -457,11 +505,25 @@ def compare(conn, a, b):
     player's splits, five zones (share of shots, FG%, points per shot), the
     hex map of who shoots more where, the hex map of who scores more per shot
     where (spots both used enough), and a short summary."""
-    sides = []
+    sides, since = [], {}
     for player, season in (a, b):
-        shots = _load_side(conn, player["id"], season)
-        if len(shots) < 50:
-            raise NoShots(season or "career")
+        name = player["full_name"]
+        if not season:
+            ensure_career(conn, player["id"])
+            played = [s for s in career_seasons(conn, player["id"]) if _regular(conn, player["id"], s)]
+            have = available(conn, player["id"]).get(player["id"], [])
+            since[player["id"]] = career_from(played, have)
+            if since[player["id"]] is None:
+                raise NoShots(f"{name}'s whole career", have)
+        try:
+            shots = _load_side(conn, player["id"], season)
+        except NoShots:
+            shots = []
+        if len(shots) < MIN_SHOTS:
+            raise NoShots(f"{name} in {season}" if season else f"{name}'s career",
+                          available(conn, player["id"]).get(player["id"], []))
+        if not season:
+            shots = shots[shots["season"] >= since[player["id"]]]
         sides.append((player, season, shots))
     (pa, sa_, A), (pb, sb_, B) = sides
     la, lb = _surname(pa["full_name"]), _surname(pb["full_name"])
@@ -493,14 +555,18 @@ def compare(conn, a, b):
         text += (f"The biggest scoring gap is {AREA_PHRASE[edge['area']]}: {who} gets "
                  f"{max(edge['a_pps'], edge['b_pps']):.2f} points a shot to {min(edge['a_pps'], edge['b_pps']):.2f}. ")
     text = (text[0].upper() + text[1:]).strip()       # the players' overall points per shot are shown on their own
-    label = lambda s: s or f"career since {FIRST_SHOT_SEASON}"
+    def label(p, s):
+        if s:
+            return s
+        first = career_seasons(conn, p["id"])[0]
+        return "career" if first == since[p["id"]] and first > FIRST_SHOT_SEASON else f"career since {since[p['id']]}"
     big = 32
     return {
         "type": "shot_compare",
-        "players": [{"id": pa["id"], "name": pa["full_name"], "short": la, "season": sa_, "label": label(sa_),
-                     "shots": len(A), "pps": round(pa_pps, 2), "splits": shooting_splits(conn, pa["id"], sa_)},
-                    {"id": pb["id"], "name": pb["full_name"], "short": lb, "season": sb_, "label": label(sb_),
-                     "shots": len(B), "pps": round(pb_pps, 2), "splits": shooting_splits(conn, pb["id"], sb_)}],
+        "players": [{"id": pa["id"], "name": pa["full_name"], "short": la, "season": sa_, "label": label(pa, sa_),
+                     "shots": len(A), "pps": round(pa_pps, 2), "splits": shooting_splits(conn, pa["id"], sa_, since.get(pa["id"]) if not sa_ else None)},
+                    {"id": pb["id"], "name": pb["full_name"], "short": lb, "season": sb_, "label": label(pb, sb_),
+                     "shots": len(B), "pps": round(pb_pps, 2), "splits": shooting_splits(conn, pb["id"], sb_, since.get(pb["id"]) if not sb_ else None)}],
         "areas": areas, "text": text,
         "radius": HEX_RADIUS, "hexes": compare_hexes(A, B, min_shots=8 if (sa_ and sb_) else 20),
         "better": {"radius": big, "hexes": [h for h in compare_hexes(A, B, radius=big, min_shots=12 if (sa_ and sb_) else 30)
@@ -509,13 +575,28 @@ def compare(conn, a, b):
 
 
 def shot_players(conn):
-    """Everyone with games since shot charts began, for the tool's picker:
-    [[id, name, first season, last season]], active players first."""
+    """Everyone the tool's picker offers, active players first:
+    [[id, name, first season, last season, active, seasons, career]].
+
+    Where NBA.com can be asked for a missing chart, that's everyone since charts
+    began, and seasons is None (any of them). On a cloud server it's only the
+    players and seasons stored, so nothing offered comes back empty."""
     from engine import roster
     rows = conn.execute("SELECT player_id, MIN(season_id), MAX(season_id) FROM games "
                         "WHERE season_id >= ? GROUP BY player_id", (int("2" + FIRST_SHOT_SEASON[:4]),)).fetchall()
     span = {pid: (lo, hi) for pid, lo, hi in rows}
     lab = lambda sid: f"{int(str(sid)[1:])}-{str(int(str(sid)[1:]) + 1)[-2:]}"
-    out = [[p["id"], p["full_name"], lab(span[p["id"]][0]), lab(span[p["id"]][1]), int(bool(p["is_active"]))]
+    out = [[p["id"], p["full_name"], lab(span[p["id"]][0]), lab(span[p["id"]][1]), int(bool(p["is_active"])), None, 1]
            for p in roster.get_players() if p["id"] in span]
+    if offline():
+        have = available(conn)
+        try:
+            played = {}
+            for pid, season in conn.execute("SELECT player_id, season FROM season_totals_all WHERE season >= ? "
+                                            "GROUP BY player_id, season HAVING SUM(fga) >= ?", (FIRST_SHOT_SEASON, 2 * MIN_SHOTS)):
+                played.setdefault(int(pid), []).append(season)
+        except Exception:
+            played = {}
+        out = [[*r[:5], have[r[0]], int(career_from(played.get(r[0], []), have[r[0]]) is not None)]
+               for r in out if r[0] in have]
     return sorted(out, key=lambda r: (-r[4], r[1]))

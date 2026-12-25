@@ -68,6 +68,10 @@ def _from_nba(conn):
     fresh = gamelogs.refresh_current(conn)
     if fresh:   # the official log has everyone's real id
         conn.execute("DELETE FROM career_totals WHERE player_id >= ?", (TEMP_ID,))
+    elif not _nba_games_today(conn):
+        # it answered the small test but not this. Asking for the rest would
+        # wait out a long timeout on each; ESPN has it all
+        return False
     _step("schedule", lambda: schedule.ensure(conn))
     _step("league history", lambda: history.ensure_season(conn, CURRENT_SEASON))
     _step("season totals", lambda: upcoming.refresh(conn))
@@ -135,7 +139,8 @@ def run(conn):
         with without_nba():
             if _step("ESPN update", lambda: boxscores.refresh(conn)) is not None:
                 source = "espn"
-    from engine import discipline, schedule
+    from engine import discipline, schedule, shotcharts
+    _step("shot locations", lambda: shotcharts.update(conn))
     _step("technical fouls", lambda: discipline.ensure(conn))
     _step("team logos", lambda: schedule.logos(say=lambda *_: None))
     conn.commit()
