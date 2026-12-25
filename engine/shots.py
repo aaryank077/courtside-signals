@@ -16,8 +16,10 @@ which isn't public, so the tracking splits are shown alongside rather than
 folded into one number.
 """
 
+import math
 from datetime import date
 
+import numpy as np
 import pandas as pd
 
 from engine.fetch import _last_refresh, _mark_refreshed, _say, offline, with_retries
@@ -222,7 +224,6 @@ def court_hexes(shots, radius=HEX_RADIUS, prior=HEX_PRIOR):
     toward the player's zone-level figure (prior shots' worth) rather than
     swinging on one make.
     """
-    import math
     s = shots[shots["loc_y"] <= COURT_MAX_Y]
     if s.empty:
         return []
@@ -311,11 +312,11 @@ COVERED = 0.85          # of his attempts that season; less and it isn't his sea
 def available(conn, player_id=None):
     """{player id: [seasons with a chart we can show]} from what's stored."""
     from engine import shotcharts
-    have = shotcharts.counts(conn)
+    have = shotcharts.counts(conn, player_id)
     try:
         fga = {(int(p), s): f or 0 for p, s, f in conn.execute(
-            "SELECT player_id, season, SUM(fga) FROM season_totals_all WHERE season >= ? GROUP BY player_id, season",
-            (FIRST_SHOT_SEASON,))}
+            f"SELECT player_id, season, SUM(fga) FROM season_totals_all WHERE season >= ? {'' if player_id is None else 'AND player_id = ?'} "
+            "GROUP BY player_id, season", (FIRST_SHOT_SEASON,) if player_id is None else (FIRST_SHOT_SEASON, int(player_id)))}
     except Exception:
         fga = {}
     out = {}
@@ -334,19 +335,40 @@ def career_from(seasons, have):
     return have[0] if all(s in have for s in seasons if s >= have[0]) else None
 
 
+CAREER_COLUMNS = ["season", *ZONE_KEY, "shot_type", "loc_x", "loc_y", "made"]
+
+
 def load_career(conn, player_id):
     """All of a player's stored seasons together; each shot keeps its own
-    season's league average, so 'vs league' stays era-fair."""
-    frames = []
-    for season in career_seasons(conn, player_id):
-        try:
-            shots, _ = load(conn, player_id, season)
-        except NoShots:
-            continue
-        frames.append(shots)
-    if not frames:
+    season's league average, so 'vs league' stays era-fair. Read in one go:
+    `load` season by season took a second for a long career."""
+    from engine import shotcharts
+    from engine.frames import cached
+    try:
+        zones = cached(conn, "zone_averages", ["zone_averages"], lambda: pd.read_sql("SELECT * FROM zone_averages", conn))
+    except Exception:
         raise NoShots("career")
-    return pd.concat(frames, ignore_index=True)
+    try:
+        nba = pd.read_sql(f"SELECT {', '.join(CAREER_COLUMNS)} FROM shots WHERE player_id = ?", conn, params=(player_id,))
+    except Exception:
+        nba = pd.DataFrame(columns=CAREER_COLUMNS)
+    have, espn = nba["season"].value_counts(), shotcharts.stored(conn, player_id)
+    seasons = career_seasons(conn, player_id)
+    # NBA.com's own chart, unless ESPN's has more of his games by now (as in `load`)
+    better = [(y, espn[y]) for y in seasons if y in espn and len(espn[y]) and len(espn[y]) > have.get(y, 0) * 1.02]
+    parts = [nba[nba["season"].isin(set(seasons) - {y for y, _ in better})]]
+    if better:
+        parts.append(shotcharts.frame(player_id, better)[CAREER_COLUMNS])
+    parts = [p for p in parts if len(p)]
+    if not parts:
+        raise NoShots("career")
+    shots = pd.concat(parts, ignore_index=True).sort_values("season", kind="stable")
+    shots["value"] = np.where(shots["shot_type"].str.startswith("3"), 3, 2)
+    shots["pts"] = shots["made"].astype(int) * shots["value"]
+    zones["lg_pct"] = zones["fgm"] / zones["fga"].where(zones["fga"] > 0)
+    shots = shots.merge(zones[["season", *ZONE_KEY, "lg_pct"]], on=["season", *ZONE_KEY], how="left")
+    shots["xpts"] = shots["lg_pct"].fillna(0) * shots["value"]
+    return shots
 
 
 def _regular(conn, player_id, season):
@@ -359,23 +381,16 @@ def _regular(conn, player_id, season):
     return row[0] is None or row[0] >= 2 * MIN_SHOTS
 
 
-def hex_keys(shots, radius=HEX_RADIUS):
-    """Axial hex coordinates (q, r) for each shot, the same grid court_hexes uses."""
-    import math
-    x, y = shots["loc_x"].astype(float), shots["loc_y"].astype(float)
-    qs = (math.sqrt(3) / 3 * x - y / 3) / radius
-    rs = (2 / 3 * y) / radius
-    keys = []
-    for qf, rf in zip(qs, rs):
-        cy = -qf - rf
-        rx, ry, rz = round(qf), round(cy), round(rf)
-        dx, dy, dz = abs(rx - qf), abs(ry - cy), abs(rz - rf)
-        if dx > dy and dx > dz:
-            rx = -ry - rz
-        elif dy <= dz:
-            rz = -rx - ry
-        keys.append((rx, rz))
-    return keys
+def _hex_axes(shots, radius):
+    """Axial hex coordinates (q, r) of each shot, as two arrays: the same grid
+    court_hexes uses."""
+    x, y = shots["loc_x"].to_numpy(float), shots["loc_y"].to_numpy(float)
+    qf, rf = (math.sqrt(3) / 3 * x - y / 3) / radius, (2 / 3 * y) / radius
+    cy = -qf - rf
+    rx, ry, rz = np.rint(qf), np.rint(cy), np.rint(rf)
+    dx, dy, dz = np.abs(rx - qf), np.abs(ry - cy), np.abs(rz - rf)
+    move_x = (dx > dy) & (dx > dz)
+    return (np.where(move_x, -ry - rz, rx).astype(int), np.where(~move_x & (dy <= dz), -rx - ry, rz).astype(int))
 
 
 def compare_hexes(a, b, radius=HEX_RADIUS, min_shots=20, prior=15):
@@ -383,17 +398,17 @@ def compare_hexes(a, b, radius=HEX_RADIUS, min_shots=20, prior=15):
     one's attempts, share of his own attempts, points per shot; "more" = share
     gap (a minus b), "better" = points-per-shot gap (a minus b) when both took
     min_shots there, shrunk toward even by prior shots' worth."""
-    import math
     out = {}
     for side, shots in (("a", a), ("b", b)):
         s = shots[shots["loc_y"] <= COURT_MAX_Y]
-        total = len(s)
-        for key, pts in zip(hex_keys(s, radius), s["pts"]):
-            h = out.setdefault(key, {"a_fga": 0, "b_fga": 0, "a_pts": 0.0, "b_pts": 0.0})
-            h[f"{side}_fga"] += 1
-            h[f"{side}_pts"] += float(pts)
+        q, r = _hex_axes(s, radius)
+        spots, first, which = np.unique(q * 10_000 + r, return_index=True, return_inverse=True)
+        fga, pts = np.bincount(which), np.bincount(which, weights=s["pts"].to_numpy(float))
+        for i in np.argsort(first):             # in the order they first come up
+            h = out.setdefault((int(q[first[i]]), int(r[first[i]])), {"a_fga": 0, "b_fga": 0, "a_pts": 0.0, "b_pts": 0.0})
+            h[f"{side}_fga"], h[f"{side}_pts"] = int(fga[i]), float(pts[i])
         for h in out.values():
-            h[f"{side}_total"] = total
+            h[f"{side}_total"] = len(s)
     hexes = []
     for (hq, hr), h in out.items():
         sa = h["a_fga"] / h["a_total"] if h.get("a_total") else 0.0

@@ -250,12 +250,26 @@ def load(conn, player_id, season):
         return None
     if not row:
         return None
-    s = _decode(row[0])
+    return frame(player_id, [(season, _decode(row[0]))])
+
+
+def stored(conn, player_id):
+    """{season: his shots as stored}, for `frame`."""
+    try:
+        return {s: _decode(b) for s, b in conn.execute("SELECT season, body FROM shot_charts WHERE player_id = ?", (int(player_id),))}
+    except Exception:
+        return {}
+
+
+def frame(player_id, seasons):
+    """[(season, shots as stored)] as one frame, with the columns of the `shots`
+    table. Many seasons at once cost little more than one."""
+    s = np.concatenate([x for _, x in seasons])
     basic, area, rng = zones(s["x"], s["y"], s["three"])
     # recorded to the nearest foot: spread within it, or the chart shows a grid
-    spread = np.random.default_rng(int(player_id)).integers(-4, 5, size=(2, len(s)))
+    spread = np.concatenate([np.random.default_rng(int(player_id)).integers(-4, 5, size=(2, len(x))) for _, x in seasons], axis=1)
     return pd.DataFrame({
-        "player_id": int(player_id), "season": season, "game_id": s["event"].astype(str), "period": s["period"].astype(int),
+        "player_id": int(player_id), "season": np.repeat([y for y, _ in seasons], [len(x) for _, x in seasons]).astype(object), "game_id": s["event"].astype(str), "period": s["period"].astype(int),
         "minutes_remaining": (s["left"] // 60).astype(int), "seconds_remaining": (s["left"] % 60).astype(int),
         "action_type": [ACTIONS[i] for i in s["action"]],
         "shot_type": np.where(s["three"] == 1, "3PT Field Goal", "2PT Field Goal"),
@@ -264,13 +278,14 @@ def load(conn, player_id, season):
         "loc_x": s["x"].astype(int) + spread[0], "loc_y": s["y"].astype(int) + spread[1], "made": s["made"].astype(int)})
 
 
-def counts(conn):
-    """{(player id, season): shots stored}, from both sources."""
+def counts(conn, player_id=None):
+    """{(player id, season): shots stored}, from both sources; one player's, or everyone's."""
     out = {}
-    for sql in ("SELECT player_id, season, n FROM shot_charts",
-                "SELECT player_id, season, COUNT(*) FROM shots GROUP BY player_id, season"):
+    who, args = ("", ()) if player_id is None else ("WHERE player_id = ?", (int(player_id),))
+    for sql in (f"SELECT player_id, season, n FROM shot_charts {who}",
+                f"SELECT player_id, season, COUNT(*) FROM shots {who} GROUP BY player_id, season"):
         try:
-            for pid, season, n in conn.execute(sql):
+            for pid, season, n in conn.execute(sql, args):
                 out[int(pid), season] = max(n, out.get((int(pid), season), 0))
         except Exception:
             pass
