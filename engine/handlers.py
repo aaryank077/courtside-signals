@@ -1840,6 +1840,61 @@ def without(params):
     return {**out, "data": {}}
 
 
+def season_wins(params):
+    """How many games a team will win (engine/season_wins.py). params: team, mark."""
+    from engine import projections as P
+    with _connect() as conn:
+        o = P.this_season(conn, "wins")
+        nick = _nicks(conn)
+    if not o:
+        raise QueryError("It's too early in the season to project wins, or the schedule isn't loaded.")
+    mark, marks = params.get("mark"), o["marks"]
+    near = min(marks, key=lambda m: (abs(m - mark), m)) if mark else None
+    table = pd.DataFrame([{"team": nick(t["team"], CURRENT_SEASON), "w": t["w"], "l": t["l"], "projected_wins": t["wins"],
+                           "range": f"{t['low']}-{t['high']}", **{f"{m} wins": t["marks"][str(m)] for m in marks}} for t in o["teams"][:12]])
+    how = [f"Replayed from this point in {o['check']['seasons']} past seasons, the win totals were off by {o['check']['off']:.0f} on average."]
+    if not params.get("team"):
+        t = o["teams"][0]
+        return {"answer": f"The {nick(t['team'], CURRENT_SEASON)} project to win the most: about {t['wins']}, most likely {t['low']} to {t['high']}.",
+                "analysis": how, "table": table, "data": {"method": o["method"]}}
+    t = next((x for x in o["teams"] if x["team"] == params["team"].upper()), None)
+    if t is None:
+        raise QueryError("That team isn't in this season's games.")
+    name = nick(t["team"], CURRENT_SEASON)
+    pace = f"The {name} are {t['w']}-{t['l']} and project to about {t['wins']} wins, most likely {t['low']} to {t['high']}."
+    if mark:
+        say = {"Could go either way": "could go either way"}.get(t["marks"][str(near)], t["marks"][str(near)].lower())
+        about = f"{near} wins" if near == mark else f"The closest mark we track is {near}, and it"
+        answer = f"{about} for the {name}: {say}." if near == mark else f"{about}'s {say} for the {name}."
+        return {"answer": answer, "analysis": [pace, *how], "table": pd.DataFrame([
+            {"wins": m, "how_likely": t["marks"][str(m)]} for m in marks]), "data": {"method": o["method"]}}
+    return {"answer": pace, "analysis": how, "table": pd.DataFrame([{"wins": m, "how_likely": t["marks"][str(m)]} for m in marks]),
+            "data": {"method": o["method"]}}
+
+
+def award_race(params):
+    """Our MVP or Defensive Player of the Year ranking (engine/award_race.py).
+    params: award, optional player (where he ranks)."""
+    from engine import projections as P
+    with _connect() as conn:
+        o = P.this_season(conn, "awards")
+    if not o:
+        raise QueryError("It's too early in the season for award rankings, or the award history isn't loaded.")
+    r = next(x for x in o["races"] if x["id"] == params.get("award", "mvp"))
+    ps = r["players"]
+    move = lambda p: "new" if not p["was"] or p["was"] > 30 else "–" if p["was"] == p["rank"] else f"{'up' if p['was'] > p['rank'] else 'down'} {abs(p['was'] - p['rank'])}"
+    table = pd.DataFrame([{"rank": p["rank"], "player": p["player"], "team": p["team"], "week": move(p), "case": ", ".join(p["why"])} for p in ps])
+    if params.get("player"):
+        name = _resolve_player(params["player"])["full_name"]
+        p = next((x for x in ps if x["player"] == name), None)
+        answer = f"{name} is No. {p['rank']} in our {r['name']} ranking." if p else f"{name} isn't in the top {len(ps)} of our {r['name']} ranking."
+        analysis = [f"His case: {', '.join(p['why'])}."] if p else []
+    else:
+        answer = f"{ps[0]['player']} leads our {r['name']} ranking, ahead of {ps[1]['player']} and {ps[2]['player']}."
+        analysis = [f"His case: {', '.join(ps[0]['why'])}."]
+    return {"answer": answer, "analysis": analysis + [r["check"]], "table": table, "data": {"method": o["method"]}}
+
+
 def former_teams(params):
     """A player's record and scoring against teams he used to play for: every
     regular-season game against a franchise he had already left. A team he went
@@ -1945,6 +2000,35 @@ def christmas(params):
         if not f:
             raise QueryError("This needs team results and playoff games (seed.py --teams, --playoffs).")
         nick = _nicks(conn)
+    if params.get("kind") == "odds":
+        with _connect() as conn:
+            o = X.odds(conn)
+        if not o or not o["top"][False]["teams"]:
+            raise QueryError("This needs team results and playoff games (seed.py --teams, --playoffs).")
+        no, yes, any_ = o["top"][False], o["top"][True], o["all"][False]
+        pct = lambda r, k: f"{r[k] / r['teams']:.0%}" if r["teams"] else "–"
+        rows = [(f"Top {X.TOP}, no game", no), (f"Top {X.TOP}, had a game", yes), ("Any team, no game", any_),
+                ("Any team, had a game", o["all"][True])]
+        return {"answer": f"A top-five team left off Christmas has won the title {pct(no, 'titles')} of the time and made the "
+                          f"Finals {pct(no, 'finals')}.",
+                "analysis": [f"Top-five teams that did play won it {pct(yes, 'titles')} of the time and made the Finals "
+                             f"{pct(yes, 'finals')}.", "Top five means by record on Christmas morning, since 2008.",
+                             "The league picks teams it expects to be good, so the game itself may not matter."],
+                "table": pd.DataFrame([{"teams": n, "seasons": r["teams"], "finals": r["finals"], "titles": r["titles"],
+                                        "finals_pct": round(r["finals"] / max(r["teams"], 1), 3),
+                                        "title_pct": round(r["titles"] / max(r["teams"], 1), 3)} for n, r in rows]), "data": {}}
+    if params.get("kind") == "finalists":
+        since = 2008            # five games every year from here on
+        late = [r for r in f["unseen"] if r["year"] >= since]
+        n = 2 * sum(int(s[:4]) >= since for s in f["seasons_done"])
+        won = [r for r in late if r["role"] == "champion"]
+        return {"answer": f"{len(late)} of {n} finalists since {since} had no Christmas game that season.",
+                "analysis": ([f"{len(won)} still won the title: " + ", ".join(
+                    f"the {nick(r['team'], r['season'])} in {r['season']}" for r in won) + "."] if won else [])
+                + [f"Since {f['first']} it's {len(f['unseen'])} of {2 * len(f['seasons_done'])}. The league has played five games every "
+                   f"Christmas since {since}, and fewer before."],
+                "table": pd.DataFrame([{"season": r["season"], "team": nick(r["team"], r["season"]), "finals": r["role"]}
+                                       for r in reversed(f["unseen"])]), "data": {}}
     done = [r for r in f["rematches"] if r["score"]]
     ahead = [r for r in f["rematches"] if not r["score"]]
     won = sum(r["champ_won"] for r in done)
@@ -4198,6 +4282,8 @@ HANDLERS = {
     "record": record,
     "without": without,
     "former_teams": former_teams,
+    "season_wins": season_wins,
+    "award_race": award_race,
     "expansion": expansion,
     "christmas": christmas,
     "series_recap": series_recap,

@@ -1,4 +1,4 @@
-"""Christmas Day games: Finals rematches, Finals previews and finalists left out.
+"""Christmas Day games: finalists who weren't on them, Finals rematches and previews.
 
 Every number is counted from team_games (December 25), playoff_games (who met
 in each Finals) and the schedule (this year's games before they're played).
@@ -58,6 +58,7 @@ def facts(conn):
     cur = CURRENT_SEASON
     slate = today_games(conn)
     rematches, previews, left_out, chances = [], [], [], 0
+    unseen, seasons_done = [], []       # that same season's finalists with no Christmas game
     pair = lambda a, b, s: frozenset((ids.get((a, s)), ids.get((b, s))))
     seasons = sorted(set(day["season"]) | ({cur} if slate else set()))
     for season in seasons:
@@ -82,6 +83,10 @@ def facts(conn):
                 if ids.get((team, last)) not in playing:
                     left_out.append({"season": season, "year": int(season[:4]), "team": team, "last": last, "role": role})
         if season in fin:
+            seasons_done.append(season)
+            for team, role in zip(fin[season], ("champion", "runner-up")):
+                if ids.get((team, season)) not in playing:
+                    unseen.append({"season": season, "year": int(season[:4]), "team": team, "role": role})
             champ, other = fin[season]
             g = pairs.get(pair(champ, other, season))
             if g is not None:
@@ -97,5 +102,48 @@ def facts(conn):
             champs += [bool(r.team_id == i) for r in mine.itertuples()]
     return {"games": len(day), "seasons": len(set(day["season"])), "first": min(day["season"]), "slate": slate,
             "rematches": rematches, "previews": previews, "left_out": left_out, "chances": chances,
+            "unseen": unseen, "seasons_done": seasons_done,
             "champ_w": sum(champs), "champ_l": len(champs) - sum(champs),
             "finals_count": len([s for s in fin if s in set(day["season"])])}
+
+
+FIVE_GAMES = 2008       # the first Christmas with five games, every year since
+TOP = 5                 # "snubbed": one of the best records that morning, and no game
+MIN_PLAYED = 10         # games a team, before Christmas, for its record to mean anything
+
+
+def odds(conn):
+    """How often teams with and without a Christmas game reached the Finals and
+    won, since five games a year: every team, then only those with a top-TOP
+    record that morning. Also this season's top teams without a game."""
+    fin, ids, day = finals(conn), _ids(conn), games(conn)
+    t = pd.read_sql("SELECT season, team_id, team, game_date, wl FROM team_games WHERE season >= ?", conn,
+                    params=[_label(FIVE_GAMES)])
+    rows, snubbed, ranked = [], [], 0
+    slate = {ids.get((x, CURRENT_SEASON)) for g in today_games(conn) for x in g}
+    for season, g in t.groupby("season"):
+        mine = day[day["season"] == season]
+        on = set(mine["team_id"]) | set(mine["team_id_l"]) | (slate if season == CURRENT_SEASON else set())
+        if not on:
+            continue
+        before = g[g["game_date"] < f"{season[:4]}-12-25"]
+        played = before.groupby("team_id").size()
+        rank = ((before["wl"] == "W").groupby(before["team_id"]).mean().rank(ascending=False, method="min")
+                if len(played) and played.median() >= MIN_PLAYED else pd.Series(dtype=float))
+        if season == CURRENT_SEASON:
+            top = rank[rank <= TOP].sort_values()
+            snubbed = [g[g["team_id"] == i]["team"].iloc[-1] for i in top.index if i not in on]
+        if season not in fin:
+            continue
+        ranked += len(rank) > 0
+        champ, other = (ids.get((x, season)) for x in fin[season])
+        for i in g["team_id"].unique():
+            rows.append({"on": i in on, "top": bool(rank.get(i, 99) <= TOP), "title": i == champ, "finals": i in (champ, other)})
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+
+    def rate(d):
+        return {"teams": len(d), "titles": int(d["title"].sum()), "finals": int(d["finals"].sum())}
+    return {"all": {on: rate(df[df["on"] == on]) for on in (True, False)},
+            "top": {on: rate(df[df["top"] & (df["on"] == on)]) for on in (True, False)}, "seasons": ranked, "snubbed": snubbed}

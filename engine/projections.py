@@ -392,6 +392,13 @@ KEYS = ([f"career_{s}" for s, _ in CAREER_RECORDS] + [f"team_{k}" for k in TEAM_
         + ["ppg50", "game100"])
 
 
+def this_season(conn, key):
+    """Season wins or the award rankings, worked out once a day."""
+    from engine import award_race, season_wins
+    make = {"wins": season_wins.outlook, "awards": award_race.build}[key]
+    return _cached(conn, key, lambda: _clean(make(conn)))
+
+
 def build(conn, progress=None):
     out = []
     for key in KEYS:
@@ -420,5 +427,13 @@ def build(conn, progress=None):
     except Exception as e:
         if progress:
             progress(f"contemporary: {e}")
-    return {"groups": GROUPS, "items": out, "upcoming": _clean(soon), "chases": _clean(chases),
+    season = {}
+    for key in ("wins", "awards"):
+        try:
+            season[key] = this_season(conn, key)
+        except Exception as e:
+            season[key] = None
+            if progress:
+                progress(f"{key}: {e}")
+    return {**season, "groups": GROUPS, "items": out, "upcoming": _clean(soon), "chases": _clean(chases),
             "young": _clean(young), "as_of": date.today().isoformat()}

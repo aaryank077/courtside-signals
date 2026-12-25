@@ -664,6 +664,40 @@ def _without(q):
     return params
 
 
+@rule("season_wins",
+      words=(
+       "50 55 60 65 70 a about are at be break by can chance chances could do does finish games get go going happen have hit how in is "
+       "it least likely many more of on or over pace predicted projected projection projections reach record regular s season "
+       "should surpass team teams than the their they this to top total up will win wins with would"))
+def _season_wins(q):
+    """This season's win totals: "Will the Spurs win 60 games?", "how many games will the Lakers win?"."""
+    if q.player or q.has(r"\bcoach|\bevery?\b|\blast\b|\bstreak\b") or q.x["season"] not in (None, CURRENT_SEASON) or len(q.teams) > 1:
+        return None
+    ahead = q.has(r"\b(will|can|could|would|should|going to|likely|chances?|projected|projections?|predicted|on pace)\b")
+    if not ahead or not q.has(r"\bwins?\b|\bbreak\b") or not (q.team or q.has(r"\bprojected wins\b|\bwin projections?\b")):
+        return None
+    m = re.search(r"\b(5\d|6\d|7\d)\b", q.text)
+    return {k: v for k, v in (("team", q.team), ("mark", int(m.group(1)) if m else None)) if v}
+
+
+@rule("award_race",
+      words=(
+       "a and are award awards best candidate candidates dpoy defensive favorite favorites for front frontrunner in is lead leader leaders "
+       "leading most mvp now of player power race rank ranked ranking rankings right runner season should the there this top valuable "
+       "vote voting who whos will win winner winning wins year"))
+def _award_race(q):
+    """"MVP race", "who should win MVP this season?", "DPOY rankings"."""
+    if q.team or q.has(r"\b(most|many|times|won|all time|ever|last|oldest|youngest|finals)\b.*\bmvps?\b|\bfinals mvp\b|\bmvps\b") \
+            and not q.has(r"\bmost valuable\b") or q.x["season"] not in (None, CURRENT_SEASON) or len(q.x["players"]) > 1:
+        return None
+    if not q.has(r"\b(race|rankings?|ranked|rank|ladder|candidates?|frontrunner|front runner|favorites?|leading|leader|will win|should win|who wins)\b"):
+        return None
+    award = "dpoy" if q.has(r"\bdpoy\b|\bdefensive player\b") else "mvp" if q.has(r"\bmvp\b|\bmost valuable\b") else None
+    if not award:
+        return None
+    return {"award": award, **({"player": q.player} if q.player else {})}
+
+
 @rule("former_teams",
       words=(
        "a against all average averages been club clubs did do does ex facing faced former games had has have how in is "
@@ -700,12 +734,18 @@ def _expansion(q):
 @rule("christmas",
       words=(
        "a been champion champions christmas day dec ever finalist finalists finals game games had happened has have how "
+       "an chance chances chip championship does do often likely odds snubbed title win wins make makes reach to for "
+       "didn didnt get got without miss missed left off t play receive received who which season teams team "
        "in is many matchup matchups nba of often on played rematch rematches the there they was were with"))
 def _christmas(q):
     """"How many Finals rematches have been played on Christmas?"."""
     # "Christmas" has been read as "Dec 25" by now (_date_range)
-    if q.player or q.team or not (q.has(r"\bchristmas\b|\bdec(ember)? 25\b") and q.has(r"\bfinals?\b|\brematch\w*\b|\bfinalists?\b")):
+    if q.player or q.team or not (q.has(r"\bchristmas\b|\bdec(ember)? 25\b") and q.has(r"\bfinals?\b|\brematch\w*\b|\bfinalists?\b|\b(title|championship|chip)\b")):
         return None
+    if q.has(r"\b(often|likely|chances?|odds|snubbed)\b"):
+        return {"kind": "odds"}
+    if q.has(r"\bfinalists?\b") and not q.has(r"\brematch"):
+        return {"kind": "finalists"}
     return {}
 
 
