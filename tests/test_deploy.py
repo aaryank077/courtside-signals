@@ -330,10 +330,69 @@ def test_render_needs_no_settings():
         assert name in yaml and value in yaml, name      # the two lists agree
 
 
-def test_named_proxy_header():
+def _request(*lines):
+    """A request with these header lines, read as the server reads them."""
+    import http.client
+    import io
+
     class Request:
-        headers = {"CF-Connecting-IP": "1.1.1.1", "Fly-Client-IP": "fake", "X-Forwarded-For": "fake, 2.2.2.2"}
+        headers = http.client.parse_headers(io.BytesIO("".join(f"{x}\r\n" for x in (*lines, "")).encode()))
         client_address = ("10.0.0.1", 0)
+    return Request
+
+
+def test_a_faked_forwarded_address_changes_nothing():
+    try:
+        for name in ("X-Forwarded-For", "x-forwarded-for"):
+            os.environ["COURTSIDE_TRUST_PROXY"] = name
+            for lines in (["X-Forwarded-For: 2.2.2.2"], ["X-Forwarded-For: 9.9.9.9, 2.2.2.2"], ["X-Forwarded-For: 8.8.8.8, 7.7.7.7,2.2.2.2"],
+                          ["X-Forwarded-For: 9.9.9.9", "X-Forwarded-For: 2.2.2.2"]):      # a line of the visitor's own first
+                assert ratelimit.client_ip(_request(*lines)) == "2.2.2.2", lines
+            assert ratelimit.client_ip(_request("X-Forwarded-For: ")) == "10.0.0.1"
+            assert ratelimit.client_ip(_request()) == "10.0.0.1"
+        limits = ratelimit.Limiter({"ask": [(20, 60)]}, clock=lambda: 0)
+        allowed = sum(limits.check("ask", ratelimit.client_ip(_request(f"X-Forwarded-For: 9.9.9.{i}, 2.2.2.2"))) is None for i in range(100))
+        assert allowed == 20, allowed
+    finally:
+        del os.environ["COURTSIDE_TRUST_PROXY"]
+
+
+def test_workers():
+    import server
+    before, had = server.memory.LIMIT_MB, os.environ.pop("COURTSIDE_WORKERS", None)
+    try:
+        for limit, setting, want in ((0, None, 8), (1024, None, 1), (1024, "3", 3), (0, "3", 3), (1024, "", 1), (1024, "0", 1), (1024, "many", 1)):
+            server.memory.LIMIT_MB = limit
+            os.environ.pop("COURTSIDE_WORKERS", None)
+            if setting is not None:
+                os.environ["COURTSIDE_WORKERS"] = setting
+            assert server._workers() == want, (limit, setting, server._workers())
+    finally:
+        server.memory.LIMIT_MB = before
+        os.environ.pop("COURTSIDE_WORKERS", None)
+        if had is not None:
+            os.environ["COURTSIDE_WORKERS"] = had
+
+
+def test_coach_tables_survive_a_clear():
+    """Another question can drop the kept tables at any moment."""
+    from engine import coaches, handlers
+    load, connect = coaches.load, handlers._connect
+    import contextlib
+
+    class Forgetful(dict):
+        def __setitem__(self, k, v):            # cleared the moment it's filled
+            pass
+    kept = handlers._COACH_CACHE
+    try:
+        coaches.load, handlers._connect, handlers._COACH_CACHE = (lambda conn: ("cg", "st")), (lambda: contextlib.nullcontext()), Forgetful()
+        assert handlers._coach_frames() == ("cg", "st")
+    finally:
+        coaches.load, handlers._connect, handlers._COACH_CACHE = load, connect, kept
+
+
+def test_named_proxy_header():
+    Request = _request("CF-Connecting-IP: 1.1.1.1", "Fly-Client-IP: fake", "X-Forwarded-For: fake, 2.2.2.2")
     try:
         os.environ["COURTSIDE_TRUST_PROXY"] = "CF-Connecting-IP"
         assert ratelimit.client_ip(Request) == "1.1.1.1"

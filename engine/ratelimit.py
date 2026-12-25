@@ -93,19 +93,29 @@ class _Off:
 LIMITS = Limiter() if ENABLED else _Off()
 
 
+def _last_forwarded(handler):
+    """The address the nearest proxy added: the end of the last X-Forwarded-For
+    line (a visitor can send a line of their own before it)."""
+    lines = handler.headers.get_all("X-Forwarded-For") or []
+    return (lines[-1].split(",")[-1].strip() if lines else "") or handler.client_address[0]
+
+
 def client_ip(handler):
     """The visitor's address. Behind a host's proxy (Fly, Render, Railway) set
     COURTSIDE_TRUST_PROXY to the header that host's proxy sets itself
-    ("CF-Connecting-IP" on Render, "Fly-Client-IP" on Fly). A named header can't
-    be faked; with "1" the usual headers are tried in turn, and a visitor can
-    send one of those to dodge the limits."""
-    trusted = os.environ.get("COURTSIDE_TRUST_PROXY") or ""
+    ("CF-Connecting-IP" on Render, "Fly-Client-IP" on Fly). Where the proxy only
+    adds to X-Forwarded-For (Cloud Run), name that: a visitor can write anything
+    at its start, so only the last address, the proxy's own, is used. With "1"
+    the usual headers are tried in turn, and a visitor can send one of those to
+    dodge the limits."""
+    trusted = (os.environ.get("COURTSIDE_TRUST_PROXY") or "").strip()
+    if trusted.lower() == "x-forwarded-for":
+        return _last_forwarded(handler)
     if trusted not in ("", "0", "1"):
         if handler.headers.get(trusted):
             return handler.headers[trusted].strip()
         # not there: the last forwarded address is the one the nearest proxy added
-        forwarded = handler.headers.get("X-Forwarded-For")
-        return forwarded.split(",")[-1].strip() if forwarded else handler.client_address[0]
+        return _last_forwarded(handler)
     if os.environ.get("COURTSIDE_TRUST_PROXY") == "1":
         for header in ("Fly-Client-IP", "X-Real-IP"):
             if handler.headers.get(header):

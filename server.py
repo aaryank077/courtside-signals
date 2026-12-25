@@ -378,10 +378,19 @@ def rules_json(question, result):
     }
 
 
-# One question is worked out at a time where memory is limited: two at once need
-# twice the memory, and on a fraction of a processor neither finishes sooner.
+def _workers():
+    """How many new questions are worked out at once: COURTSIDE_WORKERS, or one
+    where memory is limited (two at once need twice the memory, and on a fraction
+    of a processor neither finishes sooner), or eight."""
+    try:
+        n = int(os.environ.get("COURTSIDE_WORKERS") or 0)
+    except ValueError:
+        n = 0
+    return n if n > 0 else 1 if memory.LIMIT_MB else 8
+
+
 MEMO = prepared.Memo()
-_work = threading.BoundedSemaphore(1 if memory.LIMIT_MB else 8)
+_work = threading.BoundedSemaphore(_workers())
 
 
 def answer(question, visitor=None):
