@@ -3189,7 +3189,7 @@ function renderPower(p) {
   return el("div", { class: "pw-wrap" }, el("ol", { class: "pw" }, ...p.teams.slice(0, 10).map(row)), rest, more, compare,
     el("p", { class: "aw-check" }, `At this point in ${c.seasons} past seasons, the eventual champion was in its top three ${c.ours} times, against ${c.record} for the standings and ${c.margin} for scoring margin.`),
     p.profile ? el("details", { class: "pw-compare pw-eras" }, el("summary", {}, "What champions were good at, by era"),
-      el("p", {}, "Champions in the league's top ten at each. These don't move the ranking."),
+      el("p", {}, "Champions in the league's top ten at each. Only recent honors move the ranking."),
       el("div", { class: "wins-wrap" }, el("table", { class: "wins" },
         el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Top ten in"), ...p.profile.eras.map((e) => el("th", { scope: "col" }, e.name)))),
         el("tbody", {}, ...p.profile.rows.map((r) => el("tr", {}, el("th", { scope: "row" }, r.name),

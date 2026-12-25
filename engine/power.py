@@ -7,9 +7,9 @@ tested by calling every postseason since 1997 from only the ones before it
 (back to 1985):
 
     counted       scoring margin with blowouts capped, record, how much better
-                  the team is with its best three playing together, playoff
-                  minutes its rotation has already played
-    added nothing star power, age, continuity, depth, who is out at the end,
+                  the team is with its best three playing together, honors
+                  its rotation has won in earlier seasons
+    added nothing playoff minutes (once honors are in), star power, age, continuity, depth, who is out at the end,
                   recent form, close games, last year's run, steadiness
 
 The weights are learned from past seasons at this same point of the schedule,
@@ -35,11 +35,13 @@ from engine.vocab import CURRENT_SEASON
 FIRST = 1984            # the first season learned from
 CALLED = 1996           # the first postseason called in a test, from the ones before it
 HURT_FIRST = 1996       # the first season of the injury history
-USES = ["capped", "wp", "whole", "tested"]
-TRIED = ["stars", "threes", "cold", "form", "missed", "p3", "p2", "o2p"]      # tested, didn't help
+USES = ["capped", "wp", "whole", "honors"]
+TRIED = ["tested", "stars", "threes", "cold", "form", "missed", "p3", "p2", "o2p"]      # tested, didn't help
 BLOWOUT = 15            # a win by more than this counts as this
 COLD = 0.08             # this far under its own three-point percentage is a cold night
 SHRINK = 10             # games of its overall margin mixed into "at full strength"
+HONORS = {"mvp": 5, "finals_mvp": 5, "all_nba": 3, "all_defensive": 3}     # how many seasons back each one counts
+ROTATION = 20           # minutes a game to count as in the rotation, among the top eight
 YEARS_BACK = 6          # playoff minutes counted
 REGULAR = 22            # minutes a game
 
@@ -67,7 +69,18 @@ def read(conn, first):
     p = pd.read_sql("SELECT CAST(substr(season_id, 2) AS INTEGER) AS y, game_id, player_id, substr(matchup, 1, 3) AS team, "
                     "substr(matchup, -3) AS opp, game_date, wl, min, pts FROM playoff_games WHERE season_id >= ?", conn,
                     params=[f"4{first - YEARS_BACK}"])
-    return {"games": g, "teams": t, "playoffs": p}
+    won = {}
+    for player, award, season in conn.execute("SELECT player_id, award, season FROM player_awards"):
+        won.setdefault((award, int(player)), set()).add(int(season[:4]))
+    return {"games": g, "teams": t, "playoffs": p, "awards": won}
+
+
+def honors(won, players, y):
+    """Honors `players` had won before season y: one for a recent MVP, one for a
+    recent Finals MVP, and one for each player with a recent All-NBA or
+    All-Defensive season. This season's don't count: they come out too late."""
+    has = lambda award, back: sum(any(y - back <= k < y for k in won.get((award, int(i)), ())) for i in players)
+    return sum(min(has(a, n), 1) if "mvp" in a else has(a, n) for a, n in HONORS.items())
 
 
 def missed(data):
@@ -113,12 +126,17 @@ def teams(data, impact, years, day=None):
             cold = tg[tg["game_id"].isin(shots[shots["fg3m"] / shots["fg3a"].clip(lower=1) < usual - COLD].index)]
             five = p.nlargest(5, "total")
             old = now.nlargest(6, "mpg")
+            rotation = now.nlargest(8, "mpg")
+            rotation = rotation[rotation["mpg"] >= ROTATION]["player_id"]
+            won = data.get("awards", {})
             rows.append({"y": y, "team": team, "w": int((tg["wl"] == "W").sum()), "l": int((tg["wl"] == "L").sum()), "net": net,
                          "capped": tg["margin"].clip(-BLOWOUT, BLOWOUT).mean(), "seed": season[team],
                          "p3": float(own["fg3m"] / max(own["fg3a"], 1)), "p2": twos(own), "o2p": -twos(against),
                          "whole": (whole["margin"].sum() + net * SHRINK) / (len(whole) + SHRINK) - net, "whole_n": len(whole),
                          "whole_w": int((whole["wl"] == "W").sum()), "together": list(best["name"]),
                          "tested": float(np.mean([sum(po.get((k, i), 0) for k in range(y - YEARS_BACK, y)) for i in old["player_id"]] or [0])),
+                         "honors": honors(won, rotation, y),
+                         "had_mvp": any(k < y for i in rotation for k in won.get(("mvp", int(i)), ())),
                          "stars": float(best["impact"].mean()) if len(best) else -2.0,
                          "threes": float(shots["fg3a"].sum() / max(shots["fga"].sum(), 1)),
                          "cold": (cold["margin"].sum() + net * SHRINK) / (len(cold) + SHRINK) - net,
@@ -286,18 +304,19 @@ def build(conn):
     strength = lambda score: round(float(min(max(50 + 10 * (score - usual.mean()) / usual.std(), 1), 99)), 1)
     t["health"] = -t["missed"]
     place = lambda col: t[col].rank(ascending=False, method="min").astype(int)
-    places = {k: place(k) for k in ("capped", "wp", "whole", "tested", "stars", "form", "health", "threes", "p3", "p2", "o2p", "cold")}
-    by_record, margin, exp, threes, full = place("wp"), place("capped"), place("tested"), place("threes"), place("whole")
+    places = {k: place(k) for k in ("capped", "wp", "whole", "honors", "tested", "stars", "form", "health", "threes", "p3", "p2", "o2p", "cold")}
+    by_record, margin, decorated, threes, full = place("wp"), place("capped"), place("honors"), place("threes"), place("whole")
     out = []
     for i, r in t.iterrows():
-        why = [f"{A._nth(margin[i])} in scoring margin", f"{A._nth(exp[i])} in playoff experience"]
+        why = [f"{A._nth(margin[i])} in scoring margin", f"{A._nth(decorated[i])} in recent honors"]
         if r["whole_n"] >= 5 and abs(r["whole"]) >= 0.4:
             why.append(f"{'better' if r['whole'] > 0 else 'no better'} with {', '.join(x.split()[-1] for x in r['together'])} all playing: {r['whole_w']}-{r['whole_n'] - r['whole_w']}")
         metrics = [
             {"id": "capped", "name": "Scoring margin, blowouts capped", "value": f"{r['capped']:+.1f}", "counts": True},
             {"id": "wp", "name": "Record", "value": f"{r['w']}-{r['l']}", "counts": True},
             {"id": "whole", "name": "Lift with best three playing", "value": f"{r['whole']:+.1f}", "counts": True},
-            {"id": "tested", "name": "Playoff experience", "value": f"{r['tested']:,.0f} min", "counts": True},
+            {"id": "honors", "name": "Recent honors in the rotation", "value": str(int(r["honors"])), "counts": True},
+            {"id": "tested", "name": "Playoff experience", "value": f"{r['tested']:,.0f} min", "counts": False},
             {"id": "stars", "name": "Star power", "value": f"{r['stars']:+.1f}", "counts": False},
             {"id": "form", "name": "Recent form", "value": f"{r['form']:+.1f}", "counts": False},
             {"id": "health", "name": "Health so far", "value": f"{r['missed'] * (r['w'] + r['l']) * 5:.0f} missed", "counts": False},
@@ -374,9 +393,14 @@ def method(o, n):
         {"title": "Ask what wins a series", "text": f"We took all {c['series']} playoff series since 1997 and called each postseason using only the ones before it, going back to 1985. "
                                                     "An idea counts only if it makes those calls better."},
         {"title": "What counts in any era", "text": f"Four things: scoring margin, with every blowout counted as {BLOWOUT} points; record; how much better a team is with its best three all playing; "
-                                                    "and how many playoff minutes its rotation has already played. Running up the score says little about April. How much each one counts comes from "
+                                                    "and the honors its rotation has won: a recent MVP, a recent Finals MVP, and each recent All-NBA or All-Defensive player, from earlier seasons only. Running up the score says little about April. How much each one counts comes from "
                                                     "past seasons at this same date, because a record means less in December than in April."}]
     if o.get("profile"):
+        m = o["profile"]["mvp"]
+        out.append({"title": "Why honors", "text":
+                    f"Since 1985, top-five teams by record with a former MVP in the rotation won {m['with'][0]} titles in {m['with'][1]} tries. The ones without won {m['without'][0]} in {m['without'][1]}. "
+                    "Some of that is just that they were better teams, but honors still improved the calls once margin and record were known, at Christmas, in February and in April. "
+                    "Most of the gain comes from postseasons before 2006. With honors in, playoff minutes added almost nothing, so they no longer count."})
         e, rows = o["profile"]["eras"], {r["id"]: r["top"] for r in o["profile"]["rows"]}
         out.append({"title": "What champions have lately", "text":
                     f"Of the last {e[2]['champions']} champions, {rows['p3'][2]} were in the top ten in three-point accuracy, against {rows['p3'][3]} of the {e[3]['champions']} before them. "
@@ -385,7 +409,7 @@ def method(o, n):
                     "and random numbers did as well too often to trust it yet. So style stats are shown for each team, but they don't count."})
     if t:
         out.append({"title": "The 2018-19 Raptors", "text":
-                    f"They weren't weak in the regular season: {t['record']}, {A._nth(t['record_rank'])} in the league, and {A._nth(t['margin'])} in scoring margin. What the standings undersold was "
+                    f"They weren't weak in the regular season: {t['record']}, {A._nth(t['record_rank'])} in the league, and {A._nth(t['margin'])} in scoring margin. What stood out was "
                     f"playoff experience, {A._nth(t['tested'])} in the league. Resting Kawhi Leonard cost them little: {t['with']} with him, {t['without']} without. "
                     f"Our ranking had them {A._nth(t['ours'])} at the end of the season, so numbers alone didn't pick them. They also needed a Game 7 buzzer-beater against the 76ers, "
                     "and a Finals opponent missing Kevin Durant for most of the series."})
@@ -400,7 +424,7 @@ def method(o, n):
                 f"The way out is inside the arc. When they made twos at their usual rate or better, they still won {in100(n['made_twos'], 'won')}; when they didn't, {in100(n['missed_twos'], 'won')}. "
                 "Each team's record on cold nights this season is beside its rank."})
     out.append({"title": "The number", "text": "50 is an average team at this point of the season since 1985, and most teams fall between 30 and 70. It combines only the four things that count; the other metrics are there to compare."})
-    out.append({"title": "What didn't count", "text": "Star power, age, depth, continuity, close games, last year's playoff run, a hot finish, games missed in the regular season, three-point volume and results on cold nights. Most are already in the four above."})
+    out.append({"title": "What didn't count", "text": "Playoff experience, star power, age, depth, continuity, close games, last year's playoff run, a hot finish, games missed in the regular season, three-point volume and results on cold nights. Most are already in the four above."})
     ch = o["champions"]
     out.append({"title": "How good is it?", "text": f"A little better than the standings. At this point in {ch['seasons']} past seasons the eventual champion was in its top three {ch['ours']} times, "
                                                     f"against {ch['record']} by record and {ch['margin']} by scoring margin. With the full season to go on, it called {c['right']} of {c['series']} series, "
@@ -440,7 +464,7 @@ def champions(conn, early, s):
 
 
 STYLE = [("p2", "Two-point accuracy"), ("p3", "Three-point accuracy"), ("threes", "Share of shots from three"),
-         ("o2p", "Holding down opponents' twos"), ("tested", "Playoff experience"), ("stars", "Star power")]
+         ("o2p", "Holding down opponents' twos"), ("honors", "Recent honors"), ("tested", "Playoff experience")]
 
 
 def profile(conn, t):
@@ -457,4 +481,6 @@ def profile(conn, t):
         top = (t.groupby("y")[col].rank(ascending=False, method="min") <= 10)[is_champ]
         y = t["y"][is_champ]
         rows.append({"id": col, "name": name, "top": [int(top[y.isin(e)].sum()) for _, e in eras]})
-    return {"eras": [{"name": n, "champions": len(e)} for n, e in eras], "rows": rows}
+    contenders = t["wp"].groupby(t["y"]).rank(ascending=False, method="min") <= 5
+    mvp = {k: [int((is_champ & contenders & (t["had_mvp"] == v)).sum()), int((contenders & (t["had_mvp"] == v)).sum())] for k, v in (("with", True), ("without", False))}
+    return {"mvp": mvp, "eras": [{"name": n, "champions": len(e)} for n, e in eras], "rows": rows}
