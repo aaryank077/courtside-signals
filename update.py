@@ -59,6 +59,7 @@ def snapshots():
         got = refresh._step(name, build)
         if got:
             out[name] = got
+    out.update(refresh._step("the Leaders tab", server._first_screen) or {})
     return out
 
 
@@ -69,6 +70,9 @@ def answers(built):
     with sqlite3.connect(DB_PATH, timeout=60) as conn:
         players = [r[0] for r in conn.execute("SELECT player_name FROM league_stats ORDER BY pts DESC")]
     wanted = prepared.questions(built.get("findings"), built.get("previews"), built.get("signals"), players)
+    # "Lakers without Luka": what a headline about an injury asks
+    from engine import headlines
+    wanted += [q for q in map(headlines.without_question, players) if q and q not in wanted]
     # shares of the list in separate processes: one at a time takes about 5 minutes
     n = min(4, os.cpu_count() or 1)
     out = {}
@@ -92,10 +96,10 @@ def published_today():
     return "previews" in shipped and not server._new_day(shipped["previews"][1])
 
 
-def upload(path):
+def upload(*paths):
     if gh("release", "view", TAG, check=False).returncode:
         gh("release", "create", TAG, "--title", "Stats database", "--notes", NOTES, "--latest=false")
-    gh("release", "upload", TAG, str(path), "--clobber")
+    gh("release", "upload", TAG, *map(str, paths), "--clobber")
 
 
 def main():
@@ -143,16 +147,18 @@ def main():
         sys.exit(f"Only {len(ready)} answers could be prepared; nothing was published.")
     target = Path(out) if out else DB_PATH.with_name(ASSET)
     dbsync.pack(DB_PATH, target, built, ready)
-    print(f"{target}: {target.stat().st_size / 1e6:.0f} MB")
+    small = dbsync.pack_home(target.with_name(dbsync.HOME_ASSET), built, ready)
+    print(f"{target}: {target.stat().st_size / 1e6:.0f} MB; {small.name}: {small.stat().st_size / 1e6:.1f} MB")
     if "--publish" in args:
         try:
-            upload(target)
+            upload(target, small)
         except FileNotFoundError:
             sys.exit(f"The gh tool isn't installed. Get it from https://cli.github.com, or upload {target} "
                      f"by hand to a release tagged '{TAG}'.")
         except subprocess.CalledProcessError as e:
             sys.exit(f"Upload failed: {e.stderr.strip()}")
         target.unlink()
+        small.unlink()
         print("Published.")
 
 

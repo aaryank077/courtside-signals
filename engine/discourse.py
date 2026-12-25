@@ -407,7 +407,7 @@ def fetch_signals(sort="hot", limit=25):
 
     # questions with a story angle (how rare a line is, what a shot is worth)
     # before plain look-ups, then by how many posts raised them
-    angle = {"big_game": 0, "shot_value": 0, "availability": 0, "usage": 0, "team_profile": 0,
+    angle = {"without": -1, "expansion": 0, "big_game": 0, "shot_value": 0, "availability": 0, "usage": 0, "team_profile": 0,
              "compare_at_age": 0}
     # who it's about comes first: a story about Giannis leads one about Aaron
     # Gordon (engine/marquee.py's list), then the angle, then how many posts

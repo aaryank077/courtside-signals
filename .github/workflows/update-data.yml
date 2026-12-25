@@ -32,6 +32,7 @@ jobs:
         run: python update.py --check
       - name: Update and publish
         if: github.event_name != 'push'
-        run: python update.py --pull --publish
+        # run by hand, it always publishes again (after a change to stories or answers)
+        run: python update.py --pull --publish ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
         env:
           GH_TOKEN: ${{ github.token }}

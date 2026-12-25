@@ -1822,7 +1822,118 @@ def usage(params):
     return {"answer": answer, "analysis": analysis, "table": table, "data": {"usg": usg, "tov_rate": rate}}
 
 
-def _record_without(player, df, season):
+def without(params):
+    """His team's record in the games he missed (and with him, for comparison).
+
+    params: player, optional team and season (default: this season).
+    """
+    season = params.get("season") or CURRENT_SEASON
+    player, df = _player_games({"player": params["player"], "season": season})
+    if params.get("team"):
+        team = params["team"].upper()
+        df = df[df["matchup"].str[:3] == team]
+        if df.empty:
+            raise QueryError(f"{player['full_name']} hasn't played for that team {_when(season)}.")
+    out = _record_without(player, df, season, lead="without")
+    if not out:
+        raise QueryError("Team results aren't loaded (run seed.py --teams).")
+    return {**out, "data": {}}
+
+
+def expansion(params):
+    """How new teams (or, kind "relocated", moved teams) did in their first
+    years (engine/franchises.py)."""
+    from engine import franchises as F
+    moved = params.get("kind") == "relocated"
+    with _connect() as conn:
+        t = F.relocated(conn) if moved else F.expansion(conn)
+    if t.empty:
+        raise QueryError("Team results aren't loaded (run seed.py --teams).")
+    y, best, worst = F.by_year(t), t.loc[t["win_pct"].idxmax()], t.loc[t["win_pct"].idxmin()]
+    if moved:
+        answer = (f"Moving hasn't been a quick fix: teams won {t['before'].mean():.0%} of their games the season before "
+                  f"and {y[0]:.0%} in year one.")
+        analysis = [f"By year {F.YEARS} it was {y[-1]:.0%}."]
+    else:
+        answer = (f"Expansion teams usually struggle: the {len(t)} so far won {y[0]:.0%} of their games in year one, "
+                  f"about {y[0] * 82:.0f} wins in 82.")
+        analysis = [f"By year {F.YEARS} it was {y[-1]:.0%}.",
+                    f"The typical one first won more than it lost in year {F.typical(t['winning'])}."]
+    analysis.append(f"The best start was the {best['season']} {best['team']} at {best['w']}-{best['l']}; "
+                    f"the worst was {worst['w']}-{worst['l']}.")
+    cols = {"team": "team", "season": "season", **({"left": "left"} if moved else {}), "w": "w", "l": "l",
+            "win_pct": "win_pct", f"y{F.YEARS}": f"year_{F.YEARS}_pct"}
+    table = t[list(cols)].rename(columns=cols).round(3).sort_values("win_pct", ascending=False).reset_index(drop=True)
+    return {"answer": answer, "analysis": analysis, "table": table, "data": {}}
+
+
+def _nicks(conn):
+    """name(team, season) -> "Knicks", as the team was called that season."""
+    from engine import champions
+    names = champions.team_names(conn)
+    return lambda t, season: ("Trail Blazers" if t == "POR" else
+                              champions.team_name(names, t, season).split()[-1])
+
+
+def christmas(params):
+    """Finals rematches played on Christmas (engine/christmas.py)."""
+    from engine import christmas as X
+    with _connect() as conn:
+        try:
+            f = X.facts(conn)
+        except pd.errors.DatabaseError:
+            f = None
+        if not f:
+            raise QueryError("This needs team results and playoff games (seed.py --teams, --playoffs).")
+        nick = _nicks(conn)
+    done = [r for r in f["rematches"] if r["score"]]
+    ahead = [r for r in f["rematches"] if not r["score"]]
+    won = sum(r["champ_won"] for r in done)
+    last = lambda r: f"{r['year'] - 1}-{str(r['year'])[-2:]}"
+    answer = f"Christmas has had {len(done)} rematches of that year's Finals, the first in {done[0]['year']}." if done \
+        else "Christmas hasn't had a rematch of that year's Finals."
+    analysis = [f"The champion won {won} of the {len(done)}."] if done else []
+    for r in ahead:
+        analysis.append(f"This year's schedule has another: {nick(r['other'], last(r))} against {nick(r['champ'], last(r))}.")
+    table = pd.DataFrame([{"christmas": r["year"], "champion": nick(r["champ"], last(r)),
+                           "runner_up": nick(r["other"], last(r)), "score": r["score"] or "to be played",
+                           "winner": "" if r["champ_won"] is None else
+                           nick(r["champ"] if r["champ_won"] else r["other"], last(r))} for r in reversed(f["rematches"])])
+    return {"answer": answer, "analysis": analysis, "table": table, "data": {}}
+
+
+def series_recap(params):
+    """What decided a Finals, or two teams' last playoff series (engine/recap.py).
+
+    params: season (default: the last finished one), or teams [a, b].
+    """
+    from engine import recap as R
+    with _connect() as conn:
+        nick = _nicks(conn)
+        r, teams = None, params.get("teams")
+        try:
+            if teams:
+                for y in ([int(params["season"][:4])] if params.get("season") else
+                          range(int(CURRENT_SEASON[:4]) - 1, 1945, -1)):
+                    r = R.series(conn, *teams, f"{y}-{str(y + 1)[-2:]}")
+                    if r and (r["round"] == "Finals" or not params.get("finals")):
+                        break
+                    r = None
+            else:
+                last = int(CURRENT_SEASON[:4]) - 1
+                r = R.finals(conn, params.get("season") or f"{last}-{str(last + 1)[-2:]}")
+        except pd.errors.DatabaseError:
+            raise QueryError("Playoff games aren't loaded (run seed.py --playoffs).")
+    if not r:
+        raise QueryError("No series between those two is stored." if teams else "That Finals isn't in this data.")
+    name = lambda t: nick(t, r["season"])
+    answer = f"The {name(r['winner'])} beat the {name(r['loser'])} {r['w']}-{r['l']} in the {R.year(r['season'])} {r['round']}."
+    table = pd.DataFrame([{"game": i, "date": g["date"], "winner": name(g["winner"]), "score": f"{g['w']}-{g['l']}",
+                           "top_scorers": ", ".join(g["scorers"])} for i, g in enumerate(r["games"], 1)])
+    return {"answer": answer, "analysis": R.lines(r, name), "table": table, "data": {}}
+
+
+def _record_without(player, df, season, lead="with"):
     """His current team's record with him and in the games he missed that
     season, with the average margin both ways (team_games, matched by date)."""
     from engine import champions
@@ -1838,6 +1949,8 @@ def _record_without(player, df, season):
     if tg.empty:
         return None
     tg["date"] = _dates(tg["game_date"]).dt.strftime("%Y-%m-%d")
+    if len(mine) < len(df):      # traded here: games from before he arrived aren't ones he missed
+        tg = tg[tg["date"] >= mine["game_date"].min()]
     played = set(mine["game_date"])
     w_df, wo = tg[tg["date"].isin(played)], tg[~tg["date"].isin(played)]
 
@@ -1860,12 +1973,18 @@ def _record_without(player, df, season):
         if with_.split(" by ")[0] == without.split(" by ")[0]:
             without = "by " + without.split(" by ")[1]       # don't say "outscored opponents" twice
         analysis = [f"They {with_} with him and {without} without him."]
-        rows.append({"split": f"Without {player['full_name'].split()[-1]}", "gp": w2 + l2, "w": w2, "l": l2,
+        if lead == "without":
+            answer = f"The {name} {are} {w2}-{l2} without {first} {when} and {w1}-{l1} with him."
+        rows.insert(0 if lead == "without" else 1,
+                    {"split": f"Without {player['full_name'].split()[-1]}", "gp": w2 + l2, "w": w2, "l": l2,
                      "win_pct": p2, "margin": round(float(wo["plus_minus"].mean()), 1)})
         if len(wo) < 5:
             analysis.append(f"Small sample: he missed {len(wo)} game{'s' if len(wo) != 1 else ''}.")
     else:
         answer = f"The {name} {are} {w1}-{l1} with {first} {when}."
+        if lead == "without":
+            answer = (f"{first} {'hasn’t missed' if so_far else 'didn’t miss'} a {name} game {when}, "
+                      f"so there's no record without him.")
         analysis = [f"They {edge_of(w_df)}, and he {'hasn’t' if so_far else 'didn’t'} miss{'ed' if so_far else ''} a game."]
     if len(mine) < len(df):
         analysis.append(f"He also played {len(df) - len(mine)} games for another team.")
@@ -4018,6 +4137,10 @@ HANDLERS = {
     "compare_players": compare_players,
     "compare_at_age": compare_at_age,
     "record": record,
+    "without": without,
+    "expansion": expansion,
+    "christmas": christmas,
+    "series_recap": series_recap,
     "streak": streak,
     "recent_games": recent_games,
 }

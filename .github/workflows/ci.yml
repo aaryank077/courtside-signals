@@ -51,3 +51,5 @@ jobs:
         run: python tests/test_deploy.py
       - name: Prepared answers and memory limit
         run: python tests/test_prepared.py
+      - name: Christmas, expansion and recap stories
+        run: python tests/test_stories.py

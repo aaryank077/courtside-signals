@@ -13,7 +13,12 @@ clickable on the home page and in the game previews, and six common questions ab
 every current player (`engine/prepared.py`). They add 2 MB to the download, and the
 website only looks them up. Anything else is worked out when asked, one question at
 a time, and kept until the stats change. After changing how answers read, run the
-job again (step 3), or the prepared ones keep the old wording until morning.
+job again (step 3; by hand it always republishes), or the prepared ones keep the old wording until morning.
+
+The job publishes two files: the full database, and `home.db.gz`, a few megabytes with
+only the home page's results and the prepared answers. A site that has been asleep loads the
+small one first, so the page and the common questions work while the database downloads.
+Anything that needs the database waits for it and fills in by itself.
 
 NBA.com refuses cloud servers, on both stats.nba.com and cdn.nba.com, so the
 daily job reads ESPN (`engine/boxscores.py`). For the 2026-27 season through

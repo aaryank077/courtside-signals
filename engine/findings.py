@@ -964,6 +964,162 @@ def _no_three_finding(conn):
 
 # three tags, so the cards read as a set: what's happening now, how the game
 # has changed, and the record books
+CHRISTMAS_WINDOW = ((12, 10), (1, 3))      # the story runs from Dec 10 to Jan 3
+FIVE_GAMES = 2008                           # the first Christmas with five games, every year since
+
+
+def _christmas_finding(conn, today=None):
+    """Finals rematches on Christmas, Christmas games that turned out to be the
+    Finals, and finalists left off the schedule (engine/christmas.py)."""
+    from engine import christmas as X
+    from engine import recap as R
+    from engine.handlers import _nicks
+    today = today or pd.Timestamp.now(tz="America/New_York")
+    if not ((today.month, today.day) >= CHRISTMAS_WINDOW[0] or (today.month, today.day) <= CHRISTMAS_WINDOW[1]):
+        return None
+    f = X.facts(conn)
+    if not f:
+        return None
+    nick = _nicks(conn)
+    last = lambda r: f"{r['year'] - 1}-{str(r['year'])[-2:]}"
+    done = [r for r in f["rematches"] if r["score"]]
+    now = next((r for r in f["rematches"] if r["season"] == CURRENT_SEASON), None)
+    if len(done) < 3:
+        return None
+    won = sum(r["champ_won"] for r in done)
+    lately = [r for r in f["left_out"] if r["year"] >= FIVE_GAMES]
+    years = int(CURRENT_SEASON[:4]) - FIVE_GAMES + (1 if f["slate"] else 0)
+    blocks = []
+    P = lambda t: blocks.append({"type": "p", "text": t})
+    Hd = lambda t: blocks.append({"type": "h", "text": t})
+
+    if now:
+        c, o = nick(now["champ"], last(now)), nick(now["other"], last(now))
+        nth = len(done) + (0 if now["score"] else 1)
+        if now["score"]:
+            w = c if now["champ_won"] else o
+            P(f"The {w} won this year's Finals rematch on Christmas, {now['score']}. It was the {_nth(nth)} time June's two "
+              f"finalists have met on the day.")
+        else:
+            P(f"The {o} and the {c} played for the title in June. They play again on Christmas, the {_nth(nth)} time the "
+              f"league has put a Finals rematch on the day.")
+        r = R.finals(conn, last(now))
+        if r:
+            name = lambda t: nick(t, r["season"])
+            Hd("How June went")
+            P(f"The {name(r['winner'])} won it {r['w']}-{r['l']}. " + " ".join(R.lines(r, name)))
+    else:
+        P(f"The league has put a rematch of June's Finals on Christmas {len(done)} times since {done[0]['year']}.")
+
+    Hd("Does the champion win again?")
+    P(f"Not reliably. June's winner is {won}-{len(done) - won} in those rematches. Champions in general do better: they're "
+      f"{f['champ_w']}-{f['champ_l']} on Christmas the season after a title, against anyone.")
+    P("The rematches: " + "; ".join(
+        f"{r['year']}, {nick(r['champ'] if r['champ_won'] else r['other'], last(r))} over "
+        f"{nick(r['other'] if r['champ_won'] else r['champ'], last(r))} {r['score']}" for r in done) + ".")
+
+    prev = [r for r in f["previews"]]
+    if prev:
+        wrong = [r for r in prev if not r["champ_won"]]
+        Hd("Christmas as a preview")
+        same = {frozenset((r["champ"], r["other"])) for r in prev}
+        who = (f" All {len(prev)} were {nick(prev[0]['champ'], prev[0]['season'])} against "
+               f"{nick(prev[0]['other'], prev[0]['season'])}, in " + ", ".join(str(r["year"]) for r in prev) + "."
+               if len(same) == 1 else "")
+        P(f"Only {len(prev)} Christmas games in {f['seasons']} seasons turned out to be that season's Finals.{who} "
+          f"The team that won on Christmas lost the title in {len(wrong)} of the {len(prev)}.")
+
+    Hd("Finalists who didn't get a game")
+    P(f"Since {FIVE_GAMES}, when the league went to five Christmas games every year, "
+      + (f"{len(lately)} of {years * 2} finalists from the June before were left off: "
+         + " and ".join(f"the {nick(r['team'], r['last'])} in {r['year']}" for r in lately) + "."
+         if lately else "every finalist from the June before has played."))
+    early = [r for r in f["left_out"] if r["year"] < FIVE_GAMES]
+    P(f"It used to be common. Before that, with fewer games on the day, {len(early)} of {f['chances'] - years * 2} missed out, "
+      f"including {sum(r['role'] == 'champion' for r in early)} champions. The last champion without a game was the "
+      f"{(lambda r: nick(r['team'], r['last']))([r for r in f['left_out'] if r['role'] == 'champion'][-1])} in "
+      f"{[r for r in f['left_out'] if r['role'] == 'champion'][-1]['year']}.")
+    chart = {"type": "bars", "unit": "finalists left off", "highlight": None,
+             "items": [{"label": f"{d}s", "tick": f"{d}s", "value": sum(d <= r["year"] < d + 10 for r in f["left_out"])}
+                       for d in range(1940, int(CURRENT_SEASON[:4]) + 1, 10)]}
+    blocks.append({"type": "figure", "title": "Finalists with no Christmas game the next season, by decade", "chart": chart,
+                   "caption": "Two finalists a season. The 1998-99 season started after Christmas and isn't counted."})
+    method = [{"title": "Rematches", "text": "A Christmas game between the two teams from the Finals six months earlier, "
+                                             "followed by franchise when a team has moved."},
+              {"title": "Data", "text": f"{f['games']} games played on December 25 in {f['seasons']} seasons since "
+                                        f"{f['first']}, and the last two teams in each season's playoffs."}]
+    subjects = [now["champ"], now["other"]] if now else []
+    title = "How often is Christmas a Finals rematch?"
+    big = f"{_nth(len(done) + (1 if now and not now['score'] else 0))}" if now else str(len(done))
+    small = ("Finals rematch on Christmas: " + f"{nick(now['other'], last(now))} against {nick(now['champ'], last(now))}") if now \
+        else f"Finals rematches on Christmas since {done[0]['year']}"
+    headline = (f"June's winner is {won}-{len(done) - won} in Christmas rematches, and only {len(lately)} finalists have been "
+                f"left off since {FIVE_GAMES}.")
+    return {"id": "christmas", "subjects": subjects, "kicker": "Christmas", "title": title,
+            "banner": {"big": big, "small": small}, "headline": headline, "detail": headline,
+            "ask": "How many Finals rematches have been played on Christmas?", "chart": chart,
+            "article": {"dek": headline, "blocks": blocks, "method": method}}
+
+
+def _nth(n):
+    from engine.upcoming import ordinal
+    return ordinal(n)
+
+
+def _expansion_finding(conn):
+    """The Las Vegas story: how new teams and moved teams did in their first
+    five years (engine/franchises.py)."""
+    from engine import franchises as F
+    new, moved = F.expansion(conn), F.relocated(conn)
+    if len(new) < 10 or len(moved) < 10:
+        return None
+    n, m, before = F.by_year(new), F.by_year(moved), float(moved["before"].mean())
+    pct = lambda v: f"{v:.0%}"
+    wins = lambda v: f"{v * 82:.0f}"
+    worst_l = int(new["l"].max())
+    blocks = []
+    P = lambda t: blocks.append({"type": "p", "text": t})
+    Hd = lambda t: blocks.append({"type": "h", "text": t})
+    best, worst = new.loc[new["win_pct"].idxmax()], new.loc[new["win_pct"].idxmin()]
+    P(f"Las Vegas is getting an expansion team. The {len(new)} before it won {pct(n[0])} of their games in their first "
+      f"season, about {wins(n[0])} wins in 82. The best start was the {best['season']} {best['team']}, {best['w']}-{best['l']}. "
+      f"{int((new['l'] == worst_l).sum())} teams lost {worst_l}.")
+    chart = {"type": "lines", "unit": "%", "x": [f"Year {i + 1}" for i in range(F.YEARS)],
+             "series": [{"label": "Expansion", "values": [round(v * 100, 1) for v in n]},
+                        {"label": "Relocated", "values": [round(v * 100, 1) for v in m]}]}
+    blocks.append({"type": "figure", "title": "Games won in the first five seasons", "chart": chart,
+                   "caption": f"Average of {len(new)} expansion teams and {len(moved)} moves to another city."})
+    Hd("How long it takes")
+    fast = new.dropna(subset=["winning"]).sort_values("winning")
+    P(f"By year five they win {pct(n[-1])}, close to even. The typical expansion team first won more than it lost in year "
+      f"{F.typical(new['winning'])} and first made the playoffs in year {F.typical(new['playoffs'])}. The quickest to a winning "
+      f"record were the {fast.iloc[0]['team']}, in year {int(fast.iloc[0]['winning'])}; the slowest were the "
+      f"{fast.iloc[-1]['team']}, in year {int(fast.iloc[-1]['winning'])}.")
+    champs = new.dropna(subset=["title"]).sort_values("title")
+    if len(champs):
+        P(f"{len(champs)} of the {len(new)} franchises have won a title since, some after moving. The {champs.iloc[0]['team']} "
+          f"needed {int(champs.iloc[0]['title'])} seasons. Nobody else did it in fewer than {int(champs.iloc[1]['title'])}.")
+    Hd("Moving a team is different")
+    P(f"A relocated team brings its roster, so it starts ahead: {pct(m[0])} in year one. But the move itself doesn't help "
+      f"much. Those teams had won {pct(before)} the season before, and were at {pct(m[2])} in year three.")
+    up = moved.assign(change=moved["y3"] - moved["before"]).dropna(subset=["change"]).sort_values("change")
+    hi, lo = up.iloc[-1], up.iloc[0]
+    P(f"It varies a lot. The {hi['team']} went from {pct(hi['before'])} in {hi['left']} to {pct(hi['y3'])} by year three. The "
+      f"{lo['team']} went from {pct(lo['before'])} in {lo['left']} to {pct(lo['y3'])}.")
+    method = [{"title": "Expansion", "text": "Teams added to the league since 1961. The four that came from the ABA in 1976 "
+                                             "already existed, so they aren't counted."},
+              {"title": "Relocated", "text": "Moves to another metro area since 1951. Moves within one, like the Nets to Brooklyn, "
+                                             "aren't counted."},
+              {"title": "Counting", "text": "Regular-season records by franchise, finished seasons only. Each average gives every "
+                                            "team the same weight."}]
+    return {"id": "expansion", "kicker": "History", "title": "What should Las Vegas expect?",
+            "banner": {"big": wins(n[0]), "small": "wins in 82 for the average expansion team in its first season"},
+            "headline": f"Expansion teams win {pct(n[0])} of their games in year one and {pct(n[-1])} by year five.",
+            "detail": f"Relocated teams start at {pct(m[0])}.", "ask": "How do expansion teams do in their first season?",
+            "chart": chart, "article": {"dek": f"New teams win {pct(n[0])} in year one and {pct(n[-1])} by year five. Moved teams "
+                                               f"start better and don't gain much.", "blocks": blocks, "method": method}}
+
+
 STORY_TAGS = {"touch": "This season", "star_watch": "This season", "breakouts": "This season", "team_paradox": "This season",
               "forty_point_games": "Trends", "stars_age": "Trends", "twenty_rebound_games": "Trends",
               "eight_three_games": "Trends", "no_three": "History", "nights_without": "History"}
@@ -973,6 +1129,8 @@ def findings(conn):
     out = []
     # the timeliest first: the home page shows four
     builders = [
+        _christmas_finding,         # December 10 to January 3 only
+        _expansion_finding,
         _watch_finding,
         _breakout_finding,
         _touch_finding,

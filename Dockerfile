@@ -10,6 +10,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
+# Done now so a site waking up doesn't have to: compile the code, and fetch the
+# team logos (a build without them still works; the server gets them later).
+RUN python -m compileall -q . && (python -c "from engine import schedule; schedule.logos()" || true)
 
 EXPOSE 8000
 # hosts such as Render choose the port

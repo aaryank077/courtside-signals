@@ -15,3 +15,5 @@ site.db
 courtside.etag
 courtside.new
 data/
+home.db
+home.new

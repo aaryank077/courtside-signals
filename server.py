@@ -131,20 +131,74 @@ def _forget():
             f.cache_clear()
 
 
+FOREVER = float("inf")      # built with the data, so good until the data changes
+
+
+def _adopt(path):
+    """Take over the results published with the data: the home page's, and the
+    Leaders tab's first screen (_first_screen)."""
+    for name, (data, saved_at) in dbsync.shipped(path).items():
+        if name in SNAPSHOTS:
+            SNAPSHOTS[name].adopt(data, saved_at, pin=name != "signals")   # headlines keep coming all day
+        elif name == "standings":
+            _LEADERS_CACHE[name] = (FOREVER, data)
+        elif name == "scoring":
+            _LEADERS_CACHE[SCORING] = (FOREVER, data)
+        elif name == "status" and not dbsync.ready.is_set():
+            _LEADERS_CACHE["home_status"] = (FOREVER, data)
+
+
 def _new_database():
     """After a published database is swapped in (engine/dbsync.py)."""
     from engine import handlers
     _forget()
-    for name, (data, saved_at) in dbsync.shipped(handlers.DB_PATH).items():
-        if name in SNAPSHOTS:
-            SNAPSHOTS[name].adopt(data, saved_at, pin=name != "signals")   # headlines keep coming all day
+    _adopt(handlers.DB_PATH)
     memory.release()
+
+
+def _new_home():
+    """After the small file is in, before the full database is."""
+    from engine import handlers
+    _adopt(dbsync.home_path(handlers.DB_PATH))
+
+
+SCORING = ("pts", "players", "season", "game")      # the scoring race on the Leaders tab
+
+
+def _first_screen():
+    """What the Leaders tab opens with, and how current the data is: computed by
+    the daily job and published, so the page has them at once."""
+    from engine import leaders, refresh
+    with _db() as conn:
+        return {"standings": leaders.standings(conn), "scoring": leaders.board(conn, *SCORING),
+                "status": {"data_through": refresh.data_through(conn)}}
+
+
+def _while_loading(path, question=None):
+    """(status, body) for a request that arrives before the full database: from
+    the small file where it can be, else a 503 the page retries."""
+    from engine import handlers
+    if dbsync.home.is_set():
+        if path in ("/api/findings", "/api/signals", "/api/projections", "/api/previews"):
+            data = SNAPSHOTS[path.rsplit("/", 1)[1]].data
+            if data is not None:
+                return 200, _soon(data) if path == "/api/previews" else data
+        if path == "/api/standings" and "standings" in _LEADERS_CACHE:
+            return 200, _LEADERS_CACHE["standings"][1]
+        if path == "/api/ask" and question:
+            body = prepared.lookup(dbsync.home_path(handlers.DB_PATH), question)
+            if body:
+                body["related"] = related_story(body)
+                body["question"] = question
+                return 200, body
+    return 503, {"error": "Courtside is waking up and loading its stats. Try again in a few seconds."}
 
 
 def _status():
     from engine import refresh
     if not dbsync.ready.is_set():
-        return {"ready": False, "data_through": None, "behind": False}
+        known = _LEADERS_CACHE.get("home_status")
+        return {"ready": False, "data_through": known[1]["data_through"] if known else None, "behind": False}
     hit = _LEADERS_CACHE.get("status")
     if hit and time.time() - hit[0] < 600:
         return hit[1]
@@ -402,9 +456,10 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/api/status":
             return self._json(200, _status())
-        if url.path.startswith("/api/") and not dbsync.ready.is_set():
-            return self._json(503, {"error": "Courtside is waking up and loading its stats. "
-                                             "Try again in a few seconds."}, headers={"Retry-After": "5"})
+        if url.path.startswith("/api/") and url.path != "/api/live" and not dbsync.ready.is_set():
+            asked = (parse_qs(url.query).get("q") or [""])[0].strip()[:300]
+            status, body = _while_loading(url.path, asked)
+            return self._json(status, body, headers={"Retry-After": "3"} if status == 503 else None)
 
         if url.path == "/api/signals":
             qs = parse_qs(url.query)
@@ -617,7 +672,7 @@ def main():
     server = ThreadingHTTPServer((host, port), Handler)
     if dbsync.URL:
         from engine import handlers
-        dbsync.start(handlers.DB_PATH, _new_database)
+        dbsync.start(handlers.DB_PATH, _new_database, _new_home)
     if "--no-warm" not in sys.argv:
         start_warmer([SNAPSHOTS["games"], SNAPSHOTS["findings"], SNAPSHOTS["signals"],
                       SNAPSHOTS["projections"], SNAPSHOTS["previews"]], after=dbsync.ready)

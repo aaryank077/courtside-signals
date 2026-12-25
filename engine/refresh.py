@@ -128,7 +128,8 @@ def run(conn):
     before, source = count(), None
     if nba_reachable():
         _step("stats.nba.com update", lambda: _from_nba(conn))
-        source = "nba" if not behind(conn) else None
+        # it can answer the small test and then time out on the games themselves
+        source = "nba" if _nba_games_today(conn) and not behind(conn) else None
     if source is None:
         from engine import boxscores
         with without_nba():
@@ -139,6 +140,16 @@ def run(conn):
     _step("team logos", lambda: schedule.logos(say=lambda *_: None))
     conn.commit()
     return {"source": source, "games": count() - before, "data_through": data_through(conn)}
+
+
+def _nba_games_today(conn):
+    """Whether this season's games came from NBA.com today."""
+    from datetime import date
+    try:
+        row = conn.execute("SELECT fetched FROM gamelogs_done WHERE season = ?", (CURRENT_SEASON,)).fetchone()
+    except Exception:
+        return False
+    return bool(row) and row[0] == date.today().isoformat()
 
 
 def _count(conn):

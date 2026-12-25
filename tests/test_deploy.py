@@ -207,6 +207,49 @@ def test_publish_and_swap():
     assert not dbsync.sync(live, lambda: told.append(1), url=packed.as_uri()) and told == [1]
 
 
+def test_home_page_before_the_database():
+    import json
+    import server
+    from engine import handlers, prepared
+    tmp = Path(tempfile.mkdtemp())
+    answer = {"question": "x", "category": "record", "source": "rules", "answer": "Yes.", "params": {}}
+    dbsync.pack_home(tmp / dbsync.HOME_ASSET, {"findings": [{"id": "s"}], "standings": {"east": []},
+                                              "status": {"data_through": "2026-12-23"}},
+                     {prepared.key("Is it ready?"): prepared.pack(answer)})
+    old = handlers.DB_PATH, dbsync.ready.is_set()
+    handlers.DB_PATH = tmp / "courtside.db"
+    dbsync.ready.clear()
+    try:
+        assert server._while_loading("/api/findings")[0] == 503          # nothing in yet
+        dbsync.load_home(handlers.DB_PATH, server._new_home, url=(tmp / dbsync.HOME_ASSET).as_uri())
+        assert server._while_loading("/api/findings") == (200, [{"id": "s"}])
+        assert server._while_loading("/api/standings") == (200, {"east": []})
+        assert server._while_loading("/api/ask", "is it READY")[1]["answer"] == "Yes."
+        assert server._while_loading("/api/ask", "something else")[0] == 503
+        assert server._while_loading("/api/primes")[0] == 503
+        assert server._status() == {"ready": False, "data_through": "2026-12-23", "behind": False}
+        assert not handlers.DB_PATH.exists()          # an empty database would be taken for the real one
+    finally:
+        handlers.DB_PATH = old[0]
+        dbsync.ready.set() if old[1] else None
+        dbsync.home.clear()
+
+
+def test_half_answering_nba_isnt_trusted():
+    """NBA.com answers the small test but not the games: ESPN has to be read."""
+    conn = sqlite3.connect(":memory:")
+    names = ("no_network", "nba_reachable", "_from_nba")
+    old = [getattr(refresh, n) for n in names] + [boxscores.refresh]
+    refresh.no_network, refresh.nba_reachable, refresh._from_nba = lambda: False, lambda: True, lambda c: False
+    boxscores.refresh = lambda c: 5
+    try:
+        assert refresh.run(conn)["source"] == "espn"
+    finally:
+        for n, v in zip(names, old):
+            setattr(refresh, n, v)
+        boxscores.refresh = old[-1]
+
+
 def test_bad_download_keeps_the_old_one():
     tmp = Path(tempfile.mkdtemp())
     _db(tmp / "courtside.db", 3)
