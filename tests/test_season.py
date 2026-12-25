@@ -95,13 +95,39 @@ def test_full_strength_and_series():
     assert r["net"] == 0 and r["whole"] > 2 and set(r["together"]) == {"P1", "P2", "P3"} and r["whole_n"] == 12, r
     # weights: the better team wins every series, so margin counts and noise doesn't
     rng = np.random.default_rng(3)
-    teams = pd.DataFrame([{"y": y, "team": k, "net": rng.normal(0, 5), "whole": rng.normal(), "tested": rng.normal(), "wp": 0.5}
+    teams = pd.DataFrame([{"y": y, "team": k, "capped": rng.normal(0, 5), "whole": rng.normal(), "honors": rng.normal(), "wp": 0.5}
                           for y in range(2000, 2030) for k in "ABCDEFGH"])
-    net = teams.set_index(["y", "team"])["net"]
+    net = teams.set_index(["y", "team"])["capped"]
     s = pd.DataFrame([{"y": y, "team": a, "opp": b, "won": net[y, a] > net[y, b]} for y in range(2000, 2030) for a, b in ("AB", "CD", "EF", "GH")])
     w = W.learn(teams, s)
-    assert w["net"] * 5 > 3 * abs(w["whole"]) and w["net"] > 0, w
+    assert w["capped"] * 5 > 3 * abs(w["whole"]) and w["capped"] > 0, w
     assert W.tests(teams, s, [])[1] > 0.9
+    # a postseason is called from earlier ones only: changing the last one can't touch the rest
+    flipped = s.assign(won=np.where(s["y"] == 2029, ~s["won"], s["won"]))
+    assert W.tests(teams, flipped, [])[1] < W.tests(teams, s, [])[1]
+    assert W.tests(teams[teams["y"] < 2029], s[s["y"] < 2029], [])[2] == W.tests(teams, s, [])[2] - 4
+
+
+def test_blowouts_are_capped():
+    from engine import power as W
+    day = lambda i: pd.Timestamp("2020-11-01") + pd.Timedelta(days=i)
+    t = [{"y": 2020, "game_id": f"g{i}", "team": k, "wl": "W" if m > 0 else "L", "margin": m, "date": day(i)}
+         for i in range(12) for k, m in (("AAA", 40.0 if i < 6 else 2.0), ("BBB", -40.0 if i < 6 else -2.0))]
+    g = [{"y": 2020, "game_id": f"g{i}", "player_id": p + (10 if k == "BBB" else 0), "player_name": f"{k}{p}", "team": k, "date": day(i), "min": 30,
+          "fg3a": 4, "fg3m": 1, "fga": 10, "fgm": 6 if k == "AAA" else 4} for i in range(12) for k in ("AAA", "BBB") for p in range(6)]
+    empty = pd.DataFrame(columns=["y", "player_id", "min"])
+    r = W.teams({"games": pd.DataFrame(g), "teams": pd.DataFrame(t), "playoffs": empty}, {}, [2020]).set_index("team")
+    assert r.loc["AAA", "net"] == 21 and r.loc["AAA", "capped"] == 8.5, r
+    # opponents' twos are the other team's, and lower is better
+    assert abs(r.loc["AAA", "p2"] - 5 / 6) < 1e-9 and abs(r.loc["AAA", "o2p"] + 0.5) < 1e-9, r
+
+
+def test_honors_come_from_earlier_seasons():
+    from engine import power as W
+    won = {("mvp", 1): {2018}, ("mvp", 2): {2019}, ("finals_mvp", 1): {2010}, ("all_nba", 1): {2018, 2019}, ("all_nba", 2): {2020}, ("all_defensive", 3): {2017}}
+    # two recent MVPs count once, an old Finals MVP not at all, and 2020's All-NBA isn't out yet
+    assert W.honors(won, [1, 2, 3], 2020) == 3, W.honors(won, [1, 2, 3], 2020)
+    assert W.honors(won, [2], 2021) == 2 and W.honors({}, [1], 2020) == 0
 
 
 def test_injury_history():

@@ -35,7 +35,7 @@ CREATE = "CREATE TABLE IF NOT EXISTS projections_cache (key TEXT PRIMARY KEY, da
 
 # ------------------------------------------------------------------ cache
 
-CACHE_VERSION = 9  # bump when an item gains fields, so today's cached copy is rebuilt
+CACHE_VERSION = 10  # bump when an item gains fields, so today's cached copy is rebuilt
 
 
 def _cached(conn, key, build):
