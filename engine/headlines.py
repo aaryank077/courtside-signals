@@ -20,7 +20,7 @@ stay an editorial choice rather than whatever a model writes:
 import json
 import re
 
-from engine.parser import _find_players, normalize, parse, unread_words
+from engine.parser import news_players, normalize, parse, unread_words
 from engine.vocab import TEAMS
 
 KINDS = ["big_game", "season_high", "game_winner", "debut", "injury_out",
@@ -194,7 +194,7 @@ def _first_sentence(body):
 def _players(text):
     """Players named, dropping anyone introduced as a coach."""
     norm = normalize(text)
-    names, _, _ = _find_players(norm)
+    names = news_players(norm)
     coached = {n for n in names
                if re.search(rf"\bcoach(es)? {re.escape(normalize(n))}\b", norm)}
     return [n for n in names if n not in coached]
