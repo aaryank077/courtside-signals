@@ -2150,7 +2150,7 @@ function stopRotation() { clearInterval(findingTimer); findingTimer = null; }
 function photo(img) {
   const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
   const credit = el("small", {}, "Photo: ", img.author, ". ", link(img.license_url, img.license),
-    img.changes ? `, ${img.changes}` : "", ". ", link(img.source, "Wikimedia Commons"));
+    img.changes ? `, ${img.changes}` : "", ". ", link(img.source, img.source.includes("loc.gov") ? "Library of Congress" : "Wikimedia Commons"));
   const pic = el("img", { src: img.src, alt: img.alt, loading: "lazy", decoding: "async" });
   if (img.position) pic.style.objectPosition = img.position;
   return el("figure", { class: "photo" }, pic, el("figcaption", {}, el("span", {}, img.caption), credit));

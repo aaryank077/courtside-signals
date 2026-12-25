@@ -94,9 +94,9 @@ IMAGES["expansion"] = {
     "src": "/img/las-vegas.jpg",
     "alt": "The Las Vegas Strip at night from the air, hotels lit in gold, blue and pink",
     "caption": "The Las Vegas Strip, 2009",
-    "author": "Carol M. Highsmith, Library of Congress",
+    "author": "Carol M. Highsmith",
     "license": "Public domain (no known restrictions on publication)",
-    "license_url": "https://www.loc.gov/rr/print/res/482_high.html",
+    "license_url": "https://www.loc.gov/item/2010630633/",
     "source": "https://www.loc.gov/resource/highsm.04649/",
     "changes": "resized",
     "position": "50% 58%",         # the Strip and the Bellagio fountain, not the sky
