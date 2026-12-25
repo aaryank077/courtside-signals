@@ -144,6 +144,8 @@ def _adopt(path):
             _LEADERS_CACHE[name] = (FOREVER, data)
         elif name == "scoring":
             _LEADERS_CACHE[SCORING] = (FOREVER, data)
+        elif name == "shot_players":
+            _LEADERS_CACHE[name] = (FOREVER, data)
         elif name == "status" and not dbsync.ready.is_set():
             _LEADERS_CACHE["home_status"] = (FOREVER, data)
 
@@ -166,11 +168,11 @@ SCORING = ("pts", "players", "season", "game")      # the scoring race on the Le
 
 
 def _first_screen():
-    """What the Leaders tab opens with, and how current the data is: computed by
+    """What the Leaders tab and the shot tool open with, and how current the data is: computed by
     the daily job and published, so the page has them at once."""
-    from engine import leaders, refresh
+    from engine import leaders, refresh, shots
     with _db() as conn:
-        return {"standings": leaders.standings(conn), "scoring": leaders.board(conn, *SCORING),
+        return {"shot_players": shots.shot_players(conn), "standings": leaders.standings(conn), "scoring": leaders.board(conn, *SCORING),
                 "status": {"data_through": refresh.data_through(conn)}}
 
 
@@ -183,8 +185,9 @@ def _while_loading(path, question=None):
             data = SNAPSHOTS[path.rsplit("/", 1)[1]].data
             if data is not None:
                 return 200, _soon(data) if path == "/api/previews" else data
-        if path == "/api/standings" and "standings" in _LEADERS_CACHE:
-            return 200, _LEADERS_CACHE["standings"][1]
+        name = path.rsplit("/", 1)[1]
+        if name in ("standings", "shot_players") and name in _LEADERS_CACHE:
+            return 200, _LEADERS_CACHE[name][1]
         if path == "/api/ask" and question:
             body = prepared.lookup(dbsync.home_path(handlers.DB_PATH), question)
             if body:
@@ -517,8 +520,9 @@ class Handler(SimpleHTTPRequestHandler):
                     body = shots.compare(conn, *sides)
                     conn.commit()
             except shots.NoShots as e:
-                return self._json(404, {"error": f"No shot chart stored for {e.args[0] if e.args else 'that season'}: "
-                                                 "it may not exist (shot charts start in 1996-97) or NBA.com couldn't be reached."})
+                what, have = e.args if len(e.args) == 2 else ("that season", [])
+                return self._json(404, {"error": f"There's no shot chart for {what} yet."
+                                                 + (f" The seasons we have: {', '.join(have)}." if have else "")})
             except ValueError as e:
                 return self._json(400, {"error": str(e)})
             except Exception:

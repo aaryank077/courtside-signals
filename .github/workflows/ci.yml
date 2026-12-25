@@ -53,3 +53,5 @@ jobs:
         run: python tests/test_prepared.py
       - name: Christmas, expansion and recap stories
         run: python tests/test_stories.py
+      - name: Shot locations (ESPN) and the comparison tool's picker
+        run: python tests/test_shotcharts.py

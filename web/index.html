@@ -2780,6 +2780,7 @@ function renderShotCompare(chart) {
 // Explore > Shot comparison: pick two players and a season each (or career)
 const SC = { players: null, a: null, b: null };
 const scNorm = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const scHas = (p, season) => !p[5] || (season === "career" ? !!p[6] : p[5].includes(season));
 function scPicker(side, label) {
   const box = el("div", { class: `sc-pick ${side}` });
   const input = el("input", { type: "search", autocomplete: "off", placeholder: "Search a player", "aria-label": `${label}: player` });
@@ -2791,8 +2792,10 @@ function scPicker(side, label) {
     SC[side] = { id: p[0], name: p[1], from: p[2], to: p[3], season: keepSeason || p[3] };
     input.value = p[1];
     const seasons = [];
-    for (let y = Number(p[3].slice(0, 4)); y >= Number(p[2].slice(0, 4)); y--) seasons.push(`${y}-${String(y + 1).slice(-2)}`);
-    season.replaceChildren(...seasons.map((x) => el("option", { value: x }, x)), el("option", { value: "career" }, "Career"));
+    if (p[5]) seasons.push(...p[5].slice().reverse());      // only the ones with a chart
+    else for (let y = Number(p[3].slice(0, 4)); y >= Number(p[2].slice(0, 4)); y--) seasons.push(`${y}-${String(y + 1).slice(-2)}`);
+    season.replaceChildren(...seasons.map((x) => el("option", { value: x }, x)), p[6] ? el("option", { value: "career" }, "Career") : "");
+    if (!scHas(p, SC[side].season)) SC[side].season = seasons[0];
     season.value = SC[side].season;
     close();
   };
@@ -2855,7 +2858,7 @@ async function loadShotTool() {
   };
   $("sc-form").replaceChildren(a, el("span", { class: "yc-vs" }, "VS"), b,
     el("button", { type: "button", class: "sc-go", id: "sc-go", onclick: () => scRun() }, "Compare"));
-  $("sc-ideas").replaceChildren(el("span", {}, "Try"), ...SC_IDEAS.filter((i) => find(i[0]) && find(i[2])).map((i) =>
+  $("sc-ideas").replaceChildren(el("span", {}, "Try"), ...SC_IDEAS.filter((i) => find(i[0]) && find(i[2]) && scHas(find(i[0]), i[1]) && scHas(find(i[2]), i[3])).map((i) =>
     el("button", { type: "button", onclick: () => { if (pick(i)) scRun(); } },
        `${i[0].split(" ").pop()} ${i[1] === "career" ? "career" : "'" + i[1].slice(5)} vs ${i[2].split(" ").pop()} ${i[3] === "career" ? "career" : "'" + i[3].slice(5)}`)));
   // a shared link (#explore/shots?a=..&as=..&b=..&bs=..) or the first idea
@@ -2864,7 +2867,7 @@ async function loadShotTool() {
   if (qs.get("a") && qs.get("b") && byId(qs.get("a")) && byId(qs.get("b"))) {
     a.choose(byId(qs.get("a")), qs.get("as")); b.choose(byId(qs.get("b")), qs.get("bs"));
   } else pick(SC_IDEAS[0]);
-  scRun(false);
+  if (SC.a && SC.b) scRun(false);
 }
 
 // Young players against who they're tracking like: one slide per player, a
