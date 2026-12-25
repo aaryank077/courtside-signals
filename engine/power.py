@@ -21,9 +21,16 @@ two-point accuracy, helped most over 5 years; the best of 18 random columns
 does as well 5, 19 and 28 times in 100 over 5, 10 and 15. That's one to watch,
 not one to count, so the era stats are shown (`profile`) and never move a team.
 
-Injury risk is a flag beside the ranking: from who missed serious playoff time
-among regulars since 1997, it's the games a player has missed this season and
-in the last three.
+Injuries: a player who won't be back for the playoffs (engine/injuries.py)
+takes his honors with him, and the margin and record he helped build are
+lowered by what his team would have lost without him. That cost is measured:
+over 3,202 times since 1985 a regular missed 8 or more games, his team's
+capped margin fell by COST for each point he was worth. Doing the same for
+players who missed whole postseasons improved the calls since 1997 (log
+likelihood -223.1 to -219.4); half or one and a half times the cost did less.
+Anyone due back in time changes nothing. Injury risk is only a flag beside the
+ranking: from who missed serious playoff time among regulars since 1997, it's
+the games a player has missed this season and in the last three.
 """
 
 import numpy as np
@@ -42,6 +49,8 @@ COLD = 0.08             # this far under its own three-point percentage is a col
 SHRINK = 10             # games of its overall margin mixed into "at full strength"
 HONORS = {"mvp": 5, "finals_mvp": 5, "all_nba": 3, "all_defensive": 3}     # how many seasons back each one counts
 ROTATION = 20           # minutes a game to count as in the rotation, among the top eight
+COST = 0.52             # points of capped margin lost per point (above a replacement) of a missing regular
+WINS_PER_POINT = 0.043  # of capped margin, in winning percentage
 YEARS_BACK = 6          # playoff minutes counted
 REGULAR = 22            # minutes a game
 
@@ -92,8 +101,10 @@ def missed(data):
     return {k: 1 - min(r.gp / n.get((k[0], r.team), 82), 1) for k, r in zip(s.index, s.itertuples())}
 
 
-def teams(data, impact, years, day=None):
-    """One row per team-season as of `day`: the margin and what the ranking adds to it."""
+def teams(data, impact, years, day=None, out=frozenset()):
+    """One row per team-season as of `day`: the margin and what the ranking adds
+    to it. out: ids of players who won't be back, left out of the rotation, with
+    what losing them costs in `loss` (see `rate`)."""
     po = data["playoffs"].groupby(["y", "player_id"])["min"].sum()
     rows = []
     for y in years:
@@ -103,6 +114,7 @@ def teams(data, impact, years, day=None):
         box = gy.groupby(["game_id", "team"])[["fg3a", "fg3m", "fga", "fgm"]].sum()
         both_teams = box.groupby("game_id").sum()
         season = data["teams"][data["teams"]["y"] == y].groupby("team")["wl"].agg(lambda x: (x == "W").mean())
+        latest = gy.sort_values("date").drop_duplicates("player_id", keep="last").set_index("player_id")["team"]
         for team, tg in ty.groupby("team"):
             if len(tg) < 10:
                 continue
@@ -112,6 +124,9 @@ def teams(data, impact, years, day=None):
             lately = set(mine[mine["date"] >= tg["date"].iloc[-min(15, len(tg))]]["player_id"])
             p["mpg"], p["impact"] = p["total"] / p["gp"], [impact.get((y, i), -2.0) for i in p["player_id"]]
             now = p[(p["gp"] >= min(10, len(tg) / 3)) & p["player_id"].isin(lately)]
+            gone = p[p["player_id"].isin(out) & (p["mpg"] >= ROTATION) & (p["player_id"].map(latest) == team)]
+            loss = COST * float(((gone["impact"] + 2).clip(lower=0) * gone["mpg"] / 48 * gone["gp"] / len(tg)).sum())
+            now = now[~now["player_id"].isin(out)]
             best = now[now["mpg"] >= REGULAR].nlargest(3, "impact")
             if len(best) < 3:
                 best = now.nlargest(3, "mpg")
@@ -130,7 +145,7 @@ def teams(data, impact, years, day=None):
             rotation = rotation[rotation["mpg"] >= ROTATION]["player_id"]
             won = data.get("awards", {})
             rows.append({"y": y, "team": team, "w": int((tg["wl"] == "W").sum()), "l": int((tg["wl"] == "L").sum()), "net": net,
-                         "capped": tg["margin"].clip(-BLOWOUT, BLOWOUT).mean(), "seed": season[team],
+                         "capped": tg["margin"].clip(-BLOWOUT, BLOWOUT).mean(), "seed": season[team], "loss": loss, "gone": list(gone.sort_values("impact", ascending=False)["name"]),
                          "p3": float(own["fg3m"] / max(own["fg3a"], 1)), "p2": twos(own), "o2p": -twos(against),
                          "whole": (whole["margin"].sum() + net * SHRINK) / (len(whole) + SHRINK) - net, "whole_n": len(whole),
                          "whole_w": int((whole["wl"] == "W").sum()), "together": list(best["name"]),
@@ -186,6 +201,9 @@ def learn(t, s, cols=USES):
 
 
 def rate(t, w):
+    """Each team's score. Players who won't be back come off the margin and record."""
+    if "loss" in t:
+        t = t.assign(capped=t["capped"] - t["loss"], wp=t["wp"] - t["loss"] * WINS_PER_POINT)
     return sum(t[c] * v for c, v in w.items())
 
 
@@ -291,12 +309,21 @@ def build(conn):
     base, plain, standings = (tests(whole_seasons, s, [], c) for c in (USES, ["net"], ["wp"]))
     dropped = {k: tests(whole_seasons, s, [k])[0] - base[0] for k in TRIED}
 
-    def table(d):
+    from engine.advanced import key
+    from engine.injuries import out_for_playoffs
+    lost = out_for_playoffs(conn, y, day)
+    last = data["games"][data["games"]["y"] == y].groupby(["player_id", "player_name"])["date"].max().reset_index()
+    last = last[last["player_name"].map(key).isin(lost)]
+
+    def table(d, injured=True):
         md = d.strftime("%m-%d")
-        t = teams(data, impact(A.table(conn, y, y, md)), [y], md)
+        # anyone who played after `d` wasn't out yet
+        out = set(last[last["date"] <= d]["player_id"]) if injured else set()
+        t = teams(data, impact(A.table(conn, y, y, md)), [y], md, out)
         return t.assign(score=rate(t, w)).sort_values("score", ascending=False).reset_index(drop=True)
     t, before = table(day), table(day - pd.Timedelta(days=7))
     was = {r.team: i for i, r in enumerate(before.itertuples(), 1)}
+    healthy = table(day, injured=False).set_index("team")["score"] if len(last) else {}
     share = missed(data)
     # one number: 50 is an average team, and 10 points is one step (a standard
     # deviation) among every team since FIRST at this point of its season
@@ -327,8 +354,8 @@ def build(conn):
             {"id": "cold", "name": "Cold three-point nights", "value": f"{r['cold_w']}-{r['cold_l']}", "counts": False}]
         for m in metrics:
             m["rank"] = int(places[m["id"]][i])
-        out.append({"rank": i + 1, "team": r["team"], "strength": strength(r["score"]), "metrics": metrics, "was": was.get(r["team"]), "record": f"{r['w']}-{r['l']}", "record_rank": int(by_record[i]),
-                    "why": why, "risk": risk(r, share, data, y, day),
+        out.append({"rank": i + 1, "team": r["team"], "strength": strength(r["score"]), "metrics": metrics, "gone": {"players": r["gone"], "cost": round(strength(healthy[r["team"]]) - strength(r["score"]), 1)} if r["gone"] else None, "was": was.get(r["team"]), "record": f"{r['w']}-{r['l']}", "record_rank": int(by_record[i]),
+                    "why": why, "risk": [x for x in risk(r, share, data, y, day) if x["player"] not in r["gone"]],
                     "threes": {"rank": int(threes[i]), "w": r["cold_w"], "l": r["cold_l"]}})
     names = champions_names(conn)
     for r in out:
@@ -418,6 +445,10 @@ def method(o, n):
                     f"Missed games predict missed games. Of regulars who were healthy at the end of the season, {in100(lo2)} missed at least a fifth of the playoffs if they'd missed under 5% of "
                     f"the season, and {in100(hi2)} if they'd missed over 40%. The three seasons before say the same: {in100(low)} against {in100(high)}. Age and heavy minutes said little. "
                     "A player is flagged at a quarter of his games over three seasons, or two in five this season. The flag doesn't move the ranking."})
+    out.append({"title": "Out for the season", "text":
+                "A player who isn't due back before the playoffs does move it. His honors no longer count, and his team's margin and record come down by what teams have lost without a player that good. "
+                "For players who missed a whole postseason, doing this made our calls since 1997 better. Return dates come from ESPN's injury report. Anyone due back in time changes nothing, and neither does "
+                "someone who hasn't played this season, since his team's results already come without him."})
     out.append({"title": "Living by the three", "text":
                 f"Taking a lot of threes didn't hurt a team's chances. In the playoffs since 2013, the teams that shot the most had a cold night {in100(n['most'], 'cold')} times; "
                 f"the teams that shot the fewest, {in100(n['fewest'], 'cold')}. A cold night is hard on anyone: the high-volume teams won {in100(n['most'] | {'games': n['most']['cold']}, 'won')} of theirs. "

@@ -1120,8 +1120,7 @@
     <div id="pr-body"><p class="status">Loading…</p></div>
     </div>
     <div class="xp-panel" data-panel="power" hidden>
-      <p class="xp-intro">One number for how strong each team is for a playoff run. 50 is average. What goes into it was tested on every playoff series
-        since 1997.</p>
+      <p class="xp-intro">How strong each team should be in the playoffs, judging by the season so far. 50 is average.</p>
       <div id="pw-body"><p class="status">Loading…</p></div>
     </div>
     <div class="xp-panel" data-panel="awards" hidden>
@@ -3166,6 +3165,7 @@ function renderPower(p) {
       el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "What counts"), el("th", {}), el("th", { scope: "col" }, "Rank"))),
         el("tbody", {}, ...t.metrics.filter((m) => m.counts).map(metric)),
         el("tbody", {}, el("tr", { class: "pw-sub" }, el("th", { colspan: 3 }, "Also tracked")), ...t.metrics.filter((m) => !m.counts).map(metric))),
+      t.gone ? el("p", { class: "pw-risk out" }, el("b", {}, "Out for the season"), ` ${t.gone.players.join(", ")}${t.gone.cost >= 0.1 ? `. Lowers their number by ${t.gone.cost.toFixed(1)}` : ""}`) : null,
       ...t.risk.map((x) => el("p", { class: "pw-risk" + (x.level === "out" ? " out" : "") }, el("b", {}, x.level === "out" ? "Out" : "Injury watch"), ` ${x.player}: ${x.why}`)))));
   const rest = el("ol", { class: "pw", hidden: "" }, ...p.teams.slice(10).map(row));
   const more = el("button", { type: "button", class: "explore-btn", onclick: () => { rest.hidden = false; more.remove(); } }, "Show all 30");

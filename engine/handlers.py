@@ -1860,7 +1860,8 @@ def power_rankings(params):
         cold = r["threes"]
         table = pd.DataFrame([{"metric": m["name"], "value": m["value"], "league_rank": m["rank"], "counts": "yes" if m["counts"] else ""} for m in r["metrics"]])
         return {"answer": f"The {name(r)} are {_ordinal(r['rank'])} in our playoff power rankings with a strength of {r['strength']:.1f}, and {_ordinal(r['record_rank'])} by record.",
-                "analysis": [f"They're {'; '.join(r['why'])}.", *([f"Injury watch: {flags(r)}."] if r["risk"] else []),
+                "analysis": [f"They're {'; '.join(r['why'])}.", *([f"Out for the season: {', '.join(r['gone']['players'])}."] if r.get("gone") else []),
+                             *([f"Injury watch: {flags(r)}."] if r["risk"] else []),
                              f"They take the {_ordinal(cold['rank'])}-most threes for their shots, and are {cold['w']}-{cold['l']} on cold three-point nights.", how],
                 "table": table, "data": {"method": o["method"]}}
     a, b, d = o["teams"][:3]

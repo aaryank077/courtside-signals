@@ -141,7 +141,8 @@ def run(conn):
         with without_nba():
             if _step("ESPN update", lambda: boxscores.refresh(conn)) is not None:
                 source = "espn"
-    from engine import clutch, discipline, schedule, shotcharts
+    from engine import clutch, discipline, injuries, schedule, shotcharts
+    _step("injury report", lambda: injuries.update(conn))
     _step("shot locations", lambda: shotcharts.update(conn))
     _step("clutch scoring", lambda: clutch.update(conn))
     _step("technical fouls", lambda: discipline.ensure(conn))
