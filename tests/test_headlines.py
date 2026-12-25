@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine import headlines  # noqa: E402
+from engine.parser import normalize  # noqa: E402
 from engine.headlines import (FRAME_SCHEMA, empty_frame, frame_for,  # noqa: E402
                               frame_with_model, frame_with_rules, questions)
 
@@ -48,6 +49,37 @@ class FakeClient:
             return SimpleNamespace(stop_reason="refusal", content=[], usage=usage)
         text = SimpleNamespace(type="text", text=json.dumps(reply))
         return SimpleNamespace(stop_reason="end_turn", content=[text], usage=usage)
+
+
+def test_a_shared_surname_goes_by_the_team():
+    """"Thompson, Pistons" is Ausar, however many points Klay has."""
+    from engine import parser as P
+    shared = {"thompson": [(17000, "Klay Thompson", True), (3000, "Amen Thompson", True), (1800, "Ausar Thompson", True), (9000, "Mychal Thompson", False)],
+              "murray": [(9000, "Jamal Murray", True), (8000, "Dejounte Murray", True)]}
+    teams = {"Klay Thompson": ("DAL", {"GSW", "DAL"}), "Amen Thompson": ("HOU", {"HOU"}), "Ausar Thompson": ("DET", {"DET"}),
+             "Mychal Thompson": (None, {"POR", "LAL"}), "Jamal Murray": ("DEN", {"DEN"}), "Dejounte Murray": ("PHX", {"SAS", "ATL", "PHX"})}
+    kept = {n: getattr(P, n) for n in ("_shared_surnames", "_surname_teams", "_ambiguous_names", "_name_tables")}
+    full, last = P._name_tables()
+    try:
+        P._shared_surnames, P._surname_teams = (lambda: shared), (lambda: teams)
+        P._ambiguous_names = lambda: {"murray": ["Jamal Murray", "Dejounte Murray"]}
+        P._name_tables = lambda: ({**full, **{normalize(n): n for n in teams}}, {**{k: v for k, v in last.items() if k != "murray"}, "thompson": "Klay Thompson"})
+        for title, who in (("Thompson, Pistons to visit Bulls", ["Ausar Thompson"]), ("Pistons' Thompson out", ["Ausar Thompson"]),
+                           ("Thompson scores 22 as Rockets beat Suns", ["Amen Thompson"]), ("Thompson, Mavericks top Suns", ["Klay Thompson"]),
+                           ("Klay Thompson hurt against Pistons", ["Klay Thompson"]), ("Klay hurt against Pistons", ["Klay Thompson"]),
+                           ("Thompson scores 22 as Suns beat Bulls", []), ("Thompson scores 22", ["Klay Thompson"]),
+                           ("Murray's 40 lifts Nuggets past Bulls", ["Jamal Murray"]), ("Murray scores 40", []),
+                           ("Nuggets' Murray, Suns' Murray meet", ["Jamal Murray", "Dejounte Murray"])):
+            got = headlines._players(title)
+            assert got == who, (title, got)
+        # in a question the team beside him says who he is, not the opponent
+        names, found, _ = P._find_players("pistons thompson points")
+        assert names == ["Ausar Thompson"] and not [f for f in found if f["kind"] == "team"], (names, found)
+        names, found, _ = P._find_players("thompson vs pistons")
+        assert names == ["Klay Thompson"] and [f["value"] for f in found if f["kind"] == "team"] == ["DET"], (names, found)
+    finally:
+        for n, f in kept.items():
+            setattr(P, n, f)
 
 
 def test_rules_frames():
