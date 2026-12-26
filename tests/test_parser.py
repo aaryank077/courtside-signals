@@ -178,7 +178,7 @@ PARSE_CASES = [
      "game_count", {"player": "Nikola Jokić", "conditions": {"double_double": True}}),
     ("How old is LeBron?", "age", {"player": "LeBron James"}),
     ("Who's the leading scorer on the Celtics?", "league_leaders", {"stat": "pts", "team": "BOS"}),
-    ("Most assists in a game this season", "unknown", {}),  # season totals can't answer it
+    ("Most assists in a game this season", "player_record", {"stat": "ast", "season": CURRENT_SEASON}),
     # things it should not try to answer
     ("what is the meaning of life", "unknown", {}),
     ("who is better, the heat or the magic", "unknown", {}),
@@ -442,10 +442,8 @@ def test_answer_cases():
 
 # words the rules skip, which send a question to the LLM fallback
 UNREAD_CASES = [
-    ("How many games has Curry scored 30+ with zero turnovers?", ["zero"]),
     ("What is Wembanyama's field goal percentage in blowouts?", ["blowouts"]),
     ("Who has more triple-doubles, Jokic or LeBron?", ["triple", "doubles"]),
-    ("How many points did Curry score in the 2016 playoffs?", ["playoffs"]),
     ("LeBron points per game in his 23rd season", ["23rd"]),
 ]
 

@@ -178,18 +178,33 @@ Team profile answers end with it, and a story picks the team best at one thing
 and losing anyway ("Why can't the Hornets win when they rebound so well?").
 
 **Tabs.** Ask is the home page. This season has the standings and leaders, power
-rankings, award races, a page for every team and star, and season wins. Explore has
+rankings and award races. Explore has
 stories, shot comparison, best primes, how rare, young players and records ahead.
 Older links (`#leaders`, `#explore/power`) open the same things in their new place.
 
 **Team and star pages** (`engine/pages.py`, `#team/SAS`, `#player/1641705`). A star has
-made an All-Star or All-NBA team, or scores 18 a game this season.
+made an All-Star or All-NBA team, or scores 18 a game this season. Searching just a name
+("atlanta hawks", "jokic") opens the page, for any player; so do the names in the
+standings, rankings, rosters and answers. The search box stays at the top.
 
 **Ask next** (`engine/next_questions.py`). Every answer offers up to four follow-ups that
 are true to ask now: "Lakers without Luka" only when he has missed games, "last 5 games"
-only when a player is well above or below his average. No two are of the same kind. From
+only when a player is well above or below his average. No two are of the same kind. The
+stat asked about leads to its league leaders. Every star and team named in an answer
+links to its page. From
 a game or headline card, the rest of its questions come first, then the next card's.
 A power rankings or award question answers with that whole page under the search box.
+
+**Teams from every angle** (`engine/team_facts.py`). Any stat with its league rank, by
+season or in a situation (home, road, close, overtime, back-to-backs, a month, against
+winning teams or a conference); which team is best or worst at it, now or ever; streaks,
+biggest nights and how rare they are; titles, Finals and playoff history; a franchise's
+own leaders; rosters, ages and last night's scores. Team pages show the same. The oldest
+box scores are missing some rebounds and assists, so franchise leaders use season totals
+where a player had one team that year.
+
+**Never a different question.** When the parser skips a word that matters ("in the 4th
+quarter"), the answer says what we don't have and offers the question without it.
 
 **Live standings.** On the This season tab, a team playing now shows its score and
 the quarter by its name, refreshed every 15 seconds; game cards show the

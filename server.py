@@ -173,6 +173,8 @@ def _new_database():
     _forget()
     _adopt(handlers.DB_PATH)
     memory.release()
+    # ready for the first answer's follow-ups, rather than worked out while someone waits
+    threading.Thread(target=_context, daemon=True, name="next-questions").start()
 
 
 def _new_home():
@@ -228,6 +230,10 @@ def _while_loading(path, question=None):
         if name in ("standings", "shot_players", "primes", "pages") and name in _LEADERS_CACHE:
             return 200, _LEADERS_CACHE[name][1]
         if path == "/api/ask" and question:
+            from engine import pages
+            page = pages.named(question)
+            if page and ("page", page["kind"], str(page["id"])) in _LEADERS_CACHE:
+                return 200, {"question": question, "category": "page", "source": "rules", "page": page}
             body = prepared.lookup(dbsync.home_path(handlers.DB_PATH), question)
             if body:
                 body["related"] = related_story(body)
@@ -406,6 +412,7 @@ def rules_json(question, result):
         "columns": columns,
         "rows": rows,
         "chart": (result.get("data") or {}).get("chart"),
+        "nearby": (result.get("data") or {}).get("nearby"),
         "method": (result.get("data") or {}).get("method"),
         "story": (result.get("data") or {}).get("story"),
         "game": (result.get("data") or {}).get("game"),
@@ -434,7 +441,10 @@ _work = threading.BoundedSemaphore(_workers())
 def answer(question, visitor=None):
     """The answer to send: prepared by the daily job, given before, or worked
     out now. The related story is always today's."""
-    from engine import handlers
+    from engine import handlers, pages
+    page = pages.named(question)
+    if page and _has_page(page):        # the page itself is worked out when it's opened
+        return {"question": question, "category": "page", "source": "rules", "page": page}
     body = prepared.lookup(handlers.DB_PATH, question) if dbsync.URL else None
     body = body or MEMO.get(question)
     if body is None:
@@ -508,6 +518,13 @@ def _page_of(kind, key):
     if body:
         _LEADERS_CACHE[("page", kind, str(key))] = (FOREVER, body)
     return body
+
+
+def _has_page(page):
+    if page["kind"] == "team" or ("page", "player", str(page["id"])) in _LEADERS_CACHE:
+        return True
+    with _db() as conn:
+        return conn.execute("SELECT 1 FROM games WHERE player_id = ? LIMIT 1", (page["id"],)).fetchone() is not None
 
 
 def _page_index():

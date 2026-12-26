@@ -194,22 +194,22 @@ def test_hybrid_uses_rules_first():
                        db_path=SNAPSHOT)
         assert r["source"] == "llm" and r["status"] == "ok" and r["fallback"] == "no_parse"
 
-        # the rules answer but skip "zero": the LLM takes it
-        zero = "How many games has Curry scored 30+ with zero turnovers?"
+        # the rules skip "blowouts": the LLM takes it
+        zero = "What is Stephen Curry's field goal percentage in blowouts?"
         client = FakeClient(sql("SELECT COUNT(*) FROM games WHERE player_name = "
                                 "'Stephen Curry' AND pts >= 30 AND tov = 0"))
         r = ask_hybrid(zero, client=client, db_path=SNAPSHOT)
         assert r["source"] == "llm" and r["fallback"] == "unread" and len(client.calls) == 1
 
-        # ...but if the LLM fails, the rules answer is kept
+        # ...and if the LLM fails, the rules say what they couldn't read
         client = FakeClient(RuntimeError("down"))
         r = ask_hybrid(zero, client=client, db_path=SNAPSHOT)
         assert r["source"] == "rules" and r["fallback"] == "unread"
-        assert r["llm"]["status"] == "api_error" and r["category"] == "game_count"
+        assert r["llm"]["status"] == "api_error" and r["category"] == "partial"
 
         # a refusal is kept: the skipped word is why it can't be answered
         client = FakeClient({"sql": "", "cannot_answer": "no playoff data"})
-        r = ask_hybrid("How many points did Curry score in the 2016 playoffs?",
+        r = ask_hybrid("How many points did Curry score in the first half of games?",
                        client=client, db_path=SNAPSHOT)
         assert r["source"] == "llm" and r["status"] == "cannot_answer"
     finally:

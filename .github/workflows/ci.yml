@@ -61,3 +61,5 @@ jobs:
         run: python tests/test_season.py
       - name: Team and star pages, next questions, tabs
         run: python tests/test_pages.py
+      - name: Team answers, and never answering a different question
+        run: python tests/test_teams.py

@@ -14,6 +14,8 @@ import pandas as pd
 from engine.vocab import CURRENT_SEASON, TEAMS
 
 SHOWN = 4
+STANDOUT = {"fg3_pct": "three point percentage", "opp_fg3_pct": "opponent three point percentage", "pace": "pace", "tov": "turnovers per game", "ast": "assists per game",
+            "reb": "rebounds per game", "fg3m": "threes per game", "ortg": "offensive rating"}
 HOT = 5                 # points a game above his season average over the last five
 ALL_TIME = {"pts": ("points", 60), "reb": ("rebounds", 40), "ast": ("assists", 40), "blk": ("blocks", 30), "stl": ("steals", 30), "fg3m": ("threes", 30)}
 WILL_ASK = {"Likely": 7, "Could go either way": 8, "Unlikely": 6}        # season-win marks worth asking about
@@ -78,9 +80,17 @@ def context(conn, projections=None):
     for t, wl in pd.read_sql("SELECT team, wl FROM team_games WHERE season = ? AND wl IS NOT NULL ORDER BY game_date", conn, params=[CURRENT_SEASON]).groupby("team")["wl"]:
         last = list(wl)[-10:]
         form[t] = last.count("W")
+    # what each team is best or worst at, among numbers a fan would ask about
+    from engine import team_facts as F
+    now, standout = F.box(conn), {}
+    now = now[now["y"] == F.YEAR]
+    for stat, words in STANDOUT.items():
+        r = F.value(now, stat, "team").rank(ascending=F.STATS[stat][2], method="min")
+        for t, place in r.items():
+            standout.setdefault(t, []).append((min(place, 31 - place), words))
     pr = projections or {}
     races = {r["id"]: r["players"] for r in (pr.get("awards") or {}).get("races", [])}
-    return {"people": people, "form": form, "ranks": ranks, "names": totals["player_name"].to_dict(), "ages": ages,
+    return {"people": people, "standout": {t: sorted(v) for t, v in standout.items()}, "form": form, "ranks": ranks, "names": totals["player_name"].to_dict(), "ages": ages,
             "mvp": [p["player"] for p in races.get("mvp", [])], "dpoy": [p["player"] for p in races.get("dpoy", [])][:5],
             "power": {t["team"]: t["rank"] for t in (pr.get("power") or {}).get("teams", [])},
             "wins": {t["team"]: t["marks"] for t in (pr.get("wins") or {}).get("teams", [])}}
@@ -145,6 +155,14 @@ def for_team(team, c):
         add(7.3, f"{t} last 10 games", "team_form")
     add(6 if not rank or rank > 12 else 5, f"What do the {t} struggle with?", "team_profile")
     add(3.5, f"Who leads the {t} in scoring?", "league_leaders")
+    # one thing they're near the top or bottom of the league in
+    for edge, words in (c.get("standout") or {}).get(team, [])[:1]:
+        add(6.9 if edge <= 2 else 6.2 if edge <= 4 else 3, f"{t} {words}", "team_stat")
+    add(5.6, f"{t} record against winning teams", "team_split")
+    add(5.3, f"{t} all time leading scorer", "franchise_leaders")
+    add(4.9, f"{t} best season ever", "team_history")
+    add(4.6, f"{t} longest winning streak", "team_streak")
+    add(4.4, f"{t} most threes in a game", "team_game")
     for name, p in sorted(((n, p) for n, p in c["people"].items() if p["team"] == team), key=lambda x: -x[1]["weight"])[:3]:
         out += [(score - 0.8, q, cat) for score, q, cat in for_player(name, c) if score >= 6.5]
     return out
@@ -188,6 +206,11 @@ def _chain(category, params, c):
         return [(8.5, f"What decided the {year} Finals?", "series_recap (before)")]
     if category == "big_game":
         return [(6, LINES[len(str(params)) % len(LINES)], "big_game (another)")]
+    # the same stat, for everyone: "Wembanyama blocks vs the Kings" -> who leads the league in blocks
+    stat = params.get("stat") or next(iter(params.get("stats") or []), None) or (next(iter(params.get("conditions") or {}), None) if category == "game_count" else None)
+    if stat in ALL_TIME and category != "award_race":
+        word = ALL_TIME[stat][0]
+        return [(7.1, f"Who leads the league in {word}?", "league_leaders"), (6.2, f"Who has the most career {word}?", "all_time")]
     if category == "award_race":
         return [(8.6, "MVP race" if params.get("award") == "dpoy" else "DPOY race", "award_race (other)")]
     return []
@@ -198,6 +221,8 @@ def suggest(body, c):
     if not c:
         return []
     params = body.get("params") or {}
+    if body.get("category") == "partial" and (body.get("nearby")):
+        return [body["nearby"], *[q for q in suggest({**body, "nearby": None}, c) if q != body["nearby"]]][:SHOWN]
     players = [p["name"] for p in body.get("players") or []]
     named = [x for x in [params.get("player"), *(params.get("players") or [])] if x]
     teams = [t for t in (params.get("team"), params.get("opponent"), *(params.get("teams") or [])) if t in TEAMS]
@@ -214,6 +239,9 @@ def suggest(body, c):
     pool += _chain(body.get("category"), params, c)
     if body.get("category") == "power_rankings" and not teams:
         teams = sorted(c["power"], key=c["power"].get)[:2]
+    if (body.get("category") or "").startswith("team_") and not teams:
+        pool += [(6.6, "Which team shoots the best from three?", "team_rank"), (6.4, "Best record in close games this season", "team_split"), (6.2, "Longest winning streak ever", "team_streak"),
+                 (6, "Best offense ever", "team_rank (ever)"), (5.8, "NBA championships by team", "team_history"), (5.7, "How rare is a 150-point team game?", "team_rare"), (5.6, "Most threes by a team in a game", "team_game"), (5.4, "Youngest team in the NBA", "ages")]
     for i, t in enumerate(teams[:2]):
         pool += [(s - 0.3 * i - (1 if players else 0), q, cat) for s, q, cat in for_team(t, c)]
     pool += [(s - 2, q, cat) for s, q, cat in for_everyone(c)]

@@ -516,15 +516,9 @@
   .next button::after { content: "→"; color: var(--accent); }
   .next .next-up { grid-column: 1 / -1; background: var(--accent-soft); border-color: transparent; } .next-up small { display: block; font: 600 11px var(--label); color: var(--accent); margin-bottom: 2px; }
   .answer-page { padding-top: 6px; }
+  .name-link { all: unset; cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+  .name-link:hover { color: var(--accent); border-bottom-color: var(--accent); } .name-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .link { all: unset; cursor: pointer; color: var(--accent); font: 600 13px var(--label); } .link:hover { text-decoration: underline; } .link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .pg-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 30px; }
-  .pg-teams button, .pg-stars button { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 8px 12px; cursor: pointer; text-align: left;
-    border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: 600 14px/1.25 var(--body); }
-  .pg-teams button:hover, .pg-stars button:hover { border-color: var(--accent); color: var(--accent); }
-  .pg-stars { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
-  .pg-stars img, .pg-teams img { width: 26px; height: 26px; object-fit: contain; flex: none; }
-  .pg-find { width: 100%; max-width: 380px; margin: 4px 0 14px; padding: 11px 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 400 16px var(--body); }
-  .pg-find:focus { outline: 2px solid var(--accent); }
   .reader h1[tabindex="-1"]:focus { outline: none; }      /* focus moves there for screen readers, not to be clicked */
   @media (max-width: 640px) { #lb-body .lb-table th { white-space: normal; letter-spacing: 0; } #lb-body .lb-table td { white-space: normal; }
     .pg-table table { font-size: 13px; } .pg-table th, .pg-table td { padding-left: 8px; } }
@@ -966,6 +960,9 @@
   .proj-group > .how:hover, .soon-controls .how:hover { text-decoration: underline; text-underline-offset: 3px; }
   @media (max-width: 640px) { .tabs { margin-right: 6px; } .tabs a { padding: 6px 8px; } .live { display: none; } }
   /* stories: each finding as a short article */
+  body.on-story.on-page .hero { display: block !important; padding: 8px 0 0; } body.on-story.on-page .hero h1, body.on-story.on-page .hero p, body.on-story.on-page .tryrow { display: none; }
+  body.on-page form { margin-top: 8px; }
+  body.on-page main { display: flex; flex-direction: column; } body.on-page main > * { width: 100%; } body.on-page main > .hero { order: -1; }
   body.on-story .hero, body.on-story .findings, body.on-story .signals, body.on-story .result,
   body.on-story .explore, body.on-story .history, body.on-story .xp, body.on-story .leaders,
   body.on-story .games, body.on-story .xp-teaser { display: none !important; }
@@ -1191,8 +1188,6 @@
       <button type="button" data-panel="standings" aria-current="true">Standings &amp; leaders</button>
       <button type="button" data-panel="power">Power rankings</button>
       <button type="button" data-panel="awards">Award races</button>
-      <button type="button" data-panel="teams">Teams &amp; stars</button>
-      <button type="button" data-panel="wins">Season wins</button>
     </nav>
     <div class="xp-panel leaders" id="leaders" data-panel="standings">
     <div class="lb-top">
@@ -1232,14 +1227,6 @@
         of the season. Tap a player for his case.</p>
       <div id="aw-body"><p class="status">Loading…</p></div>
     </div>
-    <div class="xp-panel" data-panel="teams" hidden>
-      <p class="xp-intro">Every team, and everyone who has been an All-Star or is scoring like one.</p>
-      <div class="pg-teams" id="pg-teams"><p class="status">Loading…</p></div>
-      <h2 class="kicker"><span class="dot"></span>Stars</h2>
-      <input class="pg-find" id="pg-find" type="search" autocomplete="off" placeholder="Find a player, past or present" aria-label="Find a player">
-      <div class="pg-stars" id="pg-stars"></div>
-    </div>
-    <div class="xp-panel" data-panel="wins" hidden><div id="wn-body"><p class="status">Loading…</p></div></div>
   </section>
 
   <article class="reader" id="story" hidden aria-live="polite"></article>
@@ -1319,6 +1306,8 @@ window.fetch = async (url, options) => {
 const EXAMPLES = [
   { title: "Players & teams", blurb: "What a player means to his team, and what a team is made of", items: [
     "How much do the Warriors win when Curry takes 10 threes?",
+    "Which team shoots the best from three?",
+    "Atlanta Hawks",
     "Power rankings",
     "What do the Lakers struggle with?",
     "Which team does LeBron lose the most to?" ] },
@@ -1462,7 +1451,7 @@ function renderTable(data) {
   if (data.rows.length > ROWS_SHOWN) {
     const more = el("div", { class: "more" },
       `${data.rows.length - ROWS_SHOWN} more rows · `,
-      el("button", { type: "button", onclick: () => { addRows(data.rows.slice(ROWS_SHOWN)); more.remove(); } }, "Show all"));
+      el("button", { type: "button", onclick: () => { addRows(data.rows.slice(ROWS_SHOWN)); more.remove(); linkNames(wrap); } }, "Show all"));
     wrap.append(more);
   }
   return wrap;
@@ -1808,6 +1797,41 @@ function nextUp(data, from) {
     after ? el("button", { type: "button", class: "next-up", onclick: ask(first, after) }, el("span", {}, el("small", {}, `Next ${from.kind}: ${after.label}`), first)) : null));
 }
 
+// Every star and team named in an answer opens its page: in the headline, the
+// table (teams by their code there too) and the text below it.
+let nameLinks = null;
+async function linkNames(root) {
+  const d = await getPageIndex();
+  if (!d) return;
+  if (!nameLinks) {
+    const to = new Map(d.stars.map(([id, n]) => [n, ["player", id]]));
+    for (const [code, name] of d.teams) {
+      to.set(name, ["team", code]);
+      to.set(name.endsWith("Trail Blazers") ? "Trail Blazers" : name.split(" ").pop(), ["team", code]);
+    }
+    const any = (words) => words.sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const whole = (words) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${any(words)})(?![\\p{L}\\p{N}])`, "gu");
+    const codes = d.teams.map(([c]) => c);
+    nameLinks = { to: new Map([...to, ...codes.map((c) => [c, ["team", c]])]), names: whole([...to.keys()]), withCodes: whole([...to.keys(), ...codes]) };
+  }
+  for (const box of root.querySelectorAll(".answer, .analysis, td")) {
+    const seen = new Set(), texts = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) if (!walk.currentNode.parentElement.closest("button, a")) texts.push(walk.currentNode);
+    for (const node of texts) {
+      const text = node.data, out = [];
+      let from = 0;
+      for (const m of text.matchAll(box.tagName === "TD" ? nameLinks.withCodes : nameLinks.names)) {
+        const [kind, id] = nameLinks.to.get(m[0]);
+        if (seen.has(kind + id)) continue;          // once each, so the text stays calm
+        seen.add(kind + id);
+        out.push(text.slice(from, m.index), el("button", { type: "button", class: "name-link", onclick: () => openPage(kind, id) }, m[0]));
+        from = m.index + m[0].length;
+      }
+      if (out.length) node.replaceWith(...out.filter((x) => x !== ""), text.slice(from));
+    }
+  }
+}
+
 function render(data, from) {
   const unknown = data.category === "unknown";
   thisSeason = data.season || thisSeason;
@@ -1819,7 +1843,7 @@ function render(data, from) {
     if (data.sql) body.append(el("details", { class: "sql" },
       el("summary", {}, `The rules couldn't answer this, so ${data.model} wrote a query`),
       el("pre", {}, data.sql)));
-  } else if (!unknown) body.append(el("span", { class: "tag" }, data.category.replace(/_/g, " ")));
+  } else if (!unknown && data.category !== "partial") body.append(el("span", { class: "tag" }, data.category.replace(/_/g, " ")));
   if (unknown) body.append(el("div", { class: "hint" }, "Try asking about:",
     el("ul", {}, ...[
       "a player's averages, optionally vs a team or in a season",
@@ -1842,6 +1866,7 @@ function render(data, from) {
   if (page) {
     card.append(page);
     result.replaceChildren(...[card, nextUp(data, from)].filter(Boolean));
+    linkNames(body);
     return;
   }
   if (data.chart) card.append(el("div", { class: "panel" }, (renderers[data.chart.type] || renderChart)(data.chart)));
@@ -1854,11 +1879,12 @@ function render(data, from) {
                                  "Read the full story →"));
   if (data.game) body.append(el("button", { type: "button", class: "explore-btn story-link", onclick: () => openGame(data.game) },
                                 "Open the game preview →"));
-  if (data.related) body.append(el("button", { type: "button", class: "explore-btn story-link read-btn",
+  if (data.related && data.category !== "partial") body.append(el("button", { type: "button", class: "explore-btn story-link read-btn",
     onclick: () => openStory(data.related.id) }, `Read the story: ${data.related.title} →`));
   if (data.leaders && data.leaders.stat) body.append(el("button", { type: "button", class: "explore-btn story-link",
     onclick: () => openLeaders(data.leaders.stat, data.leaders.scope, data.leaders.per) }, "See the full leaderboard →"));
   result.replaceChildren(...[card, nextUp(data, from)].filter(Boolean));
+  linkNames(card);
 }
 
 // "How we got this": the model's steps, with this answer's own numbers
@@ -1904,6 +1930,9 @@ async function askQuestion(q, from = null) {
   if (!q) return;
   askedNow.add(q.toLowerCase());
   input.value = q;
+  if (!$("story").hidden) closeStory(true);            // asked from a team's or player's page
+  // a name on its own goes to a page: then this answer, and its address, are still there on Back
+  const before = { nodes: [...result.childNodes], answered: document.body.classList.contains("answered"), url: location.href };
   go.disabled = true;
   document.body.classList.add("answered");
   const ball = svg("svg", { class: "spinner", viewBox: "0 0 24 24" });
@@ -1928,6 +1957,16 @@ async function askQuestion(q, from = null) {
       res = await fetch("/api/ask?q=" + encodeURIComponent(q));
     }
     const data = await res.json();
+    if (data.page) {            // just a name, "atlanta hawks": that's where to go
+      const was = new URL(before.url);
+      if (!before.answered) was.searchParams.delete("q");
+      history_replace(was);
+      result.replaceChildren(...before.nodes);
+      document.body.classList.toggle("answered", before.answered);
+      remember(q);
+      openPage(data.page.kind, data.page.id);
+      return;
+    }
     if (!res.ok) renderError(q, data.error || "Something went wrong.");
     else { render(data, from); if (data.category !== "unknown") remember(q); }
   } catch {
@@ -2523,7 +2562,7 @@ async function openStory(id, push = true) {
 var storyFrom = null;   // "#explore..." when a story was opened from Explore: Back returns there
 function closeStory(push) {
   const wasOpen = !$("story").hidden;
-  document.body.classList.remove("on-story");
+  document.body.classList.remove("on-story", "on-page");
   $("story").classList.remove("pg");
   $("story").hidden = true;
   document.title = "Courtside";
@@ -2532,7 +2571,7 @@ function closeStory(push) {
     showTab("explore", back.split("/")[1] || "stories");
     return;
   }
-  if (push && (location.hash.startsWith("#story/") || location.hash.startsWith("#game/")))
+  if (push && /^#(story|game|team|player)\//.test(location.hash))
     window.history.pushState(null, "", location.pathname + location.search);
 }
 
@@ -3315,24 +3354,6 @@ function renderPower(p, open) {
     el("div", { class: "method-wrap" }, renderMethod(p.method)));
 }
 
-// This season's win totals: a range, and each mark in words
-function renderWins(w) {
-  if (!w || !w.teams) return null;
-  const level = { "Almost certain": 5, "Very likely": 4, "Likely": 3, "Could go either way": 2, "Unlikely": 1, "Long shot": 1, "Very long shot": 0, "Out of reach": 0 };
-  const top = w.teams.filter((t) => w.marks.some((m) => level[t.marks[m]] > 0));
-  return el("section", { class: "proj-group" },
-    el("h2", { class: "kicker" }, el("span", { class: "dot" }), "This season: how many wins?"),
-    el("p", {}, `Each team's rating, played out over the schedule it has left. Teams that could still reach ${w.marks[0]} wins, best first.`),
-    el("div", { class: "wins-wrap" }, el("table", { class: "wins" },
-      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Team"), el("th", { scope: "col" }, "Now"), el("th", { scope: "col" }, "Projected"),
-        ...w.marks.map((m) => el("th", { scope: "col" }, `${m} wins`)))),
-      el("tbody", {}, ...top.map((t) => el("tr", {},
-        el("th", { scope: "row" }, el("img", { src: `/img/teams/${t.team}.svg`, alt: "", width: 22, height: 22, loading: "lazy" }), t.name.split(" ").pop()),
-        el("td", {}, `${t.w}-${t.l}`), el("td", {}, el("b", {}, String(t.wins)), el("small", {}, ` ${t.low} to ${t.high}`)),
-        ...w.marks.map((m) => el("td", { class: `lv${level[t.marks[m]]}` }, t.marks[m]))))))),
-    renderMethod(w.method));
-}
-
 // this season's rankings, for an answer that is one
 let projectionsAsked = null;
 function getProjections() {
@@ -3356,7 +3377,6 @@ async function loadProjections() {
     $("xp-young").replaceChildren(renderYoung(data.young) || el("p", { class: "status" }, "No young players to compare yet."));
     $("pw-body").replaceChildren(renderPower(data.power));
     $("aw-body").replaceChildren(renderAwards(data.awards));
-    $("wn-body").replaceChildren(renderWins(data.wins) || el("p", { class: "status" }, "Season wins start once teams have played a few games."));
     $("proj-body").replaceChildren(...[renderUpcoming(data.upcoming)].filter(Boolean), ...data.groups.map((g) => {
       const items = data.items.filter((it) => it.group === g.id);
       if (!items.length) return null;
@@ -3373,7 +3393,7 @@ async function loadProjections() {
 // Tabs: Ask (home), This season (standings, power rankings, award races, team and
 // star pages) and Explore (stories, primes, shot comparison, records). One section
 // at a time; the hash keeps the place: #season/power, #explore/primes.
-const PANELS = { season: ["standings", "power", "awards", "teams", "wins"], explore: ["stories", "shots", "primes", "rarity", "young", "projections"] };
+const PANELS = { season: ["standings", "power", "awards"], explore: ["stories", "shots", "primes", "rarity", "young", "projections"] };
 const HOSTS = { season: "season", explore: "xp" }, NAVS = { season: "sn-nav", explore: "xp-nav" };
 const at = { season: "standings", explore: "stories" };      // the section each tab last showed
 function showTab(name, panel) {
@@ -3415,9 +3435,8 @@ function showPanel(tab, panel) {
   if (panel === "primes") loadPrimes();
   if (panel === "shots") loadShotTool();
   if (panel === "rarity") loadRarityTool();
-  if (panel === "teams") loadPageIndex();
   if (panel === "standings") { loadLeaders(); if (lbTopLoaded) lbLive(); }
-  if (["young", "projections", "awards", "power", "wins"].includes(panel)) loadProjections();
+  if (["young", "projections", "awards", "power"].includes(panel)) loadProjections();
 }
 for (const [tab, nav] of Object.entries(NAVS))
   document.querySelectorAll(`#${nav} button`).forEach((b) => b.addEventListener("click", () => showTab(tab, b.dataset.panel)));
@@ -3433,19 +3452,6 @@ function getPageIndex() {
   return pageIndex;
 }
 const teamLogo = (t, size = 26) => el("img", { src: `/img/teams/${t}.svg`, alt: "", width: size, height: size, loading: "lazy" });
-async function loadPageIndex() {
-  const d = await getPageIndex();
-  if (!d) { $("pg-teams").replaceChildren(el("p", { class: "status" }, "Couldn't load the teams. Try again in a moment.")); return; }
-  $("pg-teams").replaceChildren(...d.teams.map(([t, name]) => el("button", { type: "button", onclick: () => openPage("team", t) }, teamLogo(t), name)));
-  const draw = () => {
-    const words = $("pg-find").value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    const hits = d.stars.filter(([, n, t]) => (words ? n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(words) : t)).slice(0, words ? 40 : 36);
-    $("pg-stars").replaceChildren(...(hits.length ? hits.map(([id, n, t]) => el("button", { type: "button", onclick: () => openPage("player", id) }, t ? teamLogo(t) : null, n))
-      : [el("p", { class: "status" }, "No star by that name. You can still ask about any player from the Ask tab.")]));
-  };
-  $("pg-find").oninput = draw;
-  draw();
-}
 // a player's name links to his page if he has one, else asks for his season
 async function goPlayer(id, name) {
   const d = await getPageIndex();
@@ -3461,12 +3467,11 @@ const nextList = (qs) => el("div", { class: "next" }, el("div", { class: "next-l
 function renderTeam(t) {
   const go = (id) => () => openPage("team", id), res = (won) => el("span", { class: won ? "w" : "x" }, won ? "W" : "L");
   return [el("div", { class: "pg-head" }, teamLogo(t.team, 72), el("div", {}, el("h1", {}, t.name),
-      el("p", { class: "pg-sub" }, el("b", {}, t.record), ` · ${nth(t.place)} in the ${t.conference} · ${t.l10} in the last 10 · ${t.streak.startsWith("W") ? "won" : "lost"} ${t.streak.slice(1)} straight`))),
+      el("p", { class: "pg-sub" }, el("b", {}, t.record), ` · ${nth(t.place)} in the ${t.conference} · ${t.l10} in the last 10 · ${t.streak.startsWith("W") ? "won" : "lost"} ${t.streak.slice(1) === "1" ? "the last one" : `${t.streak.slice(1)} straight`}`))),
     t.injuries.length ? el("p", { class: "pg-alert" }, el("b", {}, "Out"), t.injuries.map((x) => `${x.name} (${(x.part || "injury").toLowerCase()})`).join(", ")) : null,
     el("div", { class: "pg-stats" }, ...t.facts.map((f) => el("div", {}, el("b", {}, f.value), el("span", {}, f.name, f.rank ? el("em", {}, ` · ${nth(f.rank)}`) : "")))),
     el("div", { class: "pg-cards" },
-      t.power ? el("button", { type: "button", onclick: () => { showTab("season", "power"); window.scrollTo(0, 0); } }, el("span", {}, "Power ranking"), el("b", {}, `${nth(t.power.rank)}, strength ${t.power.strength.toFixed(1)}`)) : null,
-      t.wins ? el("button", { type: "button", onclick: () => { showTab("season", "wins"); window.scrollTo(0, 0); } }, el("span", {}, "On pace for"), el("b", {}, `${t.wins.wins} wins, ${t.wins.low} to ${t.wins.high}`)) : null),
+      t.power ? el("button", { type: "button", onclick: () => { showTab("season", "power"); window.scrollTo(0, 0); } }, el("span", {}, "Power ranking"), el("b", {}, `${nth(t.power.rank)}, strength ${t.power.strength.toFixed(1)}`)) : null),
     t.ask && t.ask.length ? el("h2", {}, `Ask about the ${t.name.split(" ").pop()}`) : null, t.ask && t.ask.length ? nextList(t.ask) : null,
     el("div", { class: "pg-two" },
       el("div", {}, el("h2", {}, "Next games"), t.next.length ? table(["Date", "Opponent", "Time"], t.next.map((g) => el("tr", {}, el("td", {}, g.date),
@@ -3476,6 +3481,12 @@ function renderTeam(t) {
     el("h2", {}, "Players"), table(["Player", "GP", "MIN", "PTS", "REB", "AST"], t.roster.map((p) => el("tr", {},
       el("td", {}, el("button", { type: "button", class: "link", onclick: () => goPlayer(p.id, p.name) }, p.name), p.out ? el("span", { class: "out" }, "Out") : ""),
       ...[p.gp, p.mpg, p.pts, p.reb, p.ast].map((v, i) => el("td", {}, i ? v.toFixed(1) : String(v)))))),
+    t.numbers ? el("div", { class: "pg-two" },
+      el("div", {}, el("h2", {}, "By the numbers"), table(["", "This season", "Rank"], t.numbers.map((n) => el("tr", {}, el("td", {}, n.name), el("td", {}, el("b", {}, n.value)), el("td", {}, nth(n.rank)))))),
+      el("div", {}, el("h2", {}, "Records by situation"), table(["", ""], t.splits.map((x) => el("tr", {}, el("td", {}, x.name), el("td", {}, el("b", {}, x.value))))))) : null,
+    t.leaders ? el("div", { class: "pg-two" },
+      el("div", {}, el("h2", {}, "All-time leaders"), table(["", "Player", "Total"], t.leaders.map((x) => el("tr", {}, el("td", {}, x.name), el("td", {}, el("button", { type: "button", class: "link", onclick: () => openPage("player", x.id) }, x.player)), el("td", {}, x.value))))),
+      el("div", {}, el("h2", {}, "Team records"), el("ul", { class: "pg-honors" }, ...t.records.map((x) => el("li", {}, el("b", {}, x.name), el("span", {}, el("b", {}, x.value), `, ${x.text}`)))))) : null,
     el("h2", {}, "Recent seasons"), table(["Season", "Record", "Finish"], t.years.map((y) => el("tr", {}, el("td", {}, y.season), el("td", {}, `${y.w}-${y.l}`), el("td", {}, y.result)))),
     el("p", { class: "pg-sub" }, t.titles.length ? el("b", {}, `${t.titles.length} title${t.titles.length > 1 ? "s" : ""}: `) : "No titles yet.", t.titles.join(", "))];
 }
@@ -3510,9 +3521,10 @@ async function openPage(kind, id, push = true) {
   document.body.classList.add("on-story");
   box.hidden = false;
   box.classList.add("pg");
+  document.body.classList.add("on-page");
   if (push && location.hash !== hash) window.history.pushState({ inside: true }, "", hash);
   const inside = window.history.state && window.history.state.inside;
-  const back = el("button", { type: "button", class: "back", onclick: () => (inside ? window.history.back() : showTab("season", "teams")) }, inside ? "← Back" : "← Teams & stars");
+  const back = el("button", { type: "button", class: "back", onclick: () => (inside ? window.history.back() : showTab("ask")) }, inside ? "← Back" : "← Back to Courtside");
   box.replaceChildren(back, el("p", { class: "status" }, "Loading…"));
   window.scrollTo(0, 0);
   const d = await fetch(`/api/${kind}?id=${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);

@@ -8,6 +8,8 @@ points, season wins) and the questions to ask next. A star is anyone who has
 made an All-Star or All-NBA team, or scores STAR_PPG this season.
 """
 
+import re
+
 import pandas as pd
 
 from engine.vocab import CURRENT_SEASON, TEAMS
@@ -46,6 +48,25 @@ def index(conn):
             "stars": [[pid, n, latest.get(pid)] for _, pid, n in sorted(stars, reverse=True)] + [[pid, n, None] for pid, n, _ in past if pid in decorated and pid not in here]}
 
 
+def named(question):
+    """{"kind", "id"} when the question is only a team's or a player's name
+    ("atlanta hawks", "jokic"), else None: then there's nothing to work out, and
+    the page is the answer."""
+    from engine import roster
+    from engine.parser import _find_players, normalize
+    text = re.sub(r"^the ", "", normalize(question).strip(" ?.!"))
+    players, found, covered = _find_players(text)
+    if not text or any(c != " " and i not in covered for i, c in enumerate(text)):
+        return None
+    if len(players) == 1 and not found:
+        ids = [p["id"] for p in sorted(roster.get_players(), key=lambda p: not p["is_active"]) if p["full_name"] == players[0]]
+        return {"kind": "player", "id": ids[0]} if ids else None
+    # "atlanta hawks" is the team twice, by city and by name
+    if not players and len({(f["kind"], f["value"]) for f in found}) == 1 and found[0]["kind"] == "team":
+        return {"kind": "team", "id": found[0]["value"]}
+    return None
+
+
 def _latest_teams(conn):
     g = pd.read_sql("SELECT player_id, game_date, substr(matchup, 1, 3) AS team FROM games WHERE season_id = ?", conn, params=[SID])
     g["date"] = pd.to_datetime(g["game_date"], format="%b %d, %Y")
@@ -81,7 +102,7 @@ def _years(conn, team_id, n=10):
 
 
 def team(conn, code, extras=None):
-    from engine import champions, leaders
+    from engine import champions, leaders, team_facts
     from engine.advanced import key
     if code not in TEAMS:
         return None
@@ -122,7 +143,7 @@ def team(conn, code, extras=None):
             "facts": [{"name": "Points a game", "value": f"{scoring[code]:.1f}", "rank": rank(scoring)}, {"name": "Points allowed", "value": f"{defense[code]:.1f}", "rank": rank(defense, True)},
                       {"name": "Average margin", "value": f"{mine['margin'].mean():+.1f}", "rank": rank(g.groupby("team")["margin"].mean())},
                       {"name": "At home", "value": rec(mine[home])}, {"name": "On the road", "value": rec(mine[~home])}, {"name": "Decided by 5 or less", "value": rec(mine[close])}],
-            "results": results, "next": nxt, "roster": roster, "injuries": injuries, "years": _years(conn, team_id), "titles": [int(s[:4]) + 1 for s in titles], **x}
+            "results": results, "next": nxt, "roster": roster, "injuries": injuries, "years": _years(conn, team_id), "titles": [int(s[:4]) + 1 for s in titles], **team_facts.summary(conn, code), **x}
 
 
 # ---------------------------------------------------------------- a player
