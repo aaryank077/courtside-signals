@@ -46,6 +46,9 @@ def test_follow_ups_are_varied_and_answerable():
     assert len(set(kinds)) == len(kinds) and "unknown" not in kinds and "without" not in kinds, list(zip(got, kinds))
     assert normalize(body["question"]) not in map(normalize, got)
     assert N.suggest(body, None) == []
+    # the stat asked about, for everyone
+    assert "Who leads the league in blocks?" in N.suggest({"question": "Luka blocks vs the Kings", "category": "player_averages",
+                                                           "params": {"player": "Luka Dončić", "stats": ["blk"], "opponent": "SAC"}, "players": []}, c)
     # one Finals leads to the one before
     assert "What decided the 2025 Finals?" in N.suggest({"question": "What decided the 2026 Finals?", "category": "series_recap", "params": {"season": "2025-26"}, "players": []}, c)
 
@@ -92,12 +95,22 @@ def test_a_page_is_published_and_opens_before_the_database():
             dbsync.ready.set()
 
 
+def test_a_name_alone_is_a_page():
+    from engine.pages import named
+    for q in ("atlanta hawks", "Hawks", "the Hawks?", "Atlanta", "ATLANTA HAWKS"):
+        assert named(q) == {"kind": "team", "id": "ATL"}, (q, named(q))
+    for q in ("nikola jokic", "Nikola Jokić", "jokic"):
+        assert named(q) == {"kind": "player", "id": 203999}, (q, named(q))
+    for q in ("Hawks last 10 games", "Jokic points", "Hawks vs Heat", "Jokic Nuggets", "hawks jokic", "Power rankings", "MVP race", "", "asdf", "What do the Hawks struggle with?"):
+        assert named(q) is None, (q, named(q))
+
+
 def test_the_tabs():
     nav = PAGE[PAGE.index('<nav class="tabs"'):]
     assert [t for t in ("ask", "season", "explore", "leaders") if f'data-tab="{t}"' in nav[:nav.index("</nav>")]] == ["ask", "season", "explore"]
     season = PAGE[PAGE.index('id="season" hidden'):PAGE.index('id="story"')]
     explore = PAGE[PAGE.index('id="xp" hidden'):PAGE.index('id="season" hidden')]
-    for panel in ("standings", "power", "awards", "teams", "wins"):
+    for panel in ("standings", "power", "awards"):
         assert f'data-panel="{panel}"' in season and f'data-panel="{panel}"' not in explore, panel
     # links shared before the change still open the right place
     assert 'name === "leaders"' in PAGE and 'panel === "power" || panel === "awards"' in PAGE

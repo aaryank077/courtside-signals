@@ -188,6 +188,11 @@ def _chain(category, params, c):
         return [(8.5, f"What decided the {year} Finals?", "series_recap (before)")]
     if category == "big_game":
         return [(6, LINES[len(str(params)) % len(LINES)], "big_game (another)")]
+    # the same stat, for everyone: "Wembanyama blocks vs the Kings" -> who leads the league in blocks
+    stat = params.get("stat") or next(iter(params.get("stats") or []), None) or (next(iter(params.get("conditions") or {}), None) if category == "game_count" else None)
+    if stat in ALL_TIME and category != "award_race":
+        word = ALL_TIME[stat][0]
+        return [(7.1, f"Who leads the league in {word}?", "league_leaders"), (6.2, f"Who has the most career {word}?", "all_time")]
     if category == "award_race":
         return [(8.6, "MVP race" if params.get("award") == "dpoy" else "DPOY race", "award_race (other)")]
     return []

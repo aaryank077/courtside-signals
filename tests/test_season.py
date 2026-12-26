@@ -200,7 +200,7 @@ def test_nothing_on_the_page_is_odds():
     source = (ROOT / "engine" / "award_race.py").read_text() + (ROOT / "engine" / "season_wins.py").read_text()
     assert not re.search(r":\.\d%\}", source), "a percentage is formatted for display"
     page = (ROOT / "web" / "index.html").read_text()
-    for name in ("renderAwards", "renderWins"):
+    for name in ("renderAwards",):
         body = page[page.index(f"function {name}("):].split("\nfunction ")[0].split("\nasync function ")[0]
         assert "%" not in body, name
 

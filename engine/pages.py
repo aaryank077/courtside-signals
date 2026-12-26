@@ -8,6 +8,8 @@ points, season wins) and the questions to ask next. A star is anyone who has
 made an All-Star or All-NBA team, or scores STAR_PPG this season.
 """
 
+import re
+
 import pandas as pd
 
 from engine.vocab import CURRENT_SEASON, TEAMS
@@ -44,6 +46,25 @@ def index(conn):
     past = conn.execute("SELECT player_id, player_name, pts FROM career_totals WHERE pts IS NOT NULL ORDER BY pts DESC").fetchall()
     return {"teams": sorted(([t, champions.team_name(names, t, CURRENT_SEASON)] for t in TEAMS), key=lambda x: x[1]),
             "stars": [[pid, n, latest.get(pid)] for _, pid, n in sorted(stars, reverse=True)] + [[pid, n, None] for pid, n, _ in past if pid in decorated and pid not in here]}
+
+
+def named(question):
+    """{"kind", "id"} when the question is only a team's or a player's name
+    ("atlanta hawks", "jokic"), else None: then there's nothing to work out, and
+    the page is the answer."""
+    from engine import roster
+    from engine.parser import _find_players, normalize
+    text = re.sub(r"^the ", "", normalize(question).strip(" ?.!"))
+    players, found, covered = _find_players(text)
+    if not text or any(c != " " and i not in covered for i, c in enumerate(text)):
+        return None
+    if len(players) == 1 and not found:
+        ids = [p["id"] for p in sorted(roster.get_players(), key=lambda p: not p["is_active"]) if p["full_name"] == players[0]]
+        return {"kind": "player", "id": ids[0]} if ids else None
+    # "atlanta hawks" is the team twice, by city and by name
+    if not players and len({(f["kind"], f["value"]) for f in found}) == 1 and found[0]["kind"] == "team":
+        return {"kind": "team", "id": found[0]["value"]}
+    return None
 
 
 def _latest_teams(conn):
