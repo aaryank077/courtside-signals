@@ -1,6 +1,6 @@
 """Photos for the home-page findings, with the credit each license requires.
 
-Every image is from Wikimedia Commons, saved under web/img/ at web size. Only
+Every image is from Wikimedia Commons or the Library of Congress, saved under web/img/ at web size. Only
 public-domain or Creative Commons files: NBA game photography (Getty, NBAE,
 ESPN) is not licensed for reuse, so none is used. CC BY-SA files need the
 author, the license with a link, and a note of changes (the page crops them);
@@ -88,6 +88,19 @@ IMAGES.update({
         "position": "50% 10%",
     },
 })
+
+
+IMAGES["expansion"] = {
+    "src": "/img/las-vegas.jpg",
+    "alt": "The Las Vegas Strip at night from the air, hotels lit in gold, blue and pink",
+    "caption": "The Las Vegas Strip, 2009",
+    "author": "Carol M. Highsmith",
+    "license": "Public domain (no known restrictions on publication)",
+    "license_url": "https://www.loc.gov/item/2010630633/",
+    "source": "https://www.loc.gov/resource/highsm.04649/",
+    "changes": "resized",
+    "position": "50% 58%",         # the Strip and the Bellagio fountain, not the sky
+}
 
 
 def image_for(finding_id, subject=None):

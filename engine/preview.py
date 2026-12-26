@@ -438,6 +438,21 @@ def _gate(candidates):
     return out
 
 
+_CONTEXT = {"key": None, "value": None}
+
+
+def _season_context(conn, projections):
+    """next_questions.context, worked out once per database rather than per game."""
+    from engine import next_questions as N
+    key = (conn.execute("PRAGMA database_list").fetchone()[2], conn.execute("SELECT COUNT(*), MAX(rowid) FROM games").fetchone(), len(str(projections)))
+    if _CONTEXT["key"] != key:
+        try:
+            _CONTEXT.update(key=key, value=N.context(conn, projections))
+        except Exception:
+            _CONTEXT.update(key=key, value=None)
+    return _CONTEXT["value"]
+
+
 def build(conn, game):
     """A preview card for one schedule row: the matchup, one line on where
     the edge is, and the questions worth asking about this game (each one
@@ -499,6 +514,7 @@ def build(conn, game):
     qs = ([(f"{words[pick['off']]} {FACTOR_WORDS[pick['k']]} vs the {words[pick['dfn']]}", "team_matchup")]
           if pick else [(f"{aw} vs {hw} key stats", "team_matchup")])
 
+    matchup, qs = qs, []
     if past:
         qs.insert(0, (f"What decided the {R.year(past['season'])} Finals?" if past["round"] == "Finals"
                       else f"{aw} vs {hw} playoff recap", "series_recap"))
@@ -518,7 +534,18 @@ def build(conn, game):
     honors = honors_count(conn)
     hp = stars(key_players(conn, home, limit=8), honors)
     ap = stars(key_players(conn, away, limit=8), honors)
-    met, pairs = [], []
+    # what's special about this game: a star who's out, a star facing his old team
+    from engine import next_questions as N
+    c = _season_context(conn, N.stored(conn))
+    met, pairs, special = [], [], []
+    for side, team, opp, other in ((ap, away, home, hw), (hp, home, away, aw)):
+        for p in side.head(3).itertuples():
+            q = (c or {"people": {}})["people"].get(p.player_name)
+            if q and q["out"] and q["missed"] >= 2:
+                special.append((f"{words[team]} without {p.player_name}", "without"))
+            if conn.execute("SELECT 1 FROM games WHERE player_id = ? AND substr(matchup, 1, 3) = ? LIMIT 1", (int(p.player_id), opp)).fetchone():
+                special.append((f"{p.player_name} record vs the {other}", "record"))
+    qs += special
     if len(hp) and len(ap):
         pairs.append((ap.iloc[0], hp.iloc[0]))
         for group in ("guards", "forwards", "centers"):
@@ -534,22 +561,27 @@ def build(conn, game):
             reg, po = player_vs_player(conn, *ids)
             if len(reg) + len(po):
                 met.append((f"{a['player_name']} vs {h['player_name']} head to head", "player_h2h"))
-    # the stars first (their meeting, each against the other team), then other
-    # star matchups, then recent form
+    # the two best players' meetings, each one's biggest nights against this
+    # opponent, then whatever stands out about them now (engine/next_questions.py).
+    # His record against the team says the same as their meetings, so it's only
+    # asked about a former team.
     qs += met[:1]
-    qs += [(f"{p['player_name']} record vs the {opp}", "record")
+    qs += [(f"{p['player_name']}'s highest scoring games against the {opp}", "best_games")
            for side, opp in ((ap, hw), (hp, aw)) if len(side) for p in [side.iloc[0]]]
-    qs += met[1:]
-    # recent form; a player scoring far more than last season gets the why instead
-    from engine import breakout as B
-    for side in (ap, hp):
-        if not len(side):
-            continue
-        p = side.iloc[0]
-        j = B.jump(conn, int(p["player_id"]))
-        qs.append((f"Is {p['player_name']} breaking out?", "breakout") if j is not None and j >= 5
-                  else (f"{p['player_name']} last 5 games", "recent_games"))
-    questions = _gate(qs)[:8]
+    if c:
+        # those are about this game: his season in general comes after
+        about = ("award_race", "breakout", "clutch", "recent_games", "compare_at_age", "all_time")
+        rest = [x for side in (ap, hp) if len(side) for x in N.for_player(side.iloc[0]["player_name"], c) if x[2] in about and x[0] >= 6.5]
+        rest += [x for t in (away, home) for x in N.for_team(t, c) if x[2] in ("power_rankings", "season_wins", "team_form") and x[0] >= 6]
+        qs += [(q, cat) for _, q, cat in sorted(rest, key=lambda x: -x[0])]
+    qs += matchup
+    # no more than two of a kind, so the row stays varied
+    varied, kinds = [], {}
+    for q, cat in qs:
+        kinds[cat] = kinds.get(cat, 0) + 1
+        if kinds[cat] <= (1 if cat in ("award_race", "team_form", "power_rankings", "season_wins", "clutch", "recent_games") else 2):
+            varied.append((q, cat))
+    questions = _gate(varied)[:8]
 
     return {
         "id": f"game-{game['game_id']}",

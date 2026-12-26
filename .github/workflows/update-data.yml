@@ -4,7 +4,9 @@ name: Update data
 
 on:
   schedule:
-    # 5:17 and 9:17 a.m. Eastern (an hour later in summer); the second is a retry
+    # 1:47 a.m. Eastern, once the West Coast games are over, then 5:17 and 9:17
+    # as retries (an hour later in summer). With no new games, nothing is published
+    - cron: "47 6 * * *"
     - cron: "17 10,14 * * *"
   workflow_dispatch:
   push:

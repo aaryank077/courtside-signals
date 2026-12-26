@@ -177,8 +177,22 @@ four factors worth so many points a game against an average team, both ends.
 Team profile answers end with it, and a story picks the team best at one thing
 and losing anyway ("Why can't the Hornets win when they rebound so well?").
 
-**Live standings.** On the Leaders tab, a team playing now shows its score and
-the quarter by its name, refreshed every 30 seconds; game cards show the
+**Tabs.** Ask is the home page. This season has the standings and leaders, power
+rankings, award races, a page for every team and star, and season wins. Explore has
+stories, shot comparison, best primes, how rare, young players and records ahead.
+Older links (`#leaders`, `#explore/power`) open the same things in their new place.
+
+**Team and star pages** (`engine/pages.py`, `#team/SAS`, `#player/1641705`). A star has
+made an All-Star or All-NBA team, or scores 18 a game this season.
+
+**Ask next** (`engine/next_questions.py`). Every answer offers up to four follow-ups that
+are true to ask now: "Lakers without Luka" only when he has missed games, "last 5 games"
+only when a player is well above or below his average. No two are of the same kind. From
+a game or headline card, the rest of its questions come first, then the next card's.
+A power rankings or award question answers with that whole page under the search box.
+
+**Live standings.** On the This season tab, a team playing now shows its score and
+the quarter by its name, refreshed every 15 seconds; game cards show the
 quarter, not the clock. Standings count finished games only.
 
 **Headline questions** fit the story: an injury asks for the player's injury
@@ -348,9 +362,10 @@ clock, then games still to come, then finals. Each card shows one of its
 questions at a time; every 10 seconds all cards move to their next one together (held while hovered
 or focused; still for people who ask for reduced motion; dots pick one). Scores come from ESPN's public
 scoreboard (NBA.com's refuses scripted requests): one request covers every
-game, cached on the server for 30 seconds while a game is on and 5 minutes
-otherwise, fetched only when someone has the page open; the page polls only
-while a game it shows is live or about to start (`engine/live.py`).
+game, cached on the server for 10 seconds while a game is on and otherwise 5
+minutes or until the next tip-off, fetched only when someone has the page open.
+The page asks every 15 seconds while a game is live; left open earlier in the
+day, it waits for the next tip-off and starts by itself (`engine/live.py`).
 
 **Advanced stats.** Regular-season PER, true shooting, usage, Win Shares,
 BPM and VORP are Basketball-Reference's numbers, from Sumitro Datta's [NBA

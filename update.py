@@ -74,6 +74,11 @@ def answers(built):
     # "Lakers without Luka": what a headline about an injury asks
     from engine import headlines
     wanted += [q for q in map(headlines.without_question, players) if q and q not in wanted]
+    # everything the "ask next" buttons can offer, so the next click is as quick
+    from engine import next_questions
+    with sqlite3.connect(DB_PATH, timeout=60) as conn:
+        c = refresh._step("next questions", lambda: next_questions.context(conn, built.get("projections")))
+    wanted += [q for q in (next_questions.everything(c) if c else []) if q not in wanted]
     # shares of the list in separate processes: one at a time takes about 5 minutes
     n = min(4, os.cpu_count() or 1)
     out = {}
@@ -86,7 +91,7 @@ def answers(built):
 def _prepare(wanted):
     import server
     from engine import prepared
-    return prepared.build(wanted, lambda q: server.rules_json(q, server.ask(q)))
+    return prepared.build(wanted, lambda q: server.with_next(server.rules_json(q, server.ask(q))))
 
 
 def shot_games():

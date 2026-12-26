@@ -3,7 +3,7 @@
 The site updates itself. Nothing runs at home after the first upload.
 
 ```
-every morning                                   every hour
+every night                                     every 20 minutes
 GitHub Actions ─► ESPN box scores ─► database ─► GitHub release ─► website swaps it in
 (update-data.yml)                    (update.py)  ("data")          (engine/dbsync.py)
 ```
@@ -79,7 +79,7 @@ server reads ESPN itself each morning, with no GitHub job.
 
 | Variable | What it does |
 |---|---|
-| `COURTSIDE_DB_URL` | download the database from here at startup, and check hourly for a new one |
+| `COURTSIDE_DB_URL` | download the database from here at startup, and check for a new one every 20 minutes (`COURTSIDE_DB_CHECK_MINUTES`) |
 | `COURTSIDE_NO_NBA=1` | never call stats.nba.com. Headlines, live scores and ESPN box scores still work |
 | `COURTSIDE_OFFLINE=1` | never call anything (tests). Also turns off live scores, so don't use it on a server |
 | `COURTSIDE_RATE_LIMIT=1` | per-visitor and daily limits (docs/DEVELOPMENT.md) |

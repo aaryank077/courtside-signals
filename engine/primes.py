@@ -218,25 +218,30 @@ def build(conn, path):
     return len(out), out["bref_id"].nunique()
 
 
+SENT = ["season", "age", "team", "pts", "reb", "ast", "z_pts", "z_reb", "z_ast", "z_stl", "z_blk", "z_per", "z_ws", "z_bpm", "mvp_rank", "dpoy", "all_nba",
+        "all_def", "all_star", "scoring_title", "title", "finals_mvp", "team_w", "team_l", "po_w", "po_l"]
+
+
 def payload(conn):
-    """prime_seasons for the web app, compact: column names once, each
-    player's name and NBA id once, then one short row per season."""
+    """prime_seasons for the web app, compact: only the columns it uses, each as
+    one list, players in order with how many seasons are theirs. A below-average
+    stat scores nothing, so it's sent as 0."""
     try:
         df = pd.read_sql("SELECT * FROM prime_seasons ORDER BY bref_id, season", conn)
     except Exception:
         return None
     if df.empty:
         return None
-    players = {}
-    for b, g in df.groupby("bref_id"):
+    players = []
+    for b, g in df.groupby("bref_id"):          # in the same order as the rows
         ids = g["nba_id"].dropna()
-        players[b] = [g["player"].iloc[0], int(ids.iloc[0]) if len(ids) else None]
-    df = df.drop(columns=["player", "nba_id"])
-    for c in df.columns:
-        if df[c].dtype == float:
-            df[c] = df[c].round(1 if not c.startswith("z_") else 2)
-    df = df.astype(object).where(df.notna(), None)
-    # whole numbers as ints: shorter JSON
-    rows = [[int(v) if isinstance(v, float) and v.is_integer() else v for v in r] for r in df.values.tolist()]
-    return {"columns": list(df.columns), "rows": rows, "players": players,
-            "eras": [{"label": l, "from": a, "to": b} for l, a, b in ERAS]}
+        players.append([b, g["player"].iloc[0], int(ids.iloc[0]) if len(ids) else None, len(g)])
+    columns = {}
+    for c in SENT:
+        v = df[c]
+        if v.dtype == float:
+            v = v.clip(lower=0).round(2) if c.startswith("z_") else v.round(1)
+        v = v.astype(object).where(df[c].notna(), None)
+        # whole numbers as ints: shorter JSON
+        columns[c] = [int(x) if isinstance(x, float) and x.is_integer() else x for x in v.tolist()]
+    return {"columns": columns, "players": players, "eras": [{"label": l, "from": a, "to": b} for l, a, b in ERAS]}

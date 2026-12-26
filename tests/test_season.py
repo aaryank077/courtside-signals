@@ -179,6 +179,22 @@ def test_injury_history():
     assert W.band(0.0) == "under 5%" and W.band(0.25) == "25 to 40%" and W.band(1.0) == "over 40%"
 
 
+def test_award_points():
+    """100 is the average past winner; points keep the ranking's order and its gaps."""
+    past = pd.DataFrame([{"y": 2000, "player_id": 1, "score": 3.0}, {"y": 2000, "player_id": 2, "score": 9.0},
+                         {"y": 2001, "player_id": 3, "score": 5.0}, {"y": 2002, "player_id": 4, "score": 1.0}])
+    assert A.scale(past, {2000: 1, 2001: 3}) == 4.0          # 2002's winner isn't known; 2000's No. 2 didn't win
+    assert A.scale(past, {}) is None and A.scale(past.assign(score=-1.0), {2000: 1}) is None
+
+
+def test_the_breakdown_waits_for_a_tap():
+    page = (ROOT / "web" / "index.html").read_text()
+    body = page[page.index("function renderAwards("):].split("\nfunction ")[0].split("\n// ")[0]
+    assert 'el("details", {},' in body and "open:" not in body
+    row = body[body.index('el("summary"'):body.index('class: "aw-more"')]
+    assert "aw-pts" in row and "p.why" not in row and "p.story" not in row and "p.note" not in row
+
+
 def test_nothing_on_the_page_is_odds():
     """The award page and the win table never carry a chance."""
     source = (ROOT / "engine" / "award_race.py").read_text() + (ROOT / "engine" / "season_wins.py").read_text()

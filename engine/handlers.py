@@ -1939,16 +1939,17 @@ def award_race(params):
     r = next(x for x in o["races"] if x["id"] == params.get("award", "mvp"))
     ps = r["players"]
     move = lambda p: "new" if not p["was"] or p["was"] > 30 else "–" if p["was"] == p["rank"] else f"{'up' if p['was'] > p['rank'] else 'down'} {abs(p['was'] - p['rank'])}"
-    table = pd.DataFrame([{"rank": p["rank"], "player": p["player"], "team": p["team"], "week": move(p), "case": ", ".join(p["why"])} for p in ps])
+    table = pd.DataFrame([{"rank": p["rank"], "player": p["player"], "team": p["team"], "points": p["points"], "week": move(p)} for p in ps])
+    has = lambda p: f" with {p['points']:.1f} points" if p.get("points") is not None else ""
     if params.get("player"):
         name = _resolve_player(params["player"])["full_name"]
         p = next((x for x in ps if x["player"] == name), None)
-        answer = f"{name} is No. {p['rank']} in our {r['name']} ranking." if p else f"{name} isn't in the top {len(ps)} of our {r['name']} ranking."
+        answer = f"{name} is No. {p['rank']} in our {r['name']} ranking{has(p)}." if p else f"{name} isn't in the top {len(ps)} of our {r['name']} ranking."
         analysis = [f"His case: {', '.join(p['why'])}.", *(f"{t}." for t in p.get("story", []))] if p else []
     else:
-        answer = f"{ps[0]['player']} leads our {r['name']} ranking, ahead of {ps[1]['player']} and {ps[2]['player']}."
-        analysis = [f"His case: {', '.join(ps[0]['why'])}.", *(f"{t}." for t in ps[0].get("story", []))]
-    return {"answer": answer, "analysis": analysis + [r["check"]], "table": table, "data": {"method": o["method"]}}
+        answer = f"{ps[0]['player']} leads our {r['name']} ranking{has(ps[0])}, ahead of {ps[1]['player']} and {ps[2]['player']}."
+        analysis = []           # ask about a player for his case
+    return {"answer": answer, "analysis": analysis + ["100 points is the average past winner at this point of the season.", r["check"]], "table": table, "data": {"method": o["method"]}}
 
 
 def former_teams(params):

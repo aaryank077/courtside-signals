@@ -30,7 +30,7 @@ from pathlib import Path
 from engine import prepared
 
 URL = os.environ.get("COURTSIDE_DB_URL") or ""
-CHECK_MINUTES = float(os.environ.get("COURTSIDE_DB_CHECK_MINUTES") or 60)
+CHECK_MINUTES = float(os.environ.get("COURTSIDE_DB_CHECK_MINUTES") or 20)
 SNAPSHOTS = "site_snapshots"
 CREATE_SNAPSHOTS = f"CREATE TABLE IF NOT EXISTS {SNAPSHOTS} (name TEXT PRIMARY KEY, saved_at REAL, body TEXT)"
 PRIVATE = ("asked_questions",)          # visitors' questions are never published

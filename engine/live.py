@@ -3,10 +3,10 @@ the day: score, quarter, clock, final).
 
 NBA.com's live scoreboard refuses scripted requests, so this uses ESPN, which
 the headlines already read. The result is shared by every visitor and cached:
-30 seconds while a game is on, 5 minutes otherwise, and nothing is fetched
-unless someone asks (the web page polls /api/live only while a game it shows
-is live or about to start). That keeps it to a few hundred small requests on
-a busy night, from the server, however many people are watching.
+10 seconds while a game is on, otherwise 5 minutes or until the next tip-off,
+and nothing is fetched unless someone asks (the web page polls /api/live every
+15 seconds, only while a game it shows is live or due). That's at most six small
+requests a minute from the server, however many people are watching.
 
 With COURTSIDE_OFFLINE=1 nothing is fetched.
 """
@@ -15,11 +15,12 @@ import json
 import threading
 import time
 import urllib.request
+from datetime import datetime
 
 from engine.fetch import no_network
 
 URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
-LIVE_TTL, IDLE_TTL = 30, 300
+LIVE_TTL, DUE_TTL, IDLE_TTL = 10, 30, 300      # due: tip-off time has come, but the game isn't live yet
 # ESPN's abbreviations where they differ from NBA.com's
 CODES = {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "UTAH": "UTA", "WSH": "WAS"}
 
@@ -52,6 +53,22 @@ def parse(payload):
     return out
 
 
+def keep_for(games, now):
+    """Seconds these scores stay good: short during a game, and never past the next tip-off."""
+    if any(g["state"] == "in" for g in games):
+        return LIVE_TTL
+    waits = []
+    for g in games:
+        if g["state"] == "pre" and g["start"]:
+            try:
+                waits.append(datetime.fromisoformat(g["start"].replace("Z", "+00:00")).timestamp() - now)
+            except ValueError:
+                pass
+    # one that's hours late is postponed, not about to start
+    waits = [w for w in waits if w > -3 * 3600]
+    return max(DUE_TTL, min(IDLE_TTL, min(waits))) if waits else IDLE_TTL
+
+
 def scores():
     """Today's games with live scores, from the shared cache (refetched when
     it's older than its TTL). On a failed fetch the last copy is kept."""
@@ -63,8 +80,7 @@ def scores():
             with urllib.request.urlopen(req, timeout=10) as resp:
                 games = parse(json.load(resp))
         except (OSError, ValueError):
-            _cache.update(at=time.time(), ttl=LIVE_TTL)   # try again shortly
+            _cache.update(at=time.time(), ttl=DUE_TTL)   # try again shortly
             return _cache["games"]
-        live = any(g["state"] == "in" for g in games)
-        _cache.update(at=time.time(), ttl=LIVE_TTL if live else IDLE_TTL, games=games)
+        _cache.update(at=time.time(), ttl=keep_for(games, time.time()), games=games)
         return games
