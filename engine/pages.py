@@ -102,7 +102,7 @@ def _years(conn, team_id, n=10):
 
 
 def team(conn, code, extras=None):
-    from engine import champions, leaders
+    from engine import champions, leaders, team_facts
     from engine.advanced import key
     if code not in TEAMS:
         return None
@@ -143,7 +143,7 @@ def team(conn, code, extras=None):
             "facts": [{"name": "Points a game", "value": f"{scoring[code]:.1f}", "rank": rank(scoring)}, {"name": "Points allowed", "value": f"{defense[code]:.1f}", "rank": rank(defense, True)},
                       {"name": "Average margin", "value": f"{mine['margin'].mean():+.1f}", "rank": rank(g.groupby("team")["margin"].mean())},
                       {"name": "At home", "value": rec(mine[home])}, {"name": "On the road", "value": rec(mine[~home])}, {"name": "Decided by 5 or less", "value": rec(mine[close])}],
-            "results": results, "next": nxt, "roster": roster, "injuries": injuries, "years": _years(conn, team_id), "titles": [int(s[:4]) + 1 for s in titles], **x}
+            "results": results, "next": nxt, "roster": roster, "injuries": injuries, "years": _years(conn, team_id), "titles": [int(s[:4]) + 1 for s in titles], **team_facts.summary(conn, code), **x}
 
 
 # ---------------------------------------------------------------- a player

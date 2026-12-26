@@ -703,6 +703,10 @@ class Rule:
 # Order matters where questions overlap; the comment on a rule says what it
 # must come before. A rule's words are the ones it reads, so unread_words
 # doesn't count them as skipped when that category answers.
+SINGLE_GAME = (r"\b(career highs?|in (a|one) game|single game|in a night|one night)\b"
+               r"|\b(highest|best|biggest|top) (scoring )?(game|games|night|nights|performance|performances)\b")
+
+
 RULES = []
 
 
@@ -728,6 +732,326 @@ def parse(question):
 
 
 # ---------------------------------------------------------------- rules
+
+
+# ---------------------------------------------------------------- teams (engine/team_facts.py)
+# First, because "which team ..." and "Hawks home record" are easily read as
+# something nearby. Each needs words that make it plainly about a team.
+
+TEAMISH = r"\b(teams?|franchises?)\b"
+MONTHS_IN = r"\bin (january|february|march|april|october|november|december)\b"
+FILTER_WORDS = ("a above after against and are at away back backs below by close decided december january february march april october november east eastern five "
+                "fewer from game games good home in less losing on or overtime ot points possession road second than the to under vs versus west western "
+                "winning teams team night nights when wins losses win loss conference one tight inside bad over")
+TEAM_WORDS = ("all allow allowed allows allowing an average averages averaging be best better biggest by did do does each ever every fast fastest few fewest for franchise franchises get "
+              "gets give gives giving good had has have highest hold holds how in is it league least less low lowest made make makes many me more most nba number of on "
+              "opponent opponents opposing over per play played playing plays put puts rank ranked ranking rankings score scored scores scoring season seasons shoot shooting shoots shot "
+              "since slow slowest tell that their them they time to top up was were what whats which who whose with worst year years history")
+SPECIAL_STATS = (       # words a fan uses for a team, before the plain stat names
+    (r"\bnet rating\b", "net"), (r"\b(offensive rating|best offense|worst offense|top offense|offenses?)\b", "ortg"),
+    (r"\bdefensive rating\b", "drtg"), (r"\b(pace|fastest|slowest|tempo)\b", "pace"), (r"\b(point|scoring) (differential|margin)\b|\baverage margin\b|\bplus minus\b", "margin"),
+    (r"\beffective (field goal|fg)\b|\befg\b", "efg_pct"), (r"\btrue shooting\b", "ts_pct"),
+    (r"\bopponents?\b.*\b(three|3) ?(point|pt|p)?\b|\b(three|3) point defense\b", "opp_fg3_pct"), (r"\bopponents?\b.*\b(field goal|shooting|fg)\b", "opp_fg_pct"),
+    (r"\bpoints? (allowed|against)\b|\ballow\w*\b.*\bpoints?\b|\bpoints?\b.*\ballow\w*\b|\bgives? up\b.*\bpoints?\b", "opp_pts"),
+    (r"\b(fouls?)\b", "pf"), (r"\bscores? the (most|fewest|least)\b", "pts"), (r"\bshoots?\b.*\b(from three|from deep|(the )?threes?|(three|3) point\w*)\b", "fg3_pct"),
+    (r"\bshoots? (the )?(best|worst)\b", "fg_pct"))
+FROM_VOCAB = {"pts", "reb", "oreb", "dreb", "ast", "stl", "blk", "tov", "fg3m", "fg3a", "fgm", "fga", "ftm", "fta", "fg_pct", "fg3_pct", "ft_pct"}
+
+
+def _team_filters(q):
+    """The situations a team's games can be narrowed to."""
+    f, x = {}, q.x
+    if q.has(r"\b(at home|home (games?|records?|wins?|losses))\b"):
+        f["home_away"] = "home"
+    elif q.has(r"\b(on the road|(road|away) (games?|records?|wins?|losses))\b"):
+        f["home_away"] = "away"
+    if q.has(r"\b(close|tight|one possession) games?\b|\bdecided by\b"):
+        f["close"] = True
+    if q.has(r"\bovertimes?\b|\bot\b"):
+        f["overtime"] = True
+    if q.has(r"\bback to backs?\b"):
+        f["back_to_back"] = True
+    if q.has(r"\b(winning teams?|good teams?|(above|over) 500)\b"):
+        f["quality"] = "winning"
+    elif q.has(r"\b(losing teams?|bad teams?|(below|under) 500)\b"):
+        f["quality"] = "losing"
+    m = re.search(r"\b(?:vs|versus|against) (?:the )?(west|east)(?:ern)?\b", q.text)
+    if m:
+        f["conference"] = m.group(1)
+    m = re.search(MONTHS_IN, q.text)
+    if m:
+        f["month"] = MONTHS[m.group(1)]
+    for key in ("since", "until"):
+        if x.get(key) and x[key] != "trade":
+            f[key] = x[key]
+    if len(q.teams) == 2:
+        f["opponent"] = q.teams[1]
+    return f
+
+
+def _team_stat_of(q):
+    for pattern, stat in SPECIAL_STATS:
+        if q.has(pattern):
+            return stat
+    return next((s for s in q.stats if s in FROM_VOCAB), None)
+
+
+SITUATIONS = (MONTHS_IN + r"|\b(on )?back to backs?\b|\b(vs|versus|against) (the )?(west|east)(ern conference)?\b"
+              r"|\b(vs|versus|against) ((winning|good|losing|bad) teams?|teams? (above|over|below|under) 500)\b")
+EVER = r"\b(ever|all time|in (nba |league |franchise |team )?history|of all time)\b"
+
+
+@rule("team_streak", words="a biggest consecutive current ever games has have history in is long longest losing lost of row season straight streak streaks the team teams what whats win winning wins won worst by franchise all time nba league had skid s their")
+def _team_streak(q):
+    """"Longest winning streak ever", "Hawks longest losing streak", "longest win streak this season"."""
+    if q.player or not q.has(r"\b(streaks?|consecutive (wins|losses)|straight (wins|losses)|skid)\b") or not q.has(r"\b(longest|biggest|worst|most|consecutive|straight)\b") \
+            or not q.has(r"\b(win|wins|winning|won|los\w+|lost|skid)\b") or len(q.teams) > 1:
+        return None
+    return {**({"team": q.team} if q.team else {}), **({"season": q.x["season"]} if q.x["season"] else {}), "result": "L" if q.has(r"\b(los\w+|lost|skid)\b") else "W", "ever": True}
+
+
+@rule("team_game", words=TEAM_WORDS + " a against blowout blowouts beat biggest defeat game games largest lopsided loss losses margin night one points single team teams the victory win wins by")
+def _team_game(q):
+    """"Most points by a team in a game", "Hawks most threes in a game", "biggest blowout this season"."""
+    if q.player or len(q.teams) > 1:
+        return None
+    big = q.has(r"\b(biggest|largest|most lopsided|worst) (win|wins|victory|loss|losses|defeat|blowouts?|margin of victory)\b|\bbiggest margin\b")
+    if big:
+        params = {"stat": "margin", "least": bool(q.has(r"\b(loss|losses|defeat)\b"))}
+        if params["least"] and not q.team:
+            params["least"] = False           # the league's biggest loss is its biggest win
+    else:
+        stat = _team_stat_of(q)
+        if stat not in FROM_VOCAB | {"opp_pts"} or stat.endswith("_pct") or not q.has(SINGLE_GAME) or not (q.has(TEAMISH) or (q.team and not q.has(r"\b(player|by a|who)\b"))) \
+                or not q.has(r"\b(most|fewest|least|lowest|highest)\b"):
+            return None
+        params = {"stat": stat, "least": bool(q.has(r"\b(fewest|least|lowest)\b"))}
+    if q.team:
+        params["team"] = q.team
+    if q.x["season"]:
+        params["season"] = q.x["season"]
+    f = _team_filters(q)
+    return {**params, **({"filters": f} if f else {})}
+
+
+@rule("team_rare", words=TEAM_WORDS + " a common game games happen happened happens in night often one point points rare scores team teams this times unusual")
+def _team_rare(q):
+    """"How rare is a 150-point team game?", "how often do teams make 25 threes?"."""
+    if q.player or len(q.teams) > 1 or not (q.has(TEAMISH) or q.team) or not q.has(r"\b(how (rare|common|often|unusual|many times)|has (a|any) team ever|ever)\b"):
+        return None
+    line = {s: v for kind, s, v in q.x["pairs"] if kind == "stat" and s in ("pts", "reb", "ast", "stl", "blk", "fg3m", "tov")}
+    if len(line) != 1:
+        return None
+    (stat, n), = line.items()
+    return {"stat": stat, "n": n, **({"team": q.team} if q.team else {})}
+
+
+@rule("team_history", words="a all appearance appearances banner banners been best by championship championships chip chips did do ever final finals franchise franchises has have history how in is it last make made many most nba of often playoff playoffs "
+      "postseason record records reach reached recent ring rings s season seasons since team teams the their they time times title titles to was went what whats when which who win winner winners winning won worst year years ago each")
+def _team_history(q):
+    """Titles, Finals and playoff trips, and a franchise's best and worst seasons."""
+    if q.player or len(q.teams) > 1 or q.has(r"\bcoach") or q.x["season"]:
+        return None
+    won = q.has(r"\b(championships?|titles?|rings?|banners?|chips?)\b") or (q.team and q.has(r"\bwin it all\b"))
+    if won and q.team:
+        return {"kind": "titles", "team": q.team}
+    if won and q.has(r"\b(by (team|franchise)|which (team|franchise)|(team|franchise) with|who has|most)\b"):
+        return {"kind": "titles_all"}
+    if not q.team:
+        return None
+    if q.has(r"\b(nba )?finals\b") and not q.has(r"\bconference finals\b") and q.has(r"\b(last|when|appearances?|how many|been|history|ever|made|make|reach\w*)\b"):
+        return {"kind": "last_finals", "team": q.team}
+    if q.has(r"\b(playoffs?|postseason)\b") and not q.has(r"\bcontend|\bbuilt\b|\bwill\b"):
+        if q.has(r"\b(last|when|recent)\b"):
+            return {"kind": "last_playoffs", "team": q.team}
+        if q.has(r"\b(records?|history|appearances?|how many|all time|wins)\b"):
+            return {"kind": "playoffs", "team": q.team}
+    m = re.search(r"\b(best|greatest|worst) (season|year|team)s?\b", q.text)
+    if m:
+        return {"kind": "worst_season" if m.group(1) == "worst" else "best_season", "team": q.team}
+    return None
+
+
+@rule("franchise_leaders", words="a all career ever for franchise game games greatest has have history in is lead leader leaders leading most of player played s scorer scorers team the time top who whos with by record")
+def _franchise_leaders(q):
+    """"Hawks all-time leading scorer", "who has the most assists in Lakers history", "most games for the Spurs"."""
+    if not q.lone_team() or q.has(SINGLE_GAME) or not q.has(r"\b(all time|career|franchise|history|ever)\b|\bmost games (played )?(for|with)\b|\bplayed the most games\b"):
+        return None
+    if not q.has(r"\b(lead\w*|most|top|who|scorers?|greatest)\b") or q.has(TEAMISH + r".*\b(win|wins|losses)\b"):
+        return None
+    stat = next((s for s in q.stats if s in ("pts", "reb", "ast", "stl", "blk", "fg3m", "oreb", "dreb", "ftm", "fgm")), None)
+    if not stat and q.has(r"\bgames\b"):
+        stat = "games"
+    return {"team": q.team, "stat": stat} if stat else None
+
+
+@rule("roster", words="a are current do does for has have in is lineup list me of on people play player players plays roster s show squad team the their this who whos season")
+def _roster(q):
+    if not q.lone_team() or q.stats or not q.has(r"\b(roster|squad|lineup|who (is|are|plays?) (for|on)|players (on|for))\b"):
+        return None
+    return {"team": q.team}
+
+
+@rule("last_game", words="a are did do final game games happened how in is last latest lose loss lost most nba night of play played recent result results s score scores the their they to was what whats who win winner winners won yesterday yesterdays nights")
+def _last_game(q):
+    """"Did the Hawks win?", "Hawks last game", "who won last night?"."""
+    if q.player or q.stats and not q.has(r"\bscores?\b") or len(q.teams) > 1 or q.x["season"]:
+        return None
+    if q.team and q.has(r"\b(last|latest|most recent) (game|night|result|score)\b|\bdid the \w+( \w+)? (win|lose)\b|\blast nights?\b|\byesterday\b"):
+        return {"team": q.team}
+    if not q.team and q.has(r"\b(last nights?|yesterdays?)\b") and q.has(r"\b(won|win|scores?|results?|games?|happened)\b"):
+        return {}
+    return None
+
+
+@rule("ages", words="a are average age ages how in is league nba old oldest player players roster s team teams the this what whats which who whos youngest season")
+def _ages_rule(q):
+    if q.player or q.has(r"\ball (nba|star)\b") or not q.has(r"\b(youngest|oldest|how old|average age)\b") or q.stats or q.x["pairs"]:
+        return None
+    if q.team or q.has(TEAMISH + r"|\broster\b"):
+        return {"who": "team", "oldest": not q.has(r"\byoungest\b"), **({"team": q.team} if q.team else {})}
+    return {"who": "player", "oldest": not q.has(r"\byoungest\b")} if q.has(r"\bplayers?\b|\bwho\b") and q.has(r"\b(youngest|oldest)\b") else None
+
+
+@rule("team_split", words=TEAM_WORDS + " " + FILTER_WORDS + " a at record records s standing this")
+def _team_split(q):
+    """A record in a situation: "Hawks road record", "best record in January ever", "Celtics record in overtime"."""
+    if q.player or q.has(r"\bcoach|\bplayoffs?\b|\bchristmas\b") or not q.has(r"\b(records?|how (do|did|are|have|good))\b") or q.stats:
+        return None
+    f = _team_filters(q)
+    if len(q.teams) > 1 and set(f) == {"opponent"} or not f:
+        return None                             # two teams and nothing else is their matchup
+    if set(f) <= {"since", "until"} and not q.has(r"\brecords?\b"):
+        return None
+    params = {"filters": f}
+    if q.team:
+        params["team"] = q.team
+    elif not q.has(r"\b(best|worst|which|top)\b"):
+        return None
+    if q.has(r"\bworst\b"):
+        params["worst"] = True
+    if q.x["season"]:
+        params["season"] = q.x["season"]
+    elif q.has(EVER) or f.get("since") or f.get("until"):
+        params["ever"] = True
+    return params
+
+
+@rule("team_rank", words=TEAM_WORDS + " " + FILTER_WORDS + " deep defense defenses defensive differential effective field foul fouls goal margin minus net offense offenses offensive pace percentage plus point rating ratings scorer shooters tempo three true turn turnovers this")
+def _team_rank(q):
+    """"Which team shoots the best from three?", "best offense ever", "worst net rating this season"."""
+    if q.player or q.team or q.has(SINGLE_GAME):
+        return None
+    stat = _team_stat_of(q)
+    if q.has(r"\b(best|worst|top) defenses?\b"):
+        stat = "drtg"
+    named = q.has(r"\b(which|what|best|worst|top) (nba )?(team|teams|franchise)\b|\b(by|of) a team\b|\bteams? (with|that|to|has|have)\b|\bby team\b|\bteam\b")
+    if not stat or not (named or stat in ("ortg", "net", "pace") or q.has(r"\b(best|worst|top) (offenses?|defenses?)\b")):
+        return None
+    if not q.has(r"\b(best|worst|top|most|fewest|least|highest|lowest|fastest|slowest|which|leads?|better)\b"):
+        return None
+    params = {"stat": stat}
+    if q.has(r"\b(most|highest|fastest)\b"):
+        params["most"] = "most"
+    elif q.has(r"\b(fewest|least|lowest|slowest)\b"):
+        params["most"] = "least"
+    elif q.has(r"\bworst\b"):
+        params["worst"] = True
+    if q.x["season"]:
+        params["season"] = q.x["season"]
+    elif q.has(EVER):
+        params["ever"] = True
+    f = _team_filters(q)
+    return {**params, **({"filters": f} if f else {})}
+
+
+@rule("team_stat", words=TEAM_WORDS + " " + FILTER_WORDS + " deep defense defensive differential effective field foul fouls goal margin minus net offense offensive pace percentage plus point rating s tempo three true yearly this stats")
+def _team_stat(q):
+    """One team's number: "Hawks three point percentage", "Hawks pace by season"."""
+    if q.player or not q.team or len(q.teams) > 2 or q.has(r"\b(who|lead\w*|player|players|scorers?|passers?|rebounders?|without|key stats|coach\w*|bench|starters|quarter|half|paint|playoffs?|struggl\w*|good at|bad at|weak\w*|strengths?|why)\b") \
+            or q.has(SINGLE_GAME) or q.x["pairs"]:
+        return None
+    if len(q.teams) == 2 and not q.has(r"\b(per game|average|percentage|points|allowed)\b"):
+        return None
+    stat = _team_stat_of(q)
+    if not stat and q.has(r"\bdefense\b") and q.has(r"\b(by season|each season|every season)\b"):
+        stat = "drtg"
+    if not stat or q.has(r"\brebounding\b|\bball security\b|\bshooting vs\b") and len(q.teams) == 2:
+        return None
+    if q.has(r"\b(flagrants?|technicals?|techs?)\b"):
+        return None
+    params = {"team": q.team, "stat": stat}
+    if q.has(r"\b(by|each|every|per) (season|year)\b|\bover the years\b|\byear by year\b|\bseason by season\b|" + EVER):
+        params["by_season"] = True
+    elif q.x["season"]:
+        params["season"] = q.x["season"]
+    f = _team_filters(q)
+    if stat == "drtg" and not f and set(params) == {"team", "stat"}:
+        return None                     # the defense answer says more about this season's
+    return {**params, **({"filters": f} if f else {})}
+
+
+# ---------------------------------------------------------------- players, from the same tables
+
+@rule("playoff_averages", words="a all and average averaged averages averaging career did do does double final finals for game games has have he his how in is many much nba number numbers of per playoff playoffs postseason s season stat stats the time vs against what whats against was were line")
+def _playoff_averages(q):
+    """"LeBron playoff stats", "Jokic rebounds in the Finals", "Curry 2016 playoffs points"."""
+    finals = q.has(r"\b(nba )?finals\b") and not q.has(r"\bconference finals\b|\bfinals mvps?\b")
+    if not q.one_player() or not (finals or q.has(r"\b(playoffs?|postseason|post season)\b")) or q.game_conditions() or q.has(SINGLE_GAME):
+        return None
+    if q.has(r"\b(best|greatest|top|worst|most efficient|highest|dominant|runs?|campaigns?|record|streak|true shooting|per|ts|games? with|how many games|titles?|championships?)\b") and not q.has(r"\bper game\b"):
+        return None
+    if not (q.stats or q.has(r"\b(stats|averag\w*|numbers|line)\b")):
+        return None
+    params = {"player": q.player, "stats": q.stats}
+    if finals:
+        params["finals"] = True
+    if q.x["season"]:
+        params["season"] = q.x["season"]
+    if q.team:
+        params["opponent"] = q.team
+    return params
+
+
+@rule("playoff_leaders", words="a all by career ever for has have history in leader leaders leading made most nba of player playoff playoffs postseason scored scorer scorers the time top total who whos with record")
+def _playoff_leaders(q):
+    """"Who has the most playoff points ever", "all-time playoff assists leaders"."""
+    if q.player or q.team or not q.stats or q.has(SINGLE_GAME + r"|\bin (a|one) playoff game\b") or q.x["season"] or not q.has(r"\b(playoffs?|postseason)\b") or not q.has(r"\b(most|lead\w*|top|record)\b"):
+        return None
+    stat = q.stats[0]
+    return {"stat": stat} if stat in ("pts", "reb", "ast", "stl", "blk", "fg3m") else None
+
+
+@rule("player_record", words="a all best by ever for game games has have highest history in is made many most nba of one performance player playoff playoffs postseason record s scored scoring season single the this time top was what whats who whos with last year")
+def _player_record(q):
+    """The most of something in one game: "most blocks in a game ever", "most points in a playoff game"."""
+    if q.player or not q.has(SINGLE_GAME + r"|\bin (a|one) playoff game\b") or not q.stats or q.x["pairs"] or q.has(TEAMISH) or len(q.teams) > 1:
+        return None
+    stat = q.stats[0]
+    if stat not in ("pts", "reb", "ast", "stl", "blk", "fg3m", "oreb", "dreb", "ftm", "fgm", "tov") or not q.has(r"\b(most|highest|record|best|top)\b"):
+        return None
+    params = {"stat": stat}
+    if q.has(r"\b(playoffs?|postseason)\b"):
+        params["playoffs"] = True
+    if q.team:
+        params["team"] = q.team
+    if q.x["season"]:
+        params["season"] = q.x["season"]
+    return params
+
+
+@rule("game_search", words="a all and any at by ever game games had has have he his how in least many most nba no of or plus player players point scored season since the this time times which who with without zero 0 but least")
+def _game_search(q):
+    """"30 points and 0 turnovers", "Curry games with 30 points and no turnovers"."""
+    none = [s for word, s in re.findall(r"\b(0|zero|no|without a|without any) (turnovers?|assists?|rebounds?|threes?|3 pointers?|steals?|blocks?|fouls?|free throws?)\b", q.text)]
+    if not none or len(q.players) > 1:
+        return None
+    key = {"turnover": "tov", "assist": "ast", "rebound": "reb", "three": "fg3m", "3 pointer": "fg3m", "steal": "stl", "block": "blk", "foul": "pf", "free throw": "ftm"}
+    none = [key[re.sub(r"s$", "", s)] for s in none]
+    conditions = {k: v for k, v in q.game_conditions().items() if v and k not in none and k != "double_double"}
+    if not conditions:
+        return None
+    return {"conditions": conditions, "none": none, **({"player": q.player} if q.player else {}), **({"team": q.team} if q.team else {}), **({"season": q.x["season"]} if q.x["season"] else {})}
 
 
 @rule("without",
@@ -1560,9 +1884,6 @@ def _recent_games(q):
     return q.filters(params)
 
 
-SINGLE_GAME = (r"\b(career highs?|in (a|one) game|single game|in a night|one night)\b"
-               r"|\b(highest|best|biggest|top) (scoring )?(game|games|night|nights|performance|performances)\b")
-
 
 @rule("best_games",
       words=(
@@ -1708,6 +2029,10 @@ def _player_averages(q):
         params["split"] = {"result": ["W", "L"]}
     if q.has(r"\btotal\b") and not q.has(r"\bper game\b"):
         params["totals"] = True
+    # the same situations a team's games can be narrowed to (engine/team_facts.py)
+    f = {k: v for k, v in _team_filters(q).items() if k in ("quality", "conference", "back_to_back", "month")}
+    if f and "split" not in params:
+        params["filters"] = f
     return params
 
 
@@ -1916,11 +2241,15 @@ def unread_words(question, category):
     # "this season", "last year": read by _extract as the season filter
     text = re.sub(r"\b(this|current|last) (season|year)\b", " ", text)
     text = re.sub(RESULT_WIN + "|" + RESULT_LOSS, " ", text)   # "in wins": the result filter
+    if category == "player_averages":
+        text = re.sub(SITUATIONS, " ", text)          # read by _team_filters
     _, _, covered = _find_players(text)
     if category == "coach":
         for start, end, _ in _coach_spans(text):
             covered |= set(range(start, end))
     known = STOPWORDS | FUNCTION_WORDS | CATEGORY_WORDS.get(category, set())
+    if category == "league_leaders" and re.search(r"\bplayers?\b.*\bthe team\b", text):
+        known = known | {"team"}            # "which Celtics player leads the team in assists"
     out = []
     for m in re.finditer(r"[a-z0-9]+", text):
         word = m.group()
@@ -1941,13 +2270,46 @@ def ask(question):
     unread = unread_words(question, category)
     if category == "unknown":
         result = follow_query("unknown", question, question)
-    elif PLAYOFF_WORDS & set(unread):
-        # the category read everything but "playoffs": its answer would be the
-        # regular season, which is a different question
-        result = follow_query("playoffs_unsupported", params, question)
+        why = next((s for p, s in CANT[:6] if re.search(p, normalize(question))), None)
+        if why:                 # it's not the wording: we don't have that
+            result = {**result, "answer": why}
+    elif set(unread) - HARMLESS:
+        # part of the question went unread, so the answer would be to a nearby
+        # question. Say what's missing and offer the nearby one instead
+        from engine.handlers import _log_failed
+        _log_failed(category, params, question, "unread: " + " ".join(unread))      # what to learn next
+        result = {"category": "partial", **_partial(question, category, [w for w in unread if w not in HARMLESS])}
     else:
         result = follow_query(category, params, question)
     return {**result, "question": question, "params": params, "unread": unread}
 
 
-PLAYOFF_WORDS = {"playoff", "playoffs", "postseason"}
+# skipping these never changes the answer
+HARMLESS = {"database", "grabbed", "please", "exactly", "actually", "overall", "nba", "basketball", "play"}
+CANT = (        # what we don't have, said plainly
+    (r"\b(1st|2nd|3rd|4th|first|second|third|fourth) (quarter|half)|quarters?|halves|half\b", "We don't have stats by quarter or half yet."),
+    (r"\bbench|starters?|starting\b", "We don't have who started and who came off the bench."),
+    (r"\bpaint\b", "We don't have points in the paint."),
+    (r"\bsalar\w+|paid|contracts?|money\b", "We don't have salaries or contracts."),
+    (r"\btall\w*|height|weigh\w*\b", "We don't have heights or weights."),
+    (r"\brookies?\b", "We can't narrow that to rookies yet."),
+    (r"\bplayoffs?|postseason|finals\b", "We can't answer that for the playoffs yet, only the regular season."),
+)
+
+
+def _partial(question, category, missed):
+    """An honest answer when part of a question can't be read: what's missing,
+    and the question without it if that one works."""
+    text = normalize(question)
+    said = next((s for p, s in CANT if any(re.search(p, w) for w in missed) and re.search(p, text)), None)
+    if not said:
+        words = " ".join(missed)
+        said = f"We can't answer the \u201c{words}\u201d part of that yet."
+    # the same question without the words we can't use, if it still reads as this kind
+    drop = "|".join(re.escape(w) for w in missed)
+    # (only a phrase that lifts out whole, "in the 4th quarter": otherwise what's left isn't a sentence)
+    rest, cut = re.subn(rf"\s*\b(?:in|on|at|off|vs|versus|against|since|with|without|during) (?:(?:the|a|an|his|their) )?(?:(?:{drop})\b\s*)+", " ", question, count=1, flags=re.I)
+    rest = re.sub(r"\s+([?.!])", r"\1", re.sub(r"\s+", " ", rest)).strip()
+    got = parse(rest)[0] if cut else "unknown"
+    nearby = rest if got == category and not unread_words(rest, got) else None
+    return {"answer": said, "analysis": "", "table": None, "data": {"nearby": nearby}}

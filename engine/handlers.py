@@ -217,6 +217,21 @@ def _apply_age(df, player, params):
     return df
 
 
+def _apply_situation(df, player, params):
+    """Only his games against winning teams, in December, on back-to-backs...
+    (params["filters"], found on his teams' games). df needs game_id, which goes."""
+    if params.get("filters"):
+        from engine import team_facts
+        with _connect() as conn:
+            t = team_facts.box(conn)
+        kept, params["_situation"] = team_facts.narrow(t[t["game_id"].isin(set(df["game_id"]))], params["filters"], t)
+        here = set(zip(kept["game_id"], kept["team"]))
+        df = df[[(g, m[:3]) in here for g, m in zip(df["game_id"], df["matchup"])]]
+        if df.empty:
+            raise QueryError(f"No {player['full_name']} games{_describe_filters(params)}.")
+    return df.drop(columns="game_id")
+
+
 def _apply_dates(df, params):
     """Only games from params["since"] / before params["until"] (ISO dates).
     since = "trade": from his first game with his current team (the date is
@@ -272,6 +287,8 @@ def _describe_filters(params):
         parts.append("at home" if params["home_away"] == "home" else "on the road")
     if params.get("result"):
         parts.append("in wins" if params["result"] == "W" else "in losses")
+    if params.get("_situation"):
+        parts.append(params["_situation"].strip())
     if params.get("season"):
         parts.append(_when(params["season"]))
     return (" " + " ".join(parts)) if parts else ""
@@ -496,11 +513,12 @@ def player_averages(params):
     cols = COUNTING_STATS + GAME_ONLY_STATS
     with _connect() as conn:
         df = pd.read_sql(
-            f"SELECT game_date, season_id, matchup, wl, {', '.join(cols)} "
+            f"SELECT game_id, game_date, season_id, matchup, wl, {', '.join(cols)} "
             f"FROM games WHERE {where}", conn, params=args)
     if df.empty:
         raise QueryError(f"No {player['full_name']} games{_describe_filters(params)} "
                          "in the database.")
+    df = _apply_situation(df, player, params)
     df = _apply_age(df, player, params)
     df = _apply_dates(df, params)
     if df.empty:
@@ -827,11 +845,12 @@ def _player_games(params):
     cols = COUNTING_STATS + GAME_ONLY_STATS
     with _connect() as conn:
         df = pd.read_sql(
-            f"SELECT game_date, season_id, matchup, wl, {', '.join(cols)} "
+            f"SELECT game_id, game_date, season_id, matchup, wl, {', '.join(cols)} "
             f"FROM games WHERE {where}", conn, params=args)
     if df.empty:
         raise QueryError(f"No {player['full_name']} games{_describe_filters(params)} "
                          "in the database.")
+    df = _apply_situation(df, player, params)
     df = _apply_age(df, player, params)
     df = _apply_dates(df, params)
     if df.empty:
@@ -4300,7 +4319,18 @@ def ambiguous(params):
                      "Ask again with the full name.")
 
 
+def _team_fact(name):
+    """engine/team_facts.py: one function a category, each given the database."""
+    def handler(params):
+        from engine import team_facts
+        with _connect() as conn:
+            return getattr(team_facts, name)(conn, params)
+    return handler
+
+
 HANDLERS = {
+    **{name: _team_fact(name) for name in ("team_stat", "team_rank", "team_split", "team_streak", "team_game", "team_rare", "team_history", "franchise_leaders", "roster", "last_game",
+                                           "ages", "player_record", "game_search", "playoff_averages", "playoff_leaders")},
     "ambiguous": ambiguous,
     "playoffs_unsupported": playoffs_unsupported,
     "injuries": injuries,

@@ -1306,6 +1306,7 @@ window.fetch = async (url, options) => {
 const EXAMPLES = [
   { title: "Players & teams", blurb: "What a player means to his team, and what a team is made of", items: [
     "How much do the Warriors win when Curry takes 10 threes?",
+    "Which team shoots the best from three?",
     "Atlanta Hawks",
     "Power rankings",
     "What do the Lakers struggle with?",
@@ -1842,7 +1843,7 @@ function render(data, from) {
     if (data.sql) body.append(el("details", { class: "sql" },
       el("summary", {}, `The rules couldn't answer this, so ${data.model} wrote a query`),
       el("pre", {}, data.sql)));
-  } else if (!unknown) body.append(el("span", { class: "tag" }, data.category.replace(/_/g, " ")));
+  } else if (!unknown && data.category !== "partial") body.append(el("span", { class: "tag" }, data.category.replace(/_/g, " ")));
   if (unknown) body.append(el("div", { class: "hint" }, "Try asking about:",
     el("ul", {}, ...[
       "a player's averages, optionally vs a team or in a season",
@@ -1878,7 +1879,7 @@ function render(data, from) {
                                  "Read the full story →"));
   if (data.game) body.append(el("button", { type: "button", class: "explore-btn story-link", onclick: () => openGame(data.game) },
                                 "Open the game preview →"));
-  if (data.related) body.append(el("button", { type: "button", class: "explore-btn story-link read-btn",
+  if (data.related && data.category !== "partial") body.append(el("button", { type: "button", class: "explore-btn story-link read-btn",
     onclick: () => openStory(data.related.id) }, `Read the story: ${data.related.title} →`));
   if (data.leaders && data.leaders.stat) body.append(el("button", { type: "button", class: "explore-btn story-link",
     onclick: () => openLeaders(data.leaders.stat, data.leaders.scope, data.leaders.per) }, "See the full leaderboard →"));
@@ -3480,6 +3481,12 @@ function renderTeam(t) {
     el("h2", {}, "Players"), table(["Player", "GP", "MIN", "PTS", "REB", "AST"], t.roster.map((p) => el("tr", {},
       el("td", {}, el("button", { type: "button", class: "link", onclick: () => goPlayer(p.id, p.name) }, p.name), p.out ? el("span", { class: "out" }, "Out") : ""),
       ...[p.gp, p.mpg, p.pts, p.reb, p.ast].map((v, i) => el("td", {}, i ? v.toFixed(1) : String(v)))))),
+    t.numbers ? el("div", { class: "pg-two" },
+      el("div", {}, el("h2", {}, "By the numbers"), table(["", "This season", "Rank"], t.numbers.map((n) => el("tr", {}, el("td", {}, n.name), el("td", {}, el("b", {}, n.value)), el("td", {}, nth(n.rank)))))),
+      el("div", {}, el("h2", {}, "Records by situation"), table(["", ""], t.splits.map((x) => el("tr", {}, el("td", {}, x.name), el("td", {}, el("b", {}, x.value))))))) : null,
+    t.leaders ? el("div", { class: "pg-two" },
+      el("div", {}, el("h2", {}, "All-time leaders"), table(["", "Player", "Total"], t.leaders.map((x) => el("tr", {}, el("td", {}, x.name), el("td", {}, el("button", { type: "button", class: "link", onclick: () => openPage("player", x.id) }, x.player)), el("td", {}, x.value))))),
+      el("div", {}, el("h2", {}, "Team records"), el("ul", { class: "pg-honors" }, ...t.records.map((x) => el("li", {}, el("b", {}, x.name), el("span", {}, el("b", {}, x.value), `, ${x.text}`)))))) : null,
     el("h2", {}, "Recent seasons"), table(["Season", "Record", "Finish"], t.years.map((y) => el("tr", {}, el("td", {}, y.season), el("td", {}, `${y.w}-${y.l}`), el("td", {}, y.result)))),
     el("p", { class: "pg-sub" }, t.titles.length ? el("b", {}, `${t.titles.length} title${t.titles.length > 1 ? "s" : ""}: `) : "No titles yet.", t.titles.join(", "))];
 }

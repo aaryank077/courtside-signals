@@ -412,6 +412,7 @@ def rules_json(question, result):
         "columns": columns,
         "rows": rows,
         "chart": (result.get("data") or {}).get("chart"),
+        "nearby": (result.get("data") or {}).get("nearby"),
         "method": (result.get("data") or {}).get("method"),
         "story": (result.get("data") or {}).get("story"),
         "game": (result.get("data") or {}).get("game"),
