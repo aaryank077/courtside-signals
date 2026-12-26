@@ -572,7 +572,7 @@ def last_game(conn, p):
                             conn, params=[r["game_id"], p["team"]])
         top = lines[lines["team"] == p["team"]].sort_values("pts", ascending=False).iloc[0] if len(lines) else None
         return {"answer": f"The {_nick(p['team'])} {'beat' if r['wl'] == 'W' else 'lost to'} the {_nick(r['opp'])} {int(max(r['pts'], r['pts'] - r['margin']))}-{int(min(r['pts'], r['pts'] - r['margin']))} on {r['date'].strftime('%b %-d')}.",
-                "analysis": [f"{top['player']} led them with {int(top['pts'])} points."] if top is not None else [], "table": lines}
+                "analysis": [f"{top['player']} led them with {int(top['pts'])} points."] if top is not None else [], "table": lines, "data": {"box": r["game_id"]}}
     day = now["date"].max()
     q = now[(now["date"] == day) & (now["wl"] == "W")]
     rows = pd.DataFrame([{"winner": then(r.team, CURRENT_SEASON), "loser": then(r.opp, CURRENT_SEASON), "score": f"{int(r.pts)}-{int(r.pts - r.margin)}"} for r in q.itertuples()])

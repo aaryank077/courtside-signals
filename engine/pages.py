@@ -121,7 +121,7 @@ def team(conn, code, extras=None):
     home, close = ~mine["matchup"].str.contains("@"), mine["margin"].abs() <= 5
     names, nick = champions.team_names(conn), lambda t: champions.team_name(names, t, CURRENT_SEASON)
     day = lambda d: pd.Timestamp(d).strftime("%b %-d")
-    results = [{"date": day(r.game_date), "opp": r.matchup[-3:], "home": "@" not in r.matchup, "won": r.wl == "W", "score": f"{int(r.pts)}-{int(r.pts - r.margin)}"}
+    results = [{"date": day(r.game_date), "opp": r.matchup[-3:], "home": "@" not in r.matchup, "won": r.wl == "W", "score": f"{int(r.pts)}-{int(r.pts - r.margin)}", "id": r.game_id}
                for r in mine.tail(5).iloc[::-1].itertuples()]
     games = conn.execute("SELECT date_est, start_utc, home, away, game_id FROM schedule WHERE (home = ? OR away = ?) AND status < 3 AND date_est >= ? ORDER BY start_utc LIMIT 5",
                          (code, code, pd.Timestamp.now(tz="America/New_York").strftime("%Y-%m-%d"))).fetchall()
@@ -198,7 +198,7 @@ def player(conn, pid, extras=None):
     age = int((pd.Timestamp.now() - pd.Timestamp(born[0])).days / 365.25) if born and born[0] and active else None
     hurt = _hurt(conn).get(key(name)) if len(now) else None
     last = [{"date": r.date.strftime("%b %-d"), "opp": r.matchup[-3:], "home": "@" not in r.matchup, "won": r.wl == "W", "pts": int(r.pts), "reb": int(r.reb), "ast": int(r.ast),
-             "fg": f"{int(r.fgm)}-{int(r.fga)}", "fg3": f"{int(r.fg3m)}-{int(r.fg3a)}"} for r in now.tail(5).iloc[::-1].itertuples()]
+             "fg": f"{int(r.fgm)}-{int(r.fga)}", "fg3": f"{int(r.fg3m)}-{int(r.fg3a)}", "id": r.game_id} for r in now.tail(5).iloc[::-1].itertuples()]
     return {"id": int(pid), "name": name, "team": g["team"].iloc[-1] if active else None, "active": active, "age": age,
             "span": f"{_label(int(g['y'].min()))[:4]} to {'now' if active else int(g['y'].max()) + 1}", "gp": len(now), "line": line, "honors": honors, "career": ranks,
             "games": len(g), "averages": {k: _mean(g[k].dropna()) for k, _ in LINE[:3]}, "seasons": seasons[::-1], "highs": highs, "last": last,

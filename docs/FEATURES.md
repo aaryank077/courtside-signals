@@ -203,6 +203,12 @@ own leaders; rosters, ages and last night's scores. Team pages show the same. Th
 box scores are missing some rebounds and assists, so franchise leaders use season totals
 where a player had one team that year.
 
+**Box scores** (`engine/box.py`, `#box/<game id>`). Every game since 1946-47: live and the
+last few days' from ESPN with quarters, starters and who sat out, older ones from the
+games table. A live one is asked for at most every 15 seconds, a finished one once. The
+daily job saves the extras (`game_extras`) for games from December 2026 on. Finished games
+stay on the home page for two days; team and player pages link to the rest.
+
 **Never a different question.** When the parser skips a word that matters ("in the 4th
 quarter"), the answer says what we don't have and offers the question without it.
 

@@ -63,3 +63,5 @@ jobs:
         run: python tests/test_pages.py
       - name: Team answers, and never answering a different question
         run: python tests/test_teams.py
+      - name: Box scores
+        run: python tests/test_box.py

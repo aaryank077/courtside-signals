@@ -18,6 +18,8 @@ Routes:
     GET /api/leaders       JSON: one leaderboard (?stat=&who=players|teams&scope=season|career&per=game|total)
     GET /api/leaders/catalog  JSON: the stats a leaderboard can show (for the searchable picker)
     GET /api/primes        JSON: stars' seasons in pieces, for the best-primes formula
+    GET /api/box           JSON: a game's full box score, live or finished (?id=game id; engine/box.py)
+    GET /api/results       JSON: games finished today or yesterday
     GET /api/pages         JSON: every team, and every star with a page (engine/pages.py)
     GET /api/team          JSON: one team's page (?id=SAS)
     GET /api/player        JSON: one player's page (?id=1641705)
@@ -135,6 +137,8 @@ def _forget():
     _LEADERS_CACHE.clear()
     _PACKED.clear()
     COMPARED.clear()
+    from engine import box
+    box.forget()
     handlers._COACH_CACHE.clear()
     roster._cache.update(ts=0.0, current=None)
     for f in vars(parser).values():
@@ -413,6 +417,7 @@ def rules_json(question, result):
         "rows": rows,
         "chart": (result.get("data") or {}).get("chart"),
         "nearby": (result.get("data") or {}).get("nearby"),
+        "box": (result.get("data") or {}).get("box"),
         "method": (result.get("data") or {}).get("method"),
         "story": (result.get("data") or {}).get("story"),
         "game": (result.get("data") or {}).get("game"),
@@ -695,6 +700,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(404, {"error": "Primes aren't built yet: run seed.py --advanced bballref.zip."})
             _LEADERS_CACHE["primes"] = (time.time(), body)
             return self._json(200, body, keep="primes")
+
+        if url.path == "/api/box":
+            from engine import box
+            with _db() as conn:
+                body = box.game(conn, (parse_qs(url.query).get("id") or [""])[0].strip().removeprefix("game-"))
+            return self._json(200, body) if body else self._json(404, {"error": "There's no box score for that game."})
+
+        if url.path == "/api/results":
+            from engine import box, live
+            hit = _LEADERS_CACHE.get("results")
+            if not hit or time.time() - hit[0] > 60:
+                with _db() as conn:
+                    hit = _LEADERS_CACHE["results"] = (time.time(), box.recent(conn, live.scores()))
+            return self._json(200, hit[1])
 
         if url.path == "/api/pages":
             return self._json(200, _page_index(), keep="pages")

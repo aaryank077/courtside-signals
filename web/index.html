@@ -523,6 +523,17 @@
   @media (max-width: 640px) { #lb-body .lb-table th { white-space: normal; letter-spacing: 0; } #lb-body .lb-table td { white-space: normal; }
     .pg-table table { font-size: 13px; } .pg-table th, .pg-table td { padding-left: 8px; } }
   .reader.pg { max-width: 860px; }
+  .reader .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .bx-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; margin: 18px 0 6px; }
+  .bx-side { display: flex; align-items: center; gap: 14px; } .bx-side:last-child { flex-direction: row-reverse; text-align: right; }
+  .bx-side img { width: 60px; height: 60px; object-fit: contain; } .bx-side button { font-size: 15px; } .bx-side b { display: block; font: 600 clamp(34px, 7vw, 54px)/1 var(--display); font-variant-numeric: tabular-nums; }
+  .bx-side.lost b { color: var(--muted); } .bx-state { text-align: center; font: 600 13px/1.4 var(--label); color: var(--muted); } .bx-state.live { color: var(--accent); }
+  @media (max-width: 640px) { .bx-side { flex-direction: column; align-items: flex-start; gap: 6px; } .bx-side:last-child { flex-direction: column; align-items: flex-end; } .bx-side img { width: 44px; height: 44px; } }
+  .bx .pg-table td:first-child, .bx .pg-table th:first-child { position: sticky; left: 0; background: var(--bg); z-index: 1; padding-right: 10px; }
+  .bx tr.bench td { border-bottom: 0; padding-top: 14px; font: 600 12px var(--label); color: var(--muted); } .bx tr.sum td { font-weight: 600; }
+  .bx-sat { margin: 10px 0 0; font: 400 13px/1.5 var(--body); color: var(--muted); }
+  .boxlink { all: unset; cursor: pointer; display: block; margin-top: 8px; font: 600 13px var(--label); color: var(--accent); } .boxlink:hover { text-decoration: underline; } .boxlink:focus-visible { outline: 2px solid var(--accent); }
+  .game .top-line { margin: 8px 0 0; font: 400 13px/1.45 var(--body); color: var(--muted); }
   .pg-head { display: flex; align-items: center; gap: 18px; margin-top: 14px; } .pg-head img { width: 72px; height: 72px; object-fit: contain; flex: none; }
   .reader .pg-head h1 { margin: 0; font-size: clamp(30px, 5vw, 46px); } .pg-sub { margin: 6px 0 0; font: 500 15px/1.5 var(--body); color: var(--muted); } .pg-sub b { color: var(--text); }
   .pg-alert { margin: 14px 0 0; font: 400 14px/1.5 var(--body); } .pg-alert b { color: var(--error); font: 600 12px var(--label); margin-right: 6px; }
@@ -1877,6 +1888,7 @@ function render(data, from) {
   if (data.method && data.method.length) card.append(el("div", { class: "panel" }, renderMethod(data.method)));
   if (data.story) body.append(el("button", { type: "button", class: "explore-btn story-link", onclick: () => openStory(data.story) },
                                  "Read the full story →"));
+  if (data.box) body.append(el("button", { type: "button", class: "explore-btn story-link", onclick: () => openPage("box", data.box) }, "Full box score →"));
   if (data.game) body.append(el("button", { type: "button", class: "explore-btn story-link", onclick: () => openGame(data.game) },
                                 "Open the game preview →"));
   if (data.related && data.category !== "partial") body.append(el("button", { type: "button", class: "explore-btn story-link read-btn",
@@ -2563,7 +2575,7 @@ var storyFrom = null;   // "#explore..." when a story was opened from Explore: B
 function closeStory(push) {
   const wasOpen = !$("story").hidden;
   document.body.classList.remove("on-story", "on-page");
-  $("story").classList.remove("pg");
+  $("story").classList.remove("pg", "bx");
   $("story").hidden = true;
   document.title = "Courtside";
   if (push && wasOpen && storyFrom) {
@@ -2571,7 +2583,7 @@ function closeStory(push) {
     showTab("explore", back.split("/")[1] || "stories");
     return;
   }
-  if (push && /^#(story|game|team|player)\//.test(location.hash))
+  if (push && /^#(story|game|team|player|box)\//.test(location.hash))
     window.history.pushState(null, "", location.pathname + location.search);
 }
 
@@ -2652,7 +2664,7 @@ function shortTime(g) {
 }
 function showQuestion(card, i) {
   const qs = card._questions;
-  if (!qs.length) return;
+  if (!qs || !qs.length) return;
   card._at = (i + qs.length) % qs.length;
   const btn = card.querySelector(".q");
   btn.classList.remove("in");
@@ -2668,9 +2680,28 @@ function nextQuestions() {
     showQuestion(card, card._at + 1);
   });
 }
+// yesterday's and tonight's finished games, after the ones to come: the score,
+// who led each side, and the box score a tap away
+async function addResults(games) {
+  const shown = new Set(games.map((g) => g.game_id)), list = $("games-list");
+  const done = await fetch("/api/results").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  if (!Array.isArray(done)) return;
+  list.append(...done.filter((g) => !shown.has(g.game_id)).map((g) => {
+    const side = (t, o) => el("span", { class: "side" + (t.score > o.score ? " lead" : "") }, teamLogo(t.abbr, 20), el("b", {}, t.abbr), el("span", { class: "score" }, String(t.score)));
+    const tops = [g.away, g.home].filter((t) => t.top).map((t) => `${t.top[0]} ${t.top[1]}`);
+    return el("div", { class: "game is-final", role: "group", "data-start": g.start_utc, "aria-label": `${g.away.abbr} ${g.away.score}, ${g.home.abbr} ${g.home.score}, final` },
+      el("div", { class: "top" }, el("div", { class: "teams" }, side(g.away, g.home), side(g.home, g.away)),
+        el("span", { class: "when" }, `Final · ${new Date(`${g.day}T12:00`).toLocaleDateString([], { weekday: "short" })}`)),
+      tops.length ? el("p", { class: "top-line" }, `Top scorers: ${tops.join(", ")}`) : null,
+      el("button", { type: "button", class: "boxlink", onclick: () => openPage("box", g.game_id) }, "Box score →"));
+  }));
+  $("games").hidden = false;
+}
+
 async function loadGames() {
   const games = await loadPreviewsData();
-  if (!Array.isArray(games) || !games.length) return;
+  if (!Array.isArray(games)) return;
+  if (!games.length) { addResults([]); return; }
   const side = (t, where) => el("span", { class: "side", "data-side": where },
     el("img", { src: t.logo, alt: "", width: 20, height: 20, loading: "lazy" }),
     el("b", {}, t.abbr),
@@ -2681,7 +2712,7 @@ async function loadGames() {
   $("games-list").replaceChildren(...games.map((g, i) => {
     const qs = g.questions || [];
     const card = el("div", { class: "game", role: "group", "data-key": `${g.away.abbr}@${g.home.abbr}`,
-                             "data-start": g.start_utc, "aria-label": `${g.title}, ${g.time}` },
+                             "data-start": g.start_utc, "data-game": g.game_id, "aria-label": `${g.title}, ${g.time}` },
       el("div", { class: "top" },
         el("div", { class: "teams" }, side(g.away, "away"), side(g.home, "home")),
         el("span", { class: "when" }, shortTime(g))),
@@ -2696,6 +2727,7 @@ async function loadGames() {
     return card;
   }));
   const list = $("games-list");
+  addResults(games);
   $("games-prev").onclick = () => list.scrollBy({ left: -list.clientWidth * 0.8, behavior: "smooth" });
   $("games-next").onclick = () => list.scrollBy({ left: list.clientWidth * 0.8, behavior: "smooth" });
   $("games").hidden = false;
@@ -2750,6 +2782,10 @@ function applyLive(scores) {
     if (!g || g.state === "pre") return;
     card.classList.toggle("is-live", g.state === "in");
     card.classList.toggle("is-final", g.state === "post");
+    if (card.dataset.game) {
+      const link = card.querySelector(".boxlink") || card.appendChild(el("button", { type: "button", class: "boxlink", onclick: () => openPage("box", card.dataset.game) }));
+      link.textContent = g.state === "in" ? "Live box score →" : "Box score →";
+    }
     const when = card.querySelector(".when");
     if (when) when.textContent = g.state === "in" ? `Live · ${liveQuarter(g)}` : g.detail;
     for (const where of ["away", "home"]) {
@@ -3477,7 +3513,7 @@ function renderTeam(t) {
       el("div", {}, el("h2", {}, "Next games"), t.next.length ? table(["Date", "Opponent", "Time"], t.next.map((g) => el("tr", {}, el("td", {}, g.date),
         el("td", {}, `${g.home ? "vs" : "at"} `, el("button", { type: "button", class: "link", onclick: go(g.opp) }, g.opp)), el("td", {}, g.time)))) : el("p", { class: "status" }, "No games scheduled.")),
       el("div", {}, el("h2", {}, "Last games"), table(["Date", "Opponent", "Result"], t.results.map((g) => el("tr", {}, el("td", {}, g.date),
-        el("td", {}, `${g.home ? "vs" : "at"} `, el("button", { type: "button", class: "link", onclick: go(g.opp) }, g.opp)), el("td", {}, res(g.won), ` ${g.score}`)))))),
+        el("td", {}, `${g.home ? "vs" : "at"} `, el("button", { type: "button", class: "link", onclick: go(g.opp) }, g.opp)), el("td", {}, res(g.won), " ", el("button", { type: "button", class: "link", onclick: () => openPage("box", g.id) }, g.score))))))),
     el("h2", {}, "Players"), table(["Player", "GP", "MIN", "PTS", "REB", "AST"], t.roster.map((p) => el("tr", {},
       el("td", {}, el("button", { type: "button", class: "link", onclick: () => goPlayer(p.id, p.name) }, p.name), p.out ? el("span", { class: "out" }, "Out") : ""),
       ...[p.gp, p.mpg, p.pts, p.reb, p.ast].map((v, i) => el("td", {}, i ? v.toFixed(1) : String(v)))))),
@@ -3501,7 +3537,7 @@ function renderPlayer(p) {
     p.awards && p.awards.length ? el("div", { class: "pg-cards" }, ...p.awards.map((a) => el("button", { type: "button", onclick: () => { showTab("season", "awards"); window.scrollTo(0, 0); } },
       el("span", {}, `${a.id === "dpoy" ? "DPOY" : a.name} ranking`), el("b", {}, `${nth(a.rank)}${a.points == null ? "" : `, ${a.points.toFixed(1)} points`}`)))) : null,
     p.ask && p.ask.length ? el("h2", {}, `Ask about ${last}`) : null, p.ask && p.ask.length ? nextList(p.ask) : null,
-    p.last.length ? el("h2", {}, "Last games") : null, p.last.length ? table(["Date", "Opponent", "", "PTS", "REB", "AST", "FG", "3PT"], p.last.map((g) => el("tr", {}, el("td", {}, g.date), el("td", {}, `${g.home ? "vs" : "at"} ${g.opp}`),
+    p.last.length ? el("h2", {}, "Last games") : null, p.last.length ? table(["Date", "Opponent", "", "PTS", "REB", "AST", "FG", "3PT"], p.last.map((g) => el("tr", {}, el("td", {}, g.id ? el("button", { type: "button", class: "link", onclick: () => openPage("box", g.id) }, g.date) : g.date), el("td", {}, `${g.home ? "vs" : "at"} ${g.opp}`),
       el("td", {}, el("span", { class: g.won ? "w" : "x" }, g.won ? "W" : "L")), ...[g.pts, g.reb, g.ast, g.fg, g.fg3].map((v) => el("td", {}, String(v)))))) : null,
     p.honors.length ? el("h2", {}, "Honors") : null, p.honors.length ? el("ul", { class: "pg-honors" }, ...p.honors.map((h) => el("li", {}, el("b", {}, h.years.length > 1 ? `${h.name} ×${h.years.length}` : h.name), el("span", {}, h.years.join(", "))))) : null,
     el("div", { class: "pg-two" },
@@ -3512,6 +3548,40 @@ function renderPlayer(p) {
       ...[y.pts, y.reb, y.ast].map((v) => el("td", {}, v == null ? "–" : v.toFixed(1))), ...[y.fg, y.fg3, y.ts].map((v) => el("td", {}, pct(v))))))];
 }
 
+// A game's box score: quarters, both teams' players, and how the teams compare.
+const quarterName = (i) => (i < 4 ? `${i + 1}` : i === 4 ? "OT" : `${i - 3}OT`);
+function renderBox(g) {
+  const sides = [g.away, g.home], live = g.state === "in", over = g.state === "post", v = (x) => (x == null ? "–" : String(x)), made = (p, a, b) => (p[a] == null ? "–" : p[b] == null ? v(p[a]) : `${p[a]}-${p[b]}`);
+  const ahead = (t) => over && t.score < Math.max(g.away.score, g.home.score);
+  const side = (t) => el("div", { class: "bx-side" + (ahead(t) ? " lost" : "") }, teamLogo(t.abbr, 60),
+    el("div", {}, el("button", { type: "button", class: "link", onclick: () => openPage("team", t.abbr) }, t.name.split(" ").pop() === "Blazers" ? "Trail Blazers" : t.name.split(" ").pop()), g.state === "pre" ? null : el("b", {}, String(t.score))));
+  const heads = ["Player", "MIN", "PTS", "REB", "AST", "STL", "BLK", "FG", "3PT", "FT", "TO", "PF", "+/-"];
+  const cells = (p) => [v(p.min), v(p.pts), v(p.reb), v(p.ast), v(p.stl), v(p.blk), made(p, "fgm", "fga"), made(p, "fg3m", "fg3a"), made(p, "ftm", "fta"), v(p.tov), v(p.pf),
+    p.plus_minus == null ? "–" : `${p.plus_minus > 0 ? "+" : ""}${p.plus_minus}`].map((x) => el("td", {}, x));
+  const players = (t) => {
+    const row = (p) => el("tr", {}, el("td", {}, p.id ? el("button", { type: "button", class: "link", onclick: () => goPlayer(p.id, p.name) }, p.name) : p.name), ...cells(p));
+    const first = t.players.filter((p) => p.starter), rest = t.players.filter((p) => !p.starter);
+    return el("section", {}, el("h2", {}, t.name),
+      table(heads, [...first.map(row), first.length && rest.length ? el("tr", { class: "bench" }, el("td", { colspan: heads.length }, "Bench")) : null, ...rest.map(row),
+        el("tr", { class: "sum" }, el("td", {}, "Team"), ...cells({ ...t.totals, min: null, plus_minus: null }).map((c, i) => (i === 0 || i === 11 ? el("td", {}) : c)))].filter(Boolean)),
+      t.sat.length ? el("p", { class: "bx-sat" }, "Didn't play: ", t.sat.map((p) => (p.why && p.why !== "coach's decision" ? `${p.name} (${p.why.toLowerCase()})` : p.name)).join(", ")) : null);
+  };
+  const share = (t, a, b) => (t.totals[b] ? `${t.totals[a]}-${t.totals[b]}, ${Math.round(100 * t.totals[a] / t.totals[b])}%` : "–");
+  const compare = [["Field goals", (t) => share(t, "fgm", "fga")], ["Threes", (t) => share(t, "fg3m", "fg3a")], ["Free throws", (t) => share(t, "ftm", "fta")], ["Rebounds", (t) => v(t.totals.reb)],
+    ["Offensive rebounds", (t) => v(t.totals.oreb)], ["Assists", (t) => v(t.totals.ast)], ["Turnovers", (t) => v(t.totals.tov)], ["Points in the paint", (t) => v(t.extras.paint)], ["Fast-break points", (t) => v(t.extras.fast_break)],
+    ["Points off turnovers", (t) => v(t.extras.off_turnovers)], ["Largest lead", (t) => v(t.extras.largest_lead)]].filter(([, f]) => sides.some((t) => f(t) !== "–"));
+  const n = Math.max(g.away.quarters.length, g.home.quarters.length);
+  const played = sides.some((t) => t.players.length);
+  return [el("h1", { class: "sr-only" }, `${g.away.name} at ${g.home.name}, ${g.date}`),
+    el("p", { class: "pg-sub" }, g.date, g.playoffs ? " · Playoffs" : "", g.arena ? ` · ${g.arena}` : ""),
+    el("div", { class: "bx-top" }, side(g.away), el("div", { class: "bx-state" + (live ? " live" : "") }, live ? "Live" : over ? "" : "at", el("br", {}), g.state === "pre" ? (g.start ? new Date(g.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "") : g.detail), side(g.home)),
+    n > 1 || live && n ? table(["", ...Array.from({ length: n }, (_, i) => quarterName(i)), "Total"], sides.map((t) => el("tr", {}, el("td", {}, t.abbr), ...Array.from({ length: n }, (_, i) => el("td", {}, v(t.quarters[i]))), el("td", {}, el("b", {}, String(t.score)))))) : null,
+    ...(played ? sides.map(players) : [el("p", { class: "status" }, "The box score fills in once the game starts.")]),
+    played ? el("h2", {}, "Team comparison") : null,
+    played ? table(["", g.away.abbr, g.home.abbr], compare.map(([name, f]) => el("tr", {}, el("td", {}, name), ...sides.map((t) => el("td", {}, f(t)))))) : null];
+}
+
+let boxTimer = null;
 async function openPage(kind, id, push = true) {
   const box = $("story"), hash = `#${kind}/${id}`;
   stopRotation();
@@ -3521,6 +3591,8 @@ async function openPage(kind, id, push = true) {
   document.body.classList.add("on-story");
   box.hidden = false;
   box.classList.add("pg");
+  box.classList.toggle("bx", kind === "box");
+  clearTimeout(boxTimer);
   document.body.classList.add("on-page");
   if (push && location.hash !== hash) window.history.pushState({ inside: true }, "", hash);
   const inside = window.history.state && window.history.state.inside;
@@ -3530,8 +3602,28 @@ async function openPage(kind, id, push = true) {
   const d = await fetch(`/api/${kind}?id=${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (location.hash !== hash) return;                 // they've moved on
   if (!d) { box.replaceChildren(back, el("p", { class: "status" }, "Couldn't open that page. Try again in a moment.")); return; }
-  box.replaceChildren(back, ...(kind === "team" ? renderTeam(d) : renderPlayer(d)).filter(Boolean));
-  document.title = `${d.name} · Courtside`;
+  const draw = (x) => box.replaceChildren(back, ...(kind === "team" ? renderTeam(x) : kind === "box" ? renderBox(x) : renderPlayer(x)).filter(Boolean));
+  draw(d);
+  document.title = `${kind === "box" ? `${d.away.abbr} at ${d.home.abbr}` : d.name} · Courtside`;
+  if (kind === "box") {
+    // a live game keeps itself current while it's open; one about to start waits for tip-off
+    const again = async (g) => {
+      const wait = g.state === "in" ? 20000 : g.state === "pre" ? Math.min(Math.max(60000, Date.parse(g.start || "") - Date.now()), 6 * 3600e3) : null;
+      if (!wait) return;
+      boxTimer = setTimeout(async () => {
+        if (location.hash !== hash) return;
+        const x = document.hidden ? null : await fetch(`/api/box?id=${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (location.hash !== hash) return;
+        if (x) {            // keep each table scrolled where it was
+          const at = [...box.querySelectorAll(".pg-table")].map((t) => t.scrollLeft);
+          draw(x);
+          box.querySelectorAll(".pg-table").forEach((t, i) => { t.scrollLeft = at[i] || 0; });
+        }
+        again(x || g);
+      }, wait);
+    };
+    again(d);
+  }
   const h1 = box.querySelector("h1");
   h1.setAttribute("tabindex", "-1");
   h1.focus({ preventScroll: true });
@@ -3543,6 +3635,7 @@ function routeFromHash() {
   else if (h.startsWith("#game/")) openGame(h.slice(6), false);
   else if (h === "#projections") showTab("explore", "projections");
   else if (h.startsWith("#team/")) openPage("team", h.slice(6), false);
+  else if (h.startsWith("#box/")) openPage("box", h.slice(5), false);
   else if (h.startsWith("#player/")) openPage("player", h.slice(8), false);
   else if (h.startsWith("#season")) showTab("season", (h.split("/")[1] || "standings").split("?")[0]);
   else if (h.startsWith("#explore")) showTab("explore", (h.split("/")[1] || "stories").split("?")[0]);

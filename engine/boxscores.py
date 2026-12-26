@@ -360,7 +360,16 @@ def refresh(conn, pause=0.3, today=None):
     for g in games:
         if g["status"] != FINAL or (g["game_id"] in known and g["day"] < since):
             continue
-        got = with_retries(lambda: parse_box(_get(BOX_URL.format(event=g["event"])), g),
+        def read(g=g):
+            from engine import box
+            payload = _get(BOX_URL.format(event=g["event"]))
+            players = parse_box(payload, g)
+            try:                # quarters, starters and the rest: nice to have, never in the way
+                box.save(conn, g["game_id"], g["event"], payload)
+            except Exception as e:
+                _say(f"  extras for {g['game_id']}: {e!r}")
+            return players
+        got = with_retries(read,
                            f"box score {g['away']} @ {g['home']} {g['day']}", attempts=2)
         if not got:
             missed += g["game_id"] not in known
