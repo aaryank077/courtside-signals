@@ -179,7 +179,8 @@ and losing anyway ("Why can't the Hornets win when they rebound so well?").
 
 **Tabs.** Ask is the home page. This season has the standings and leaders, power
 rankings and award races. Explore has
-stories, shot comparison, best primes, how rare, young players and records ahead.
+stories, shot comparison, best primes, all-time leaders, how rare, young players and records ahead.
+This season ranks this season only; career totals are under all-time leaders.
 Older links (`#leaders`, `#explore/power`) open the same things in their new place.
 
 **Team and star pages** (`engine/pages.py`, `#team/SAS`, `#player/1641705`). A star has
