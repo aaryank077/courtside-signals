@@ -793,6 +793,7 @@
   .lb-explore { margin-top: 6px; }
   .lb-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 6px 0 10px; }
   .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 2px; background: var(--surface); }
+  .seg[hidden] { display: none; }
   .seg button { font: 600 13px var(--label); border: 0; background: none; color: var(--muted); padding: 6px 12px;
                 border-radius: 999px; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
@@ -1127,6 +1128,7 @@
       <button type="button" data-panel="stories" aria-current="true">Stories</button>
       <button type="button" data-panel="shots">Shot comparison</button>
       <button type="button" data-panel="primes">Best primes</button>
+      <button type="button" data-panel="alltime">All-time leaders</button>
       <button type="button" data-panel="rarity">How rare?</button>
       <button type="button" data-panel="young">Young players</button>
       <button type="button" data-panel="projections">Records ahead</button>
@@ -1161,6 +1163,7 @@
     <details class="pr-weights" id="pr-weights"><summary>Adjust the weights</summary><div class="pr-groups" id="pr-groups"></div></details>
     <div id="pr-body"><p class="status">Loading…</p></div>
     </div>
+    <div class="xp-panel" data-panel="alltime" id="alltime" hidden></div>
     <div class="xp-panel" data-panel="rarity" hidden>
       <p class="xp-intro">Type a stat line and see how often it has happened: this season, in history, by whom, and the last time.</p>
       <form class="rr" id="rr-form">
@@ -1195,15 +1198,12 @@
       <div class="lb-conf" id="lb-west"></div>
     </div>
     <div class="lb-points" id="lb-points"></div>
-    <h2 class="kicker lb-explore"><span class="dot"></span>Rank any stat</h2>
+    <div id="lb-rank">
+    <h2 class="kicker lb-explore"><span class="dot"></span><span id="lb-heading">Rank any stat</span></h2>
     <div class="lb-controls">
       <div class="seg" role="group" aria-label="Players or teams" id="lb-who">
         <button type="button" data-v="players" aria-pressed="true">Players</button>
         <button type="button" data-v="teams" aria-pressed="false">Teams</button>
-      </div>
-      <div class="seg" role="group" aria-label="This season or career" id="lb-scope">
-        <button type="button" data-v="season" aria-pressed="true">This season</button>
-        <button type="button" data-v="career" aria-pressed="false">Career</button>
       </div>
       <div class="seg" role="group" aria-label="Per game or totals" id="lb-per">
         <button type="button" data-v="game" aria-pressed="true">Per game</button>
@@ -1217,6 +1217,7 @@
     </div>
     <div class="lb-chips" id="lb-chips"></div>
     <div id="lb-body"><p class="status">Loading…</p></div>
+    </div>
     </div>
     <div class="xp-panel" data-panel="power" hidden>
       <p class="xp-intro">How strong each team should be in the playoffs, judging by the season so far. 50 is average.</p>
@@ -3393,7 +3394,7 @@ async function loadProjections() {
 // Tabs: Ask (home), This season (standings, power rankings, award races, team and
 // star pages) and Explore (stories, primes, shot comparison, records). One section
 // at a time; the hash keeps the place: #season/power, #explore/primes.
-const PANELS = { season: ["standings", "power", "awards"], explore: ["stories", "shots", "primes", "rarity", "young", "projections"] };
+const PANELS = { season: ["standings", "power", "awards"], explore: ["stories", "shots", "primes", "alltime", "rarity", "young", "projections"] };
 const HOSTS = { season: "season", explore: "xp" }, NAVS = { season: "sn-nav", explore: "xp-nav" };
 const at = { season: "standings", explore: "stories" };      // the section each tab last showed
 function showTab(name, panel) {
@@ -3435,7 +3436,8 @@ function showPanel(tab, panel) {
   if (panel === "primes") loadPrimes();
   if (panel === "shots") loadShotTool();
   if (panel === "rarity") loadRarityTool();
-  if (panel === "standings") { loadLeaders(); if (lbTopLoaded) lbLive(); }
+  if (panel === "alltime") { lbPlace("career"); loadLeaders(); }
+  if (panel === "standings") { lbPlace("season"); loadLeaders(); if (lbTopLoaded) lbLive(); }
   if (["young", "projections", "awards", "power"].includes(panel)) loadProjections();
 }
 for (const [tab, nav] of Object.entries(NAVS))
@@ -3551,8 +3553,9 @@ function routeFromHash() {
 }
 
 // ---------------------------------------------------------------- leaders tab
-// One leaderboard: players or teams, this season or career, per game or totals,
-// and any stat from a searchable list (/api/leaders/catalog).
+// One leaderboard: players or teams, per game or totals, and any stat from a
+// searchable list (/api/leaders/catalog). This season shows this season only;
+// careers are in Explore, under All-time leaders. The same board moves between them.
 const LB = { who: "players", scope: "season", per: "game", stat: "reb", catalog: null };   // points are shown above
 const LB_CHIPS = { players: ["pts", "reb", "ast", "oreb", "stl", "blk", "fg3m", "ts_pct", "plus_minus", "per"],
                    teams: ["t_pct", "t_margin", "t_net", "t_ortg", "t_drtg", "t_pace", "t_orb"] };
@@ -3571,6 +3574,18 @@ function lbFormat(v, per, stat) {
 function lbSet(key, value) {
   LB[key] = value;
   document.querySelectorAll(`#lb-${key} button`).forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === value ? "true" : "false"));
+}
+function lbPlace(scope) {
+  const career = scope === "career";
+  $(career ? "alltime" : "leaders").append($("lb-rank"));
+  $("lb-heading").textContent = career ? "Career leaders, any stat" : "Rank any stat";
+  $("lb-who").hidden = career;
+  if (LB.scope === scope) return;
+  LB.scope = scope;
+  LB.drawn = null;
+  $("lb-body").replaceChildren(el("p", { class: "status" }, "Loading…"));      // not the other place's board
+  lbSet("who", "players");
+  lbSet("per", career ? "total" : "game");
 }
 // Standings (East and West) and the scoring race, at the top of the tab
 let lbTopLoaded = false;
@@ -3637,10 +3652,10 @@ async function lbLive() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) lbLive(); });
 
 async function loadLeaders() {
-  loadLeaderTop();
+  if (LB.scope === "season") loadLeaderTop();
   if (!LB.catalog) {
     LB.catalog = await fetch("/api/leaders/catalog").then((r) => (r.ok ? r.json() : [])).catch(() => []);
-    ["who", "scope", "per"].forEach((key) => document.querySelectorAll(`#lb-${key} button`).forEach((b) =>
+    ["who", "per"].forEach((key) => document.querySelectorAll(`#lb-${key} button`).forEach((b) =>
       b.addEventListener("click", () => { if (!b.disabled) { lbSet(key, b.dataset.v); lbRefresh(); } })));
     lbWireSearch();
   }
@@ -3649,18 +3664,14 @@ async function loadLeaders() {
   if (LB.drawn !== lbKey()) lbRefresh();
 }
 function lbRefresh() {
-  // keep the stat valid for the current view; a season-only stat (true shooting,
-  // PER) opened on Career switches to this season rather than to another stat
-  const cur = LB.catalog.find((c) => c.key === LB.stat);
-  if (cur && LB.who === "players" && LB.scope === "career" && !cur.kinds.includes("c") && cur.kinds.includes("p")) lbSet("scope", "season");
+  // keep the stat valid for the current view: some (true shooting, PER) are season only
   const fits = LB.catalog.filter(lbFits);
   if (!fits.some((c) => c.key === LB.stat)) LB.stat = LB.who === "teams" ? "t_pct" : "pts";
   const item = LB.catalog.find((c) => c.key === LB.stat);
   const counting = LB.who === "players" && !["fg_pct", "fg3_pct", "ft_pct", "ts_pct", "per", "ws", "bpm", "vorp", "usg_pct", "dd2", "td3"].includes(LB.stat);
-  document.querySelectorAll("#lb-scope button").forEach((b) => { b.disabled = LB.who === "teams"; });
   document.querySelectorAll("#lb-per button").forEach((b) => { b.disabled = !counting; });
   $("lb-q").value = "";
-  $("lb-q").placeholder = `${item ? item.label : "Search"} · search stats: offensive rebounds, plus-minus, true shooting…`;
+  $("lb-q").placeholder = `${item ? item.label : "Search"} · search stats: ${LB.scope === "career" ? "offensive rebounds, blocks, free throws" : "offensive rebounds, plus-minus, true shooting"}…`;
   const chips = LB_CHIPS[LB.who].filter((k) => fits.some((c) => c.key === k));
   if ($("lb-chips").dataset.set !== chips.join()) {
     $("lb-chips").dataset.set = chips.join();
@@ -3704,9 +3715,8 @@ async function lbDraw() {
   LB.drawn = key;
   // warm the boards one click away so the next toggle is instant
   setTimeout(() => {
-    const flips = [{ per: LB.per === "game" ? "total" : "game" }, { scope: LB.scope === "season" ? "career" : "season" }];
-    if (LB.who === "players") flips.forEach((f) => lbFetch(lbKey({ ...LB, ...f })));
-    LB_CHIPS[LB.who].forEach((k) => lbFetch(lbKey({ ...LB, stat: k })));
+    if (LB.who === "players") lbFetch(lbKey({ ...LB, per: LB.per === "game" ? "total" : "game" }));
+    LB_CHIPS[LB.who].filter((k) => lbFits(LB.catalog.find((c) => c.key === k))).forEach((k) => lbFetch(lbKey({ ...LB, stat: k })));
   }, 150);
   const teams = b.kind === "teams";
   const head = el("tr", {}, el("th", { class: "num" }, "#"), el("th", {}, teams ? "Team" : "Player"),
@@ -3737,12 +3747,12 @@ function lbWireSearch() {
   const pick = (c) => {
     if (c.kinds === "t") lbSet("who", "teams");
     else if (LB.who === "teams") lbSet("who", "players");
-    if (LB.who === "players" && !c.kinds.includes(LB.scope === "career" ? "c" : "p")) lbSet("scope", c.kinds.includes("p") ? "season" : "career");
     LB.stat = c.key; close(); lbRefresh();
   };
   const render = () => {
     const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-    shown = LB.catalog.filter((c) => words.every((w) => `${c.label} ${c.words} ${c.group}`.toLowerCase().includes(w)));
+    const here = (c) => (LB.scope === "career" ? c.kinds.includes("c") : /[pt]/.test(c.kinds));
+    shown = LB.catalog.filter((c) => here(c) && words.every((w) => `${c.label} ${c.words} ${c.group}`.toLowerCase().includes(w)));
     // the current view's stats first
     shown.sort((a, b) => Number(lbFits(b)) - Number(lbFits(a)));
     active = 0;
@@ -3972,12 +3982,12 @@ async function loadPrimes() {
 }
 
 function openLeaders(stat, scope, per) {
+  const career = scope === "career" && !(stat || "").startsWith("t_");
+  lbPlace(career ? "career" : "season");
   LB.stat = stat;
-  if (stat && stat.startsWith("t_")) LB.who = "teams"; else { LB.who = "players"; LB.scope = scope || "season"; }
-  if (per === "total" || per === "game") LB.per = per;
-  ["who", "scope", "per"].forEach((k) => document.querySelectorAll(`#lb-${k} button`).forEach((b) =>
-    b.setAttribute("aria-pressed", b.dataset.v === LB[k] ? "true" : "false")));
-  showTab("season", "standings");
+  lbSet("who", (stat || "").startsWith("t_") ? "teams" : "players");
+  if (per === "total" || per === "game") lbSet("per", per);
+  if (career) showTab("explore", "alltime"); else showTab("season", "standings");
   // from an answer, land on that board rather than the standings above it
   setTimeout(() => document.querySelector(".lb-explore").scrollIntoView({ block: "start" }), 50);
 }

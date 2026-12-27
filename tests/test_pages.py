@@ -112,6 +112,8 @@ def test_the_tabs():
     explore = PAGE[PAGE.index('id="xp" hidden'):PAGE.index('id="season" hidden')]
     for panel in ("standings", "power", "awards"):
         assert f'data-panel="{panel}"' in season and f'data-panel="{panel}"' not in explore, panel
+    # careers belong to Explore, not to this season
+    assert 'data-panel="alltime"' in explore and 'data-v="career"' not in season and "alltime" not in season
     # links shared before the change still open the right place
     assert 'name === "leaders"' in PAGE and 'panel === "power" || panel === "awards"' in PAGE
 
