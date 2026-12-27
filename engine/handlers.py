@@ -4329,7 +4329,7 @@ def _team_fact(name):
 
 
 HANDLERS = {
-    **{name: _team_fact(name) for name in ("team_stat", "team_rank", "team_split", "team_streak", "team_game", "team_rare", "team_history", "franchise_leaders", "roster", "last_game",
+    **{name: _team_fact(name) for name in ("team_stat", "team_rank", "team_split", "team_streak", "team_game", "team_rare", "team_history", "playoff_runs", "franchise_leaders", "roster", "last_game",
                                            "ages", "player_record", "game_search", "playoff_averages", "playoff_leaders")},
     "ambiguous": ambiguous,
     "playoffs_unsupported": playoffs_unsupported,

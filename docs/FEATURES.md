@@ -199,7 +199,7 @@ A power rankings or award question answers with that whole page under the search
 **Teams from every angle** (`engine/team_facts.py`). Any stat with its league rank, by
 season or in a situation (home, road, close, overtime, back-to-backs, a month, against
 winning teams or a conference); which team is best or worst at it, now or ever; streaks,
-biggest nights and how rare they are; titles, Finals and playoff history; a franchise's
+biggest nights and how rare they are; titles, Finals and playoff history; the fewest and most losses on the way to a title; a franchise's
 own leaders; rosters, ages and last night's scores. Team pages show the same. The oldest
 box scores are missing some rebounds and assists, so franchise leaders use season totals
 where a player had one team that year.
