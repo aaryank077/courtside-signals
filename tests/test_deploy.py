@@ -211,7 +211,7 @@ def test_publish_and_swap():
 def test_home_page_before_the_database():
     import json
     import server
-    from engine import handlers, prepared
+    from engine import handlers, prepared, scheduled
     tmp = Path(tempfile.mkdtemp())
     answer = {"question": "x", "category": "record", "source": "rules", "answer": "Yes.", "params": {}}
     dbsync.pack_home(tmp / dbsync.HOME_ASSET, {"findings": [{"id": "s"}], "standings": {"east": []},
@@ -220,6 +220,7 @@ def test_home_page_before_the_database():
     old = handlers.DB_PATH, dbsync.ready.is_set()
     handlers.DB_PATH = tmp / "courtside.db"
     dbsync.ready.clear()
+    folder, scheduled.FOLDER = scheduled.FOLDER, tmp          # whatever is scheduled today isn't part of this
     try:
         assert server._while_loading("/api/findings")[0] == 503          # nothing in yet
         dbsync.load_home(handlers.DB_PATH, server._new_home, url=(tmp / dbsync.HOME_ASSET).as_uri())
@@ -231,6 +232,7 @@ def test_home_page_before_the_database():
         assert server._status() == {"ready": False, "data_through": "2026-12-23", "behind": False}
         assert not handlers.DB_PATH.exists()          # an empty database would be taken for the real one
     finally:
+        scheduled.FOLDER = folder
         handlers.DB_PATH = old[0]
         dbsync.ready.set() if old[1] else None
         dbsync.home.clear()
