@@ -28,6 +28,8 @@ RULES_CASES = [
     ("Julius Randle's turnaround jumper at the buzzer gives Knicks win over Pistons",
      "game_winner", "Julius Randle", {}),
     ("Rockets coach Ime Udoka ejected after yelling at officials", "off_court", "", {}),
+    # about the game: "injury news" doesn't mean anyone in it is out
+    ("Spurs vs. Knicks live updates, injury news, where to watch", "preview", "", {}),
     ("Celtics vs. Knicks Game Highlights", "highlights", "", {}),
     ("Giannis Antetokounmpo (calf) to miss at least two weeks", "injury_out",
      "Giannis Antetokounmpo", {}),
@@ -49,6 +51,15 @@ class FakeClient:
             return SimpleNamespace(stop_reason="refusal", content=[], usage=usage)
         text = SimpleNamespace(type="text", text=json.dumps(reply))
         return SimpleNamespace(stop_reason="end_turn", content=[text], usage=usage)
+
+
+def test_nobody_is_out_unless_the_headline_says_so():
+    body = "Victor Wembanyama and the Spurs visit the Knicks on Christmas."
+    for title in ("Spurs vs. Knicks live updates, injury news, where to watch", "Spurs at Knicks: how to watch, injury report, start time", "Star guard to miss several weeks with ankle sprain"):
+        f = frame_with_rules(title, body)
+        assert f["kind"] != "injury_out" and f["main_player"] == "", (title, f["kind"], f["main_player"])
+    f = frame_with_rules("Giannis Antetokounmpo to miss two weeks with calf strain", body)
+    assert f["kind"] == "injury_out" and f["main_player"] == "Giannis Antetokounmpo"
 
 
 def test_a_shared_surname_goes_by_the_team():

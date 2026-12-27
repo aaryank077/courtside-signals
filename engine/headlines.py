@@ -221,6 +221,9 @@ EXPANSION = re.compile(r"\bexpansion\b|\b(?:las )?vegas\b.*\b(?:franchises?|owne
                        r"\b(?:franchises?|ownership|owners?)\b.*\b(?:las )?vegas\b", re.I)
 
 
+GUIDE = re.compile(r"\b(where|how) to watch\b|\blive (updates|blog|stream)\b|\binjury (news|reports?|updates?)\b|\b(tv channel|start time|what channel|tipoff time)\b")
+
+
 def _named_absent(title, player):
     """"without Luka Doncic", "the Zion Williamson-less Pelicans"."""
     if not player:
@@ -258,7 +261,11 @@ def frame_with_rules(title, body=""):
         rf"career[- ]high (?:{line[s]} )?(?:{STAT_PATTERNS[s]})|career[- ]high[^.]{{0,20}}{line[s]} (?:{STAT_PATTERNS[s]})",
         low)]
 
-    if OFF_COURT.search(tlow) and not has_line:
+    if GUIDE.search(tlow) and not has_line:
+        # "Spurs vs. Knicks live updates, injury news, where to watch": about the
+        # game. "Injury" there doesn't mean the player its summary names is out
+        frame.update(kind="preview", players=title_players, main_player=title_players[0] if title_players else "")
+    elif OFF_COURT.search(tlow) and not has_line:
         frame["kind"] = "off_court"        # a shoe deal or a lawsuit has no stat angle
     elif roundup:
         frame["kind"] = "feature"
@@ -307,6 +314,8 @@ def frame_with_rules(title, body=""):
     elif not frame["players"]:
         frame["kind"] = "off_court" if re.search(r"\b(coach|network|contract|sources)\b", low) \
             else "other"
+    if frame["kind"] == "injury_out" and not title_players:
+        frame.update(kind="other", players=[], main_player="")      # it names nobody, and the summary may only mention him
     if frame["kind"] in ("big_game", "season_high"):
         frame["stat_line"] = line
     frame["legend"] = _legend(title, _players(title))
@@ -464,8 +473,9 @@ QUESTIONS_BY_KIND = {
         (f"What are the {_team_word(f['streak']['team'] or (f['teams'] or [''])[0])} good at?", "team_profile"),
         (f"Which {_team_word(f['streak']['team'] or (f['teams'] or [''])[0])} player leads in points?", "league_leaders")]]
                              if _team_word(f["streak"]["team"] or (f["teams"] or [""])[0]) else [],
-    "preview": lambda f: [(f"{f['main_player']} last 5 games", "recent_games")]
-                         if f["main_player"] else [],
+    "preview": lambda f: ([(f"{f['main_player']} last 5 games", "recent_games")] if f["main_player"] else
+                          [(f"{_team_word(f['teams'][0])} vs {_team_word(f['teams'][1])}", "team_matchup"), (f"Are the {_team_word(f['teams'][0])} real contenders?", "power_rankings")]
+                          if len(f["teams"]) == 2 else []),
     "feature": lambda f: _feature_questions(f),
     "fantasy": lambda f: [(f"{p} last 10 games", "recent_games") for p in f["players"][:2]],
 }
