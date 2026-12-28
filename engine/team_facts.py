@@ -442,15 +442,16 @@ def team_history(conn, p):
         return {"answer": f"The {name} last made the Finals in {y + 1} and {'won' if won else 'lost'} to the {then(finalists[y][0], _label(y))}.".replace(f"and won to the {then(finalists[y][0], _label(y))}", "and won it"),
                 "analysis": [f"They've been to {len(made)}, and won {len(titles.get(who, []))}."], "table": rows}
     if kind in ("last_playoffs", "playoffs"):
+        been = [k for k in been if (p.get("from") or 0) <= k[0] + 1 <= (p.get("to") or 9999)]
         if not been:
-            return {"answer": f"The {name} have never made the playoffs.", "analysis": [], "table": None}
+            return {"answer": f"The {name} have never made the playoffs." if not (p.get("from") or p.get("to")) else f"The {name} haven't made the playoffs{_in_years(p)}.", "analysis": [], "table": None}
         w, l = sum(runs[k][1] for k in been), sum(runs[k][2] for k in been)
         final = lambda y, c: "Won the title" if finalists.get(y, ("",))[0] == c else "Lost in the Finals" if c in finalists.get(y, ()) else f"Won {runs[(y, c)][0]} series" if runs[(y, c)][0] else "Lost first series"
         rows = pd.DataFrame([{"year": y + 1, "team": then(c, _label(y)), "w": runs[(y, c)][1], "l": runs[(y, c)][2], "result": final(y, c)} for y, c in been[::-1]])
         y, c = been[-1]
         if kind == "last_playoffs":
             return {"answer": f"The {name} last made the playoffs in {y + 1}, going {runs[(y, c)][1]}-{runs[(y, c)][2]}.", "analysis": [f"{final(y, c)} that year." if not final(y, c).startswith("Lost first") else "They lost their first series."], "table": rows}
-        return {"answer": f"The {name} are {w}-{l} in the playoffs all-time, in {len(been)} trips.", "analysis": [f"They last made it in {y + 1}."], "table": rows}
+        return {"answer": f"The {name} are {w}-{l} in the playoffs{_in_years(p) if p.get('from') or p.get('to') else ' all-time'}, in {len(been)} trip{'s' if len(been) != 1 else ''}.", "analysis": [f"They last made it in {y + 1}."], "table": rows}
     # best and worst seasons
     s = t[t["team_id"] == who].assign(won=lambda d: d["wl"] == "W").groupby(["y", "team"]).agg(w=("won", "sum"), n=("won", "size"), margin=("margin", "mean"))
     s = s[(s["n"] >= 40)]
@@ -460,6 +461,59 @@ def team_history(conn, p):
     rows = pd.DataFrame([{"season": _label(a), "team": then(b, _label(a)), "w": int(x["w"]), "l": int(x["n"] - x["w"]), "margin": round(float(x["margin"]), 1),
                           "playoffs": "Won the title" if finalists.get(a, ("",))[0] == b else "Lost in the Finals" if b in finalists.get(a, ()) else f"Won {runs[(a, b)][0]} series" if (a, b) in runs and runs[(a, b)][0] else "Lost first series" if (a, b) in runs else "Missed"} for (a, b), x in s.head(25).iterrows()])
     return {"answer": f"The {name}' {'worst' if kind == 'worst_season' else 'best'} season was {_label(y)}: {int(r['w'])}-{int(r['n'] - r['w'])}, with an average margin of {r['margin']:+.1f}.", "analysis": [], "table": rows}
+
+
+def _short(team):
+    return "Trail Blazers" if team.endswith("Trail Blazers") else team.split()[-1]
+
+
+def _in_years(p):
+    a, b = p.get("from"), p.get("to")
+    if a == 2001 and not b:
+        return " in the 21st century"
+    if a and b:
+        return f" in the {a}s" if a % 10 == 0 and b == a + 9 else f" from {a} to {b}"
+    return f" since {a}" if a else f" through {b}" if b else " ever"
+
+
+def playoff_runs(conn, p):
+    """Champions by losses or record on the way to the title, or one team's one run."""
+    t, then = box(conn), _then(conn)
+    runs, finalists = _playoffs(conn)
+    if p["kind"] == "one":
+        y = int(p["season"][:4])
+        code = next((c for c in t[(t["y"] == y) & (t["team_id"] == _id(t, p["team"]))]["team"].unique()), None)
+        if (y, code) not in runs:
+            return _fail(f"The {_nick(p['team'])} weren't in the {y + 1} playoffs.")
+        series, w, l = runs[(y, code)]
+        end = finalists.get(y)
+        said = "They won the title." if end and end[0] == code else "They lost in the Finals." if end and code in end else f"They won {series} series." if series else "They lost their first series."
+        return {"answer": f"The {then(code, _label(y))} went {w}-{l} in the {y + 1} playoffs.", "analysis": [said], "table": None}
+    a, b = p.get("from") or 0, p.get("to") or 9999
+    rows = [{"year": y + 1, "team": then(f[0], _label(y)), "w": runs[(y, f[0])][1], "l": runs[(y, f[0])][2], "beat": then(f[1], _label(y))}
+            for y, f in finalists.items() if a <= y + 1 <= b and (y, f[0]) in runs]
+    if not rows:
+        return _fail("There are no playoffs in those years.")
+    pct = lambda r: r["w"] / (r["w"] + r["l"])
+    kind = p["kind"]
+    order = {"fewest": lambda r: (r["l"], -r["w"], -r["year"]), "most": lambda r: (-r["l"], pct(r), -r["year"]),
+             "best": lambda r: (-pct(r), -r["w"], -r["year"]), "worst": lambda r: (pct(r), -r["year"])}[kind]
+    rows.sort(key=order)
+    top, when = rows[0], _in_years(p)
+    same = [r for r in rows if (r["l"] == top["l"] if kind in ("fewest", "most") else pct(r) == pct(top))]
+    names = [f"the {r['year']} {_short(r['team'])}" for r in same]
+    who = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+    if len(names) > 4:
+        who = f"{len(names)} champions, most recently {max(same, key=lambda r: r['year'])['year']}'s {_short(max(same, key=lambda r: r['year'])['team'])},"
+    who = who[0].upper() + who[1:]
+    if kind in ("fewest", "most"):
+        n = {1: "once", 2: "twice"}.get(top["l"], f"{top['l']} times")
+        answer = f"{who}{' each' if len(same) > 1 else ''} lost {'just ' if top['l'] == 1 else ''}{n} on the way to the title, the {kind} by a champion{when}."
+    elif len(same) == 1:
+        answer = f"{who} went {top['w']}-{top['l']} on the way to the title, the {kind} playoff record by a champion{when}."
+    else:
+        answer = f"{who} share the {kind} playoff record by a champion{when}."
+    return {"answer": answer, "analysis": ["Only champions are counted. Every other team ends by losing a series."], "table": pd.DataFrame(rows[:25])}
 
 
 CAREER = ["pts", "reb", "ast", "stl", "blk", "fg3m", "oreb", "dreb", "ftm", "fgm"]

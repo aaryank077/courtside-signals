@@ -37,6 +37,11 @@ READS = [
     ("NBA championships by team", "team_history", {"kind": "titles_all"}),
     ("When did the Knicks last make the Finals?", "team_history", {"kind": "last_finals"}),
     ("Hawks playoff record", "team_history", {"kind": "playoffs"}),
+    ("what are the fewest losses in the playoffs in the 21st century?", "playoff_runs", {"kind": "fewest", "from": 2001}),
+    ("Best playoff record ever", "playoff_runs", {"kind": "best"}),
+    ("fewest playoff losses since 2010", "playoff_runs", {"kind": "fewest", "from": 2010}),
+    ("Lakers playoff record since 2000", "team_history", {"kind": "playoffs", "from": 2000}),
+    ("Warriors 2017 playoff record", "playoff_runs", {"kind": "one", "team": "GSW", "season": "2016-17"}),
     ("Hawks all-time leading scorer", "franchise_leaders", {"team": "ATL", "stat": "pts"}),
     ("Hawks roster", "roster", {"team": "ATL"}),
     ("Did the Hawks win?", "last_game", {"team": "ATL"}),
@@ -93,6 +98,22 @@ def _db():
     pd.DataFrame(g).to_sql("games", conn, index=False)
     pd.DataFrame([{"team": x, "season": CURRENT_SEASON, "name": n} for x, n in (("ATL", "Atlanta Hawks"), ("BOS", "Boston Celtics"))]).to_sql("team_names", conn, index=False)
     return conn
+
+
+def test_playoff_runs():
+    runs = {(2000, "LAL"): (4, 15, 1), (2016, "GSW"): (4, 16, 1), (2007, "BOS"): (4, 16, 10), (1982, "PHL"): (3, 12, 1)}
+    finals = {2000: ("LAL", "PHI"), 2016: ("GSW", "CLE"), 2007: ("BOS", "LAL"), 1982: ("PHL", "LAL")}
+    old = F.box, F._then, F._playoffs
+    F.box, F._then, F._playoffs = (lambda c: None), (lambda c: lambda code, season: f"City {code}"), (lambda c: (runs, finals))
+    try:
+        say = lambda **p: F.playoff_runs(None, p)["answer"]
+        assert say(kind="fewest", **{"from": 2001}) == "The 2017 GSW and the 2001 LAL each lost just once on the way to the title, the fewest by a champion in the 21st century."
+        assert say(kind="most") == "The 2008 BOS lost 10 times on the way to the title, the most by a champion ever."
+        assert say(kind="best", to=1999) == "The 1983 PHL went 12-1 on the way to the title, the best playoff record by a champion through 1999."
+    finally:
+        F.box, F._then, F._playoffs = old
+    for q in ("fewest home losses in the playoffs", "fewest losses in the 2017 playoffs", "fewest losses in the playoffs since the trade"):
+        assert parse(q)[0] != "playoff_runs", q
 
 
 def test_situations():

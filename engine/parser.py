@@ -846,6 +846,48 @@ def _team_rare(q):
     return {"stat": stat, "n": n, **({"team": q.team} if q.team else {})}
 
 
+RUN_WINDOWS = [(r"\b(21st|twenty first|this) century\b", lambda m: (2001, None)), (r"\b(20th|twentieth|last) century\b", lambda m: (None, 2000)),
+               (r"\b(?:the )?((?:19|20)\d0)s\b", lambda m: (int(m[1]), int(m[1]) + 9))]
+
+
+def _playoff_years(q):
+    """{"from", "to"}: the playoffs, by calendar year, that a question's dates cover."""
+    since, until = q.x.get("since"), q.x.get("until")
+    late = lambda d: int(d[5:7]) > 6                 # after the Finals
+    if since or until:
+        if not all(re.match(r"\d{4}-\d\d", d) for d in (since, until) if d):
+            return None                              # "since the trade"
+        return {**({"from": int(since[:4]) + late(since)} if since else {}), **({"to": int(until[:4]) - (not late(until))} if until else {})}
+    for pattern, years in RUN_WINDOWS:
+        m = re.search(pattern, q.text)
+        if m:
+            a, b = years(m)
+            return {**({"from": a} if a else {}), **({"to": b} if b else {})}
+    return {}
+
+
+@rule("playoff_runs", words="a all best by century champ champion champions championship ever fewest first for greatest had has have history in is least lost losses loss most nba of on playoff playoffs postseason "
+      "record records run runs since single team teams that the time title to twenty 21st 20th twentieth last this went what whats which who winner winners with won worst year years did do how many s was were season their lose games")
+def _playoff_runs(q):
+    """"Fewest playoff losses in the 21st century", "best playoff record ever", "Warriors 2017 playoff record"."""
+    if q.player or q.stats or len(q.teams) > 1 or q.has(r"\bcoach") or not q.has(r"\b(playoffs?|postseason|(champions?|title) (run|losses))\b|\blosses by a (champion|title winner)\b"):
+        return None
+    if q.x["home_away"] or q.has(r"\b(home|road|away|close|overtime|row|straight|round|finals|series|consecutive)\b"):
+        return None
+    if q.team:
+        ask = q.has(r"\b(records?|loss(es)?|lost|lose|run)\b") and not q.has(r"\b(since|last|ever|all time|history)\b")
+        return {"kind": "one", "team": q.team, "season": q.x["season"]} if ask and q.x["season"] else None
+    losses = q.has(r"\b(loss(es)?|lost|lose)\b")
+    if losses and q.has(r"\b(fewest|least|most)\b"):
+        kind = "most" if q.has(r"\bmost\b") else "fewest"
+    elif q.has(r"\b(best|greatest|worst)\b.*\b(records?|runs?)\b"):
+        kind = "worst" if q.has(r"\bworst\b") else "best"
+    else:
+        return None
+    years = _playoff_years(q)
+    return None if years is None or (q.x["season"] and not years) else {"kind": kind, **years}
+
+
 @rule("team_history", words="a all appearance appearances banner banners been best by championship championships chip chips did do ever final finals franchise franchises has have history how in is it last make made many most nba of often playoff playoffs "
       "postseason record records reach reached recent ring rings s season seasons since team teams the their they time times title titles to was went what whats when which who win winner winners winning won worst year years ago each")
 def _team_history(q):
@@ -865,7 +907,8 @@ def _team_history(q):
         if q.has(r"\b(last|when|recent)\b"):
             return {"kind": "last_playoffs", "team": q.team}
         if q.has(r"\b(records?|history|appearances?|how many|all time|wins)\b"):
-            return {"kind": "playoffs", "team": q.team}
+            years = _playoff_years(q)
+            return None if years is None else {"kind": "playoffs", "team": q.team, **years}
     m = re.search(r"\b(best|greatest|worst) (season|year|team)s?\b", q.text)
     if m:
         return {"kind": "worst_season" if m.group(1) == "worst" else "best_season", "team": q.team}
