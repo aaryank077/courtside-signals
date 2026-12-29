@@ -59,8 +59,8 @@ Counting rest and eastward flights, for Minnesota and its opponents:
 |---|---|
 | Minnesota, average season | +0.05 |
 | Minnesota, this season | -0.25 |
-| Worst schedule for any team since 2015-16 | -0.5 |
-| Best schedule for any team since 2015-16 | +0.5 |
+| Worst for any team since 2015-16 | -0.5 |
+| Best for any team since 2015-16 | +0.5 |
 
 This season is a little worse than usual because Minnesota has 13 back-to-backs to its opponents' 11, and comes home from the west more often than its visitors do.
 
