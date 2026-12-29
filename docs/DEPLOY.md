@@ -8,6 +8,13 @@ GitHub Actions ─► ESPN box scores ─► database ─► GitHub release ─�
 (update-data.yml)                    (update.py)  ("data")          (engine/dbsync.py)
 ```
 
+Finished games don't wait for that. When someone is on the site and a game ends, the server
+reads its box score from ESPN and adds it to its own copy (`engine/fresh.py`): standings, stats,
+records, streaks, and team and player pages, usually within a minute of the final. It costs about three requests
+to ESPN and a few seconds of processor per game, and nothing when nobody is there. A site that slept
+through the night catches up on the first visit. Stories, power rankings, award races and
+forecasts still come from the nightly job, which also picks up the league's corrections.
+
 The daily job also answers about 3,100 questions ahead of time: everything
 clickable on the home page and in the game previews, and six common questions about
 every current player (`engine/prepared.py`). They add 2 MB to the download, and the

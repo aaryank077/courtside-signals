@@ -67,6 +67,50 @@ def named(question):
     return None
 
 
+def slug(name):
+    """"Nikola Jokić" -> "nikola-jokic", "Philadelphia 76ers" -> "76ers"."""
+    from engine.parser import normalize
+    return re.sub(r"[^a-z0-9]+", "-", normalize(name).replace("'", "").replace(".", "")).strip("-")
+
+
+def _teams():
+    from engine.next_questions import nick
+    return {slug(nick(t)): t for t in TEAMS}
+
+
+_slugs = {}             # the last index's addresses
+
+
+def _players(known):
+    """{slug: id}. A name two players share goes to the one with a page, then the
+    active one; the other keeps his number for an address."""
+    from engine import roster
+    if _slugs.get("known") is known and _slugs.get("out"):
+        return _slugs["out"]
+    stars = [(int(i), n) for i, n, _ in (known or {}).get("stars", [])]
+    out = {}
+    for i, n in stars + ([(int(p["id"]), p["full_name"]) for p in sorted(roster.get_players(), key=lambda p: not p["is_active"])] if known is not None else []):
+        out.setdefault(slug(n), i)
+    _slugs.update(known=known, out=out)
+    return out
+
+
+def find(kind, text, known=None):
+    """What an address names, as a team code or a player id (both as text): "celtics", "BOS",
+    "victor-wembanyama" or "1641705". known: this database's index()."""
+    text = text.strip()
+    if kind == "team":
+        return text.upper() if text.upper() in TEAMS else _teams().get(slug(text), text.upper())
+    return text if text.isdigit() else str(_players(known).get(slug(text), ""))
+
+
+def address(kind, key, known=None):
+    """The readable half of a page's address, the reverse of find()."""
+    if kind == "team":
+        return next((s for s, t in _teams().items() if t == key), key)
+    return next((s for s, i in _players(known).items() if str(i) == str(key)), str(key))
+
+
 def _latest_teams(conn):
     g = pd.read_sql("SELECT player_id, game_date, substr(matchup, 1, 3) AS team FROM games WHERE season_id = ?", conn, params=[SID])
     g["date"] = pd.to_datetime(g["game_date"], format="%b %d, %Y")
@@ -148,6 +192,16 @@ def team(conn, code, extras=None):
 
 # ---------------------------------------------------------------- a player
 
+def _missed(pid, name, n=5):
+    """His last n seasons' games missed, newest first (engine/handlers.py availability)."""
+    from engine.handlers import availability
+    try:
+        t = availability({"player": name})["table"].head(n)
+    except Exception:               # no schedule for his team: the page goes without
+        return []
+    return [{"season": r.season, "gp": int(r.gp), "of": int(r.team_games), "missed": int(r.missed), "row": int(r.longest_out)} for r in t.itertuples()]
+
+
 HONORS = (("mvp", "MVP"), ("finals_mvp", "Finals MVP"), ("dpoy", "Defensive Player of the Year"), ("all_nba", "All-NBA"), ("all_defensive", "All-Defensive"), ("all_star", "All-Star"))
 
 
@@ -203,4 +257,4 @@ def player(conn, pid, extras=None):
             "span": f"{_label(int(g['y'].min()))[:4]} to {'now' if active else int(g['y'].max()) + 1}", "gp": len(now), "line": line, "honors": honors, "career": ranks,
             "games": len(g), "averages": {k: _mean(g[k].dropna()) for k, _ in LINE[:3]}, "seasons": seasons[::-1], "highs": highs, "last": last,
             "playoffs": {"gp": len(po), "w": int((po["wl"] == "W").sum()), "l": int((po["wl"] == "L").sum()), **{k: _mean(po[k]) for k in ("pts", "reb", "ast")}} if len(po) else None,
-            "injury": hurt if hurt and hurt["status"] == "Out" else None, **x}
+            "injury": hurt if hurt and hurt["status"] in ("Out", "Day-To-Day") else None, "missed": _missed(int(pid), name) if active else [], **x}

@@ -183,7 +183,7 @@ stories, shot comparison, best primes, all-time leaders, how rare, young players
 This season ranks this season only; career totals are under all-time leaders.
 Older links (`#leaders`, `#explore/power`) open the same things in their new place.
 
-**Team and star pages** (`engine/pages.py`, `#team/SAS`, `#player/1641705`). A star has
+**Team and star pages** (`engine/pages.py`, `/team/spurs`, `/player/victor-wembanyama`; the older `#team/SAS` links still open). A star has
 made an All-Star or All-NBA team, or scores 18 a game this season. Searching just a name
 ("atlanta hawks", "jokic") opens the page, for any player; so do the names in the
 standings, rankings, rosters and answers. The search box stays at the top.
