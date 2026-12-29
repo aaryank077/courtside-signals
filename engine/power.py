@@ -42,7 +42,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from engine import award_race as A, playoff_model as M
+from engine import award_race as A, playoff_model as M, power_words as W
 from engine.vocab import CURRENT_SEASON
 
 FIRST = 1984            # the first season learned from
@@ -157,7 +157,7 @@ def teams(data, impact, years, day=None, out=frozenset(), memory=None):
             rotation = now.nlargest(8, "mpg")
             rotation = rotation[rotation["mpg"] >= ROTATION]["player_id"]
             won = data.get("awards", {})
-            rows.append({"adj": against_whom[team][0], "good": against_whom[team][1], "memory": (memory or {}).get((y, team, day), 0.0),
+            rows.append({"adj": against_whom[team], "memory": (memory or {}).get((y, team, day), 0.0),
                          "y": y, "team": team, "w": int((tg["wl"] == "W").sum()), "l": int((tg["wl"] == "L").sum()), "net": net,
                          "capped": tg["margin"].clip(-BLOWOUT, BLOWOUT).mean(), "seed": season[team], "loss": loss, "gone": list(gone.sort_values("impact", ascending=False)["name"]),
                          "p3": float(own["fg3m"] / max(own["fg3a"], 1)), "p2": twos(own), "o2p": -twos(against),
@@ -354,7 +354,7 @@ def build(conn, today=None):
     before = {t["team"]: t["rank"] for t in kept[done[-2]]["teams"]} if len(done) > 1 else {}
     latest = kept[done[-1]]
     return {**latest, "monday": done[-1], "teams": [{**t, "was": before.get(t["team"])} for t in latest["teams"]],
-            "weeks": [{"monday": m, "teams": [[t["team"], t["strength"], t["tier"], t["record"]] for t in kept[m]["teams"]]} for m in reversed(done)]}
+            "weeks": [{"monday": m, "tiers": kept[m]["tiers"], "teams": [[t["team"], t["strength"], t["tier"], t["record"], t["reason"]] for t in kept[m]["teams"]]} for m in reversed(done)]}
 
 
 def _weeks(conn, todo, latest):
@@ -378,6 +378,13 @@ def _weeks(conn, todo, latest):
     last = data["games"][data["games"]["y"] == y].groupby(["player_id", "player_name"])["date"].max().reset_index()
     last = last[last["player_name"].map(key).isin(lost)]
     names = champions_names(conn)
+    try:
+        from engine.christmas import finals
+        june = finals(conn).get(_label(y - 1), (None, None))
+    except Exception:
+        june = (None, None)
+    recent = s[(s["y"] >= y - 3) & (s["y"] < y)]
+    rounds = pd.concat([recent[recent["won"]]["team"], recent[~recent["won"]]["opp"]]).value_counts().to_dict()
     for monday, day in days.items():
         md = day.strftime("%m-%d")
         early = at_this_point(conn, data, ratings, md, memory)
@@ -397,8 +404,9 @@ def _weeks(conn, todo, latest):
         strength = lambda score: round(float(min(max(50 + 10 * sure * (score - usual.mean()) / usual.std(), 1), 99)), 1)
         tier = M.tiers(list(t["score"] * sure))
         M.log(conn, monday, {"current": dict(zip(t["team"], t["score"])), "previous": dict(zip(t["team"], rate(t, w))), "record": dict(zip(t["team"], t["wp"]))})
-        rows = [{"rank": i + 1, "team": r["team"], "name": names(r["team"]), "strength": strength(r["score"]), "tier": tier[i], "record": f"{r['w']}-{r['l']}"} for i, r in t.iterrows()]
-        body = {"as_of": day.strftime("%Y-%m-%d"), "teams": rows}
+        why = W.reasons(t, model, june, rounds)
+        rows = [{"rank": i + 1, "reason": why[r["team"]], "team": r["team"], "name": names(r["team"]), "strength": strength(r["score"]), "tier": tier[i], "record": f"{r['w']}-{r['l']}"} for i, r in t.iterrows()]
+        body = {"as_of": day.strftime("%Y-%m-%d"), "teams": rows, "tiers": W.tier_lines(tier)}
         yield monday, body if monday != latest else {**body, **_page(conn, data, t, rows, early, s, teams(data, impact(train), range(FIRST, y), memory=memory), day)}
 
 

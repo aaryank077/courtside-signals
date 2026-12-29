@@ -3,9 +3,8 @@ should be in the playoffs, from what's known on a given day.
 
 Three pieces, each measured the same way in every season since 1984-85:
 
-    results      margin, record, honors, the team at full strength, how it does
-                 against good teams, and MEMORY. Weights learned from who won
-                 each playoff series.
+    results      margin, record, honors, the team at full strength, and MEMORY.
+                 Weights learned from who won each playoff series.
     quality      one number for SPREAD, 17 team stats and MEMORY: the direction
                  in which teams differ most (a principal component). It never
                  sees who won, so it can't be fitted to luck.
@@ -19,22 +18,22 @@ counts. The idea and both settings are Neil Paine's (2026-27 NBA Elo forecast).
 
 Everything is learned from earlier seasons only. Chosen after trying dozens of
 models on the same 450 series since 1997, so its record there flatters it a
-little; `log` keeps each week's rankings, with the previous model's and the
+little. How a team did against good opponents was in it at first: it called three
+more series, but in December it counted against teams that did well, so it went.
+The rankings are explained in words by engine/power_words.py; `log` keeps each week's rankings, with the previous model's and the
 standings', to be compared on playoffs none of them has seen.
 """
 
 import numpy as np
 import pandas as pd
 
-VERSION = 1             # change it with the model, and every week of the season is ranked again
-RESULTS = ["capped", "wp", "whole", "honors", "good", "memory"]
+VERSION = 2             # change it with the model, and every week of the season is ranked again
+RESULTS = ["capped", "wp", "whole", "honors", "memory"]
 SPREAD = ["net", "capped", "wp", "adj", "whole", "honors", "tested", "stars", "form", "missed", "cold", "threes", "p3", "p2", "o2p",
           "shooting", "defense", "memory"]
 KEEP, REGULAR_WEIGHT, K = 0.91, 0.59, 20.0      # of the playoff rating: kept over a summer; how much a regular-season game moves it
 ELO_POINT = 28.0        # rating points per point of margin
 RIDGE = 4.0             # games of zero added to each team's opponent-adjusted margin
-GOOD = 0.55             # a good opponent: wins more than this
-SHRINK = 10             # games of its overall margin mixed into its margin against them
 TRUST_YEARS = 5
 TOO_CLOSE = 0.60        # a tier ends where its first team would beat the next in more than this share of series, on a neutral court
 
@@ -42,11 +41,10 @@ TOO_CLOSE = 0.60        # a tier ends where its first team would beat the next i
 # ---------------------------------------------------------------- what the season's schedule adds
 
 def opponents(tg):
-    """{team: (margin adjusted for opponents and home court, margin against good teams)}
-    from one season's team-games up to a day."""
+    """{team: margin adjusted for opponents and home court} from one season's team-games up to a day."""
     net = tg.groupby("team")["margin"].mean()
     if "opp" not in tg:
-        return {t: (m, m) for t, m in net.items()}
+        return net.to_dict()
     h = tg[tg["home"]]
     names = sorted(set(tg["team"]) | set(tg["opp"]))
     at, n = {t: i for i, t in enumerate(names)}, np.arange(len(h))
@@ -55,9 +53,7 @@ def opponents(tg):
     pull = np.eye(len(names) + 1) * RIDGE
     pull[-1, -1] = 0
     fair = np.linalg.solve(x.T @ x + pull, x.T @ h["margin"].clip(-15, 15).to_numpy())
-    wp = (tg["wl"] == "W").groupby(tg["team"]).mean()
-    good = tg[tg["opp"].map(wp) > GOOD].groupby("team")["margin"].agg(["sum", "size"])
-    return {t: (fair[at[t]], (good["sum"].get(t, 0) + SHRINK * net[t]) / (good["size"].get(t, 0) + SHRINK)) for t in net.index}
+    return {t: fair[at[t]] for t in net.index}
 
 
 def memory(data, first, days):
@@ -105,7 +101,7 @@ def without(t):
     from engine.power import WINS_PER_POINT
     if "loss" not in t:
         return t
-    return t.assign(wp=t["wp"] - t["loss"] * WINS_PER_POINT, **{c: t[c] - t["loss"] for c in ("capped", "net", "adj", "good") if c in t})
+    return t.assign(wp=t["wp"] - t["loss"] * WINS_PER_POINT, **{c: t[c] - t["loss"] for c in ("capped", "net", "adj") if c in t})
 
 
 # ---------------------------------------------------------------- learning

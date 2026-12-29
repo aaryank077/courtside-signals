@@ -137,8 +137,8 @@ def test_the_playoff_model():
     assert M.trust(wild, 2015) < 0.6 < M.trust(calm, 2015) and M.trust(calm.head(5), 2015) == 1.0
     assert M.tiers([2.0, 1.9, 1.7, 1.0, 0.9, -3.0]) == [1, 1, 1, 2, 2, 3]
     # a player lost for the season comes off every measure of results
-    w = M.without(pd.DataFrame([{"wp": 0.6, "capped": 5.0, "net": 6.0, "adj": 5.0, "good": 1.0, "loss": 2.0, "honors": 3}])).iloc[0]
-    assert (w["capped"], w["net"], w["adj"], w["good"], w["honors"]) == (3.0, 4.0, 3.0, -1.0, 3) and w["wp"] < 0.6
+    w = M.without(pd.DataFrame([{"wp": 0.6, "capped": 5.0, "net": 6.0, "adj": 5.0, "loss": 2.0, "honors": 3}])).iloc[0]
+    assert (w["capped"], w["net"], w["adj"], w["honors"]) == (3.0, 4.0, 3.0, 3) and w["wp"] < 0.6
 
 
 def test_playoff_memory():
@@ -155,6 +155,31 @@ def test_playoff_memory():
     assert abs(r[2000, "AAA", None] + r[2000, "BBB", None]) < 1e-9
     # beaten in the playoffs: the next season starts behind, though it won every regular-season game
     assert r[2001, "AAA", "11-15"] < r[2000, "AAA", "11-15"] and r[2001, "BBB", "11-15"] > r[2000, "BBB", "11-15"]
+
+
+def test_why_a_team_is_where_it_is():
+    from engine import power_words as W
+    p = lambda **k: pd.Series({**dict.fromkeys(W.GROUPS, 0.0), **k})
+    x = {"record_rank": 16, "rank": 6, "margin_rank": 11, "defense_rank": 12, "shooting_rank": 12, "rec": "16-16", "net": 2.0, "title": True, "finals": False, "rounds": 7, "star": "A B", "lost": None}
+    assert W.sentence(p(past=0.4, honors=0.26, tested=0.13), x) == "Ahead of their 16-16 record, thanks to last season's title and a rotation with recent award winners."
+    behind = W.sentence(p(record=0.2, margin=-0.2), {**x, "record_rank": 4, "rank": 9, "rec": "18-9", "net": -1.2, "lost": "C D"})
+    assert behind == "Behind their 18-9 record because of losing C D for the season and being outscored by 1.2 a game."
+    # what it says about the playoffs is checked against the playoffs
+    low = {**x, "record_rank": 20, "rank": 20, "rec": "11-18", "title": False}
+    assert "slide since their last playoff run" in W.sentence(p(past=-0.3), {**low, "rounds": 3}) and "no playoff series won" in W.sentence(p(past=-0.3), {**low, "rounds": 0})
+    assert "an 11-18 record" in W.sentence(p(record=-0.3), low) and "a 12-18 record" in W.sentence(p(record=-0.3), {**low, "rec": "12-18"})
+    assert W.sentence(p(), low).startswith("Close to average")
+
+
+def test_what_each_tier_means():
+    from engine import power_words as W
+    spread = lambda *sizes: [k for k, n in enumerate(sizes, 1) for _ in range(n)]
+    now = W.tier_lines(spread(3, 14, 6, 5, 2))
+    assert now[0] == "The title favorites" and "conference semifinals" in now[1] and "play-in" in now[2] and "next season" in now[4]
+    assert W.tier_lines(spread(1, 7, 8, 14))[:3] == ["The team to beat", "Built for a run to the conference finals", "Playoff teams looking to steal a round"]
+    for sizes in ((30,), (12, 18), (5, 5, 5, 5, 5, 5), (3, 4, 4, 4, 5, 5, 5), (2, 20, 8)):
+        lines = W.tier_lines(spread(*sizes))
+        assert len(lines) == len(sizes) and all(lines), (sizes, lines)
 
 
 def test_rankings_are_logged_weekly():
@@ -191,7 +216,7 @@ def test_a_ranking_every_monday():
     for t in ("games", "playoff_games", "advanced", "player_awards"):
         c.execute(f"CREATE TABLE {t} (x)")
     c.execute(W.WEEKS)
-    week = lambda order, **more: json.dumps({"as_of": "", "teams": [{"rank": i, "team": t, "strength": 60.0 - i, "tier": 1, "record": "1-1"} for i, t in enumerate(order, 1)], **more})
+    week = lambda order, **more: json.dumps({"as_of": "", "tiers": ["The two to beat"], "teams": [{"rank": i, "team": t, "strength": 60.0 - i, "tier": 1, "record": "1-1", "reason": f"Why {t}."} for i, t in enumerate(order, 1)], **more})
     for d in due[:-2]:
         c.execute("INSERT INTO power_weeks VALUES (?, ?, ?)", (d, M.VERSION, week([])))
     c.execute("INSERT INTO power_weeks VALUES (?, ?, ?)", (due[-2], M.VERSION, week(["BOS", "SAS"])))
@@ -201,7 +226,7 @@ def test_a_ranking_every_monday():
         o = W.build(c, monday + pd.Timedelta(days=1))
     finally:
         W._weeks = old
-    assert o["monday"] == due[-1] and [w["monday"] for w in o["weeks"]] == [due[-1], due[-2]] and o["weeks"][1]["teams"][0] == ["BOS", 59.0, 1, "1-1"]
+    assert o["monday"] == due[-1] and [w["monday"] for w in o["weeks"]] == [due[-1], due[-2]] and o["weeks"][1]["teams"][0] == ["BOS", 59.0, 1, "1-1", "Why BOS."]
     assert [(t["team"], t["was"]) for t in o["teams"]] == [("SAS", 2), ("BOS", 1)]
 
 
