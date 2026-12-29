@@ -135,6 +135,58 @@ fixed using misses from this set, so on 32 held-out questions the rules score
 84%. Method, per-category results and why
 answers were wrong: [docs/EVALS.md](docs/EVALS.md).
 
+## Power rankings: why the model looks like this
+
+A new ranking comes out every Monday. It answers one question: **how strong would
+this team be in the playoffs?** That isn't the same as who has played best so far,
+which is why a champion at 16-16 can rank above a team with 22 wins.
+
+**What goes in, and why**
+
+| Piece | Why it's there |
+|---|---|
+| This season's results | Record, and scoring margin with blowouts capped, because winning by 40 says little more than winning by 15 |
+| The team at full strength | How much better it is when its three best players all play |
+| Recent honors | MVPs and All-NBA players tend to keep winning in April |
+| A quality score | One number from 18 team measures: the direction in which teams differ most (PCA). It never sees who won a series, so it can't be fitted to luck |
+| A playoff rating | A slow Elo rating that mostly survives the summer, so recent years still count. The idea and its settings are [Neil Paine's](https://neilpaine.substack.com/p/2026-27-nba-elo-forecast-and-player) |
+| Season-ending injuries | A player who won't be back lowers his team by what teams have lost without players like him |
+| Trust | When the last five postseasons were full of surprises, every gap between teams shrinks. The order doesn't change |
+
+The weights are learned from who won past playoff series. Each past season is measured
+on the same date as this one, because a record means less in December than in April.
+
+**Why it isn't more complicated.** There are only about 630 playoff series since 1985 to learn
+from, and they're noisy: a single game swings by about 13 points around the true gap between two
+teams. Neural networks, random forests, boosted trees, style matchups, distance from past
+champions, head-to-head results, rest and weights learned from 25,000 regular-season games were all
+tried. None clearly beat this. One input was dropped even though it called three more series: in
+December it counted *against* teams that did well against good opponents, which makes no basketball sense.
+
+**How it was tested.** Every postseason since 1997 is called using only the seasons before it.
+
+| Series called right | At the end of the season | In late December |
+|---|---:|---:|
+| Better scoring margin | 331 of 450 | 294 of 405 |
+| Better record | 332 of 450 | 293 of 405 |
+| Our earlier model, results and honors only | 340 of 450 | 301 of 405 |
+| **This model** | **349 of 450** | **305 of 405** |
+
+**What to doubt**
+
+- Dozens of models were tried on these same series, so the best one looks a little better than it is.
+- The playoffs have become harder to call: 110 of 150 over the last ten years.
+- It's better at series than at champions. At the end of the season the champion was in its top three
+  22 times in 30, against 23 for the better record.
+- It can't see trades still to come, matchups, or who will be hurt in April.
+
+So each week's ranking is saved next to the earlier model's and the standings', to compare after the 2027
+playoffs, which none of them has seen. Teams too close to call share a tier, and each team gets a sentence
+saying what put it there.
+
+The code: `engine/playoff_model.py` (the model), `engine/power.py` (measuring teams, testing and the weekly
+ranking) and `engine/power_words.py` (the sentences and tiers).
+
 ## More
 
 - [docs/FEATURES.md](docs/FEATURES.md): every question type and how each one gets its numbers
