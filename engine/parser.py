@@ -1412,7 +1412,8 @@ def _breakout(q):
 @rule("availability",
       words=(
        "appear appeared play played availability durability durable game games has he healthy his history how injuries "
-       "injury many missed missing prone"))
+       "injury many missed missing prone injured hurt is what whats update status latest report currently right now this season "
+       "when will be coming back does do get return returning any have had career all list s of the still"))
 def _availability(q):
     """Games missed: "Haliburton injury history", "how many games has Embiid
     missed", "how many games has Embiid played this season"."""
@@ -1421,6 +1422,10 @@ def _availability(q):
     if q.has(r"\binjur(y|ies) history\b|\bgames? (he )?(missed|missing)\b|\bmissed games\b|\bhas \w+ missed\b|"
              r"\b(availability|durability|durable|injury prone|how healthy)\b"):
         return {"player": q.player}
+    # "Curry injuries", "is Curry hurt?", "when will Curry be back?": where he stands today, then his games missed
+    if q.has(r"\b(injur(y|ies|ed)|hurt)\b|\bwhen (is|will|does|do)\b.*\b(back|return(ing)?)\b") and not (
+            q.stats or q.x["pairs"] or q.team or q.x.get("since") or q.x.get("until")) and q.x["season"] in (None, CURRENT_SEASON):
+        return {"player": q.player, "now": True}
     # "how many games has Embiid played this season" (not "... with 30 points")
     if not q.stats and not q.x["pairs"] and not q.has(r"\b(total|career|ever)\b") and q.has(
             r"\bhow many games (has|have|did) \w+( \w+)? (played|play|appeared|appear)\b|\bgames (played|appeared)\b"):

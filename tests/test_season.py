@@ -158,6 +158,13 @@ def test_out_for_the_season():
     pd.DataFrame(J.parse(report)).assign(updated="2026-12-24").to_sql("injury_report", conn, index=False)
     assert J.out_for_playoffs(conn, 2026, "2026-12-25") == {"luka doncic"}
     assert J.out_for_playoffs(conn, 2026, "2027-01-20") == set(), "an old report is ignored"
+    c = sqlite3.connect(":memory:")
+    assert J.standing(c, "A B", "2026-12-25") is None                      # no report
+    pd.DataFrame([("A B", "Out", "2026-12-30", "Knee"), ("C D", "Out", "2027-10-01", "Achilles"), ("E F", "Day-To-Day", "2026-12-26", "Illness"),
+                  ("G H", "Out", "2026-12-20", "Rest")], columns=["player", "status", "returns", "part"]).assign(updated="2026-12-24").to_sql("injury_report", c, index=False)
+    assert [J.standing(c, n, "2026-12-25") for n in ("A B", "C D", "E F", "G H", "I J")] == [
+        "is out with a knee injury, expected back around Dec 30", "is out for the season with an achilles injury", "is day-to-day with an illness", "is out", ""]
+    assert J.standing(c, "A B", "2027-01-20") is None                      # too old to say
     # losing the star lowers the score, and more the better he is; an unhurt team doesn't move
     day = lambda i: pd.Timestamp("2020-11-01") + pd.Timedelta(days=i)
     t = [{"y": 2020, "game_id": f"g{i}", "team": k, "wl": w, "margin": m, "date": day(i)} for i in range(12) for k, w, m in (("AAA", "W", 8.0), ("BBB", "L", -8.0))]
