@@ -732,6 +732,16 @@ def big_game(params):
     if params.get("most"):
         scope = hits[hits["season"] == params["season"]] if params.get("season") else hits
         where = _when(params["season"]) if params.get("season") else f"since {first}"
+        for key, keep, word in (("since", lambda d, day: d >= day, "since"), ("until", lambda d, day: d < day, "before")):
+            day = params.get(key)
+            if day:
+                if not re.match(r"\d{4}-\d\d-\d\d", str(day)):        # "since the trade"
+                    raise QueryError("That needs a date: try a year, like since 2010.")
+                scope = scope[keep(scope["game_date"].astype(str).str[:10], str(day)[:10])]
+                where = f"{word} {str(day)[:4] if str(day)[5:10] == '01-01' else pd.Timestamp(day).strftime('%b %-d, %Y')}"
+        nobody = ""
+        if scope.empty and params.get("season") == CURRENT_SEASON and len(hits):
+            nobody, scope, where = f"Nobody has one {_when(CURRENT_SEASON)}.", hits, f"since {first}"      # too rare to ask about one season
         if scope.empty:
             raise QueryError(f"Nobody has a game with {text} {where}.")
         top = (scope.groupby("player_name").size().sort_values(ascending=False)
@@ -739,7 +749,7 @@ def big_game(params):
         leader = top.iloc[0]
         answer = f"{leader['player_name']} has the most games with {text} {where}: {leader['games']}."
         return {"answer": answer,
-                "analysis": [f"There have been {len(scope):,} in all." if len(top) > 1 else "Nobody else has one.", note],
+                "analysis": [*([nobody] if nobody else []), f"There have been {len(scope):,} in all." if len(top) > 1 else "Nobody else has one.", note],
                 "table": top.head(25), "data": {"games": len(scope), "leader": leader["player_name"]}}
 
     now = hits[hits["season"] == CURRENT_SEASON]

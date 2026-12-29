@@ -279,6 +279,9 @@ PARSE_CASES = [
     ("lebron stats since dec 25, 2018", "player_averages", {"player": "LeBron James", "stats": ["pts", "reb", "ast"], "since": "2018-12-25"}),
     ("who has the most 30-point games?", "big_game", {"line": {"pts": 30}, "most": True, "season": CURRENT_SEASON}),
     ("who has the most 30-point games ever?", "big_game", {"line": {"pts": 30}, "most": True}),
+    ("most 60 point games in nba history", "big_game", {"line": {"pts": 60}, "most": True}),
+    ("most 60-point games all time", "big_game", {"line": {"pts": 60}, "most": True}),
+    ("most 40 point games since 2010", "big_game", {"line": {"pts": 40}, "most": True, "since": "2010-01-01"}),
     ("who is breaking out this season?", "breakout", {"season": CURRENT_SEASON}),
     # a team's record when its player hits a line: the team is his own, attempts aren't makes
     ("how much do the warriors win when curry has 10 3FGA", "record",
@@ -411,6 +414,11 @@ def _cases():
     if skipped:
         print(f"  skipped {len(skipped)} case(s) that need the seeded courtside.db: {skipped}")
     return [c for c in PARSE_CASES if c[0] not in NEEDS_DB]
+
+
+def test_most_games_isnt_narrowed_silently():
+    for q in ("most 50 point games at home ever", "who has the most 40 point games against the Celtics", "Lakers most 50 point games", "most 120 point games by a team", "most triple doubles by age 25"):
+        assert parse(q)[0] != "big_game", q
 
 
 def test_parse_cases():

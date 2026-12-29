@@ -1759,7 +1759,7 @@ def _shot_value(q):
 @rule("big_game",
       words=(
        "any anybody anyone be common done double doubles era eras ever game games happen "
-       "happened history is line nba night nowadays often other outing performance player "
+       "happened history is leader leaders line nba night nights nowadays often other outing performance player "
        "players rare remarkable special statline times today triple unusual which would"))
 def _big_game(q):
     """"how rare is a 46-point, 15-rebound game?", "who has the most 40 point
@@ -1770,10 +1770,14 @@ def _big_game(q):
     line_ok = (line_pairs or triple) and set(line_pairs) <= {"pts", "reb", "ast", "stl", "blk", "fg3m"}
     rare = q.has(r"\bhow (rare|common|often|unusual|remarkable|special)\b|\b(anyone|anybody|"
                  r"in history|all time|ever been done|other eras?|any era)\b")
-    most_players = (not player and q.has(r"\b(who|which players?)\b.*\bmost\b")
-                    and not q.has(r"\bin (a|one) game\b"))
+    # "who has the most 40-point games", or just "most 60-point games in NBA history"
+    most_players = (not player and not q.has(r"\bin (a|one) game\b")
+                    and (q.has(r"\b(who|which players?)\b.*\bmost\b")
+                         or not q.team and q.has(r"\b(most|leaders? in)\b.*\b(games?|nights?|triple doubles?)\b") and not q.has(r"\b(how many|teams?|franchise)\b")))
     if not line_ok:
         return None
+    if most_players and (q.team or x["home_away"] or x["age"] is not None or x["through_age"] is not None or q.has(r"\b(home|road|away|losses|loss|wins?|overtime|age|by \d+)\b")):
+        return None                     # league-wide counts can't be narrowed that way: better no answer than a different one
     if not ((not player and (rare or most_players or q.has(r"\bhow many (times|games|players)\b")))
             or (q.one_player() and q.has(r"\bhow (rare|common|unusual|remarkable|special)\b"))):
         return None
@@ -1790,6 +1794,8 @@ def _big_game(q):
         # "who has the most 30-point games?" means this season, unless it asks for all time
         if x["season"]:
             params["season"] = x["season"]
+        elif x.get("since") or x.get("until"):
+            params.update({k: x[k] for k in ("since", "until") if x.get(k)})
         elif not q.has(r"\b(ever|all time|alltime|career|careers|history|historically|of all time|since)\b"):
             params["season"] = CURRENT_SEASON
     return params
