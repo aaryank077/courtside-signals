@@ -1943,9 +1943,10 @@ async function askQuestion(q, from = null) {
   if (!q) return;
   askedNow.add(q.toLowerCase());
   input.value = q;
-  if (!$("story").hidden) closeStory(true);            // asked from a team's or player's page
+  storyFrom = null;
+  if (here() || !$("story").hidden) showTab("ask");   // asked from a story, page or tool: answers show on Ask
   // a name on its own goes to a page: then this answer, and its address, are still there on Back
-  const before = { nodes: [...result.childNodes], answered: document.body.classList.contains("answered"), url: location.href };
+  const before = { nodes: [...result.childNodes], answered: document.body.classList.contains("answered"), url: location.href, answerFor };
   go.disabled = true;
   document.body.classList.add("answered");
   const ball = svg("svg", { class: "spinner", viewBox: "0 0 24 24" });
@@ -1956,9 +1957,8 @@ async function askQuestion(q, from = null) {
   const say = (text) => status.lastChild.replaceWith(el("span", {}, text));
   const slow = setTimeout(() => say("Still working. This one isn't prepared ahead, so it can take a few seconds…"), 2500);
 
-  const url = new URL("/", location);
-  url.searchParams.set("q", q);
-  history_replace(url);
+  answerFor = q;
+  history_replace(address(""));
 
   try {
     let res = await fetch("/api/ask?q=" + encodeURIComponent(q));
@@ -1974,6 +1974,7 @@ async function askQuestion(q, from = null) {
       const was = new URL(before.url);
       if (!before.answered) was.searchParams.delete("q");
       history_replace(was);
+      answerFor = before.answerFor;
       result.replaceChildren(...before.nodes);
       document.body.classList.toggle("answered", before.answered);
       remember(q);
@@ -1990,20 +1991,20 @@ async function askQuestion(q, from = null) {
   }
 }
 
-// Addresses: /team/celtics, /player/victor-wembanyama, /season/power. Inside the page a
-// place is written "#team/BOS", as links were before; those old links still open.
-let homeAt = location.pathname === "/" ? "/" + location.search : "/";      // the home page, with its answer if one's showing
+// The address is either a question (/?q=...) or a place (/team/celtics, /player/victor-wembanyama,
+// /season/power), never both: moving to a tab, story or page drops the question, and coming back to
+// Ask restores it. Inside the page a place is written "#team/BOS", as links were before; those still open.
+let answerFor = null;   // the question whose answer is on the Ask tab
 function here() {
   if (location.hash.length > 1) return location.hash;
   return location.pathname === "/" ? "" : "#" + decodeURIComponent(location.pathname.slice(1)) + location.search;
 }
-const address = (place) => (place ? "/" + place.slice(1) : homeAt);
+const address = (place) => (place ? "/" + place.slice(1) : answerFor ? "/?" + new URLSearchParams({ q: answerFor }) : "/");
 function visit(place, state = null) {
-  if (location.pathname === "/") homeAt = "/" + location.search;
   window.history.pushState(state, "", address(place));
 }
 function history_replace(url) {
-  try { window.history.replaceState(null, "", url); } catch {}
+  try { window.history.replaceState(window.history.state, "", url); } catch {}
 }
 
 form.addEventListener("submit", (e) => { e.preventDefault(); askQuestion(input.value); });
@@ -2081,7 +2082,7 @@ fetch("/api/popular").then((r) => r.ok ? r.json() : null).then((d) => {
 syncKeyHint();
 
 const initial = new URLSearchParams(location.search).get("q");
-if (initial) askQuestion(initial);
+if (initial && !here()) askQuestion(initial);   // an older link with both opens the place
 
 async function loadSignals() {
   try {
@@ -2560,7 +2561,7 @@ function renderStory(f) {
   if (f.image) { const ph = photo(f.image); ph.classList.add("lead-photo"); parts.push(ph); }
   parts.push(body);
   if (a.method && a.method.length) parts.push(el("div", { class: "method-wrap" }, renderMethod(a.method)));
-  parts.push(el("button", { type: "button", class: "explore-btn ask-more", onclick: () => { closeStory(true); askQuestion(f.ask); } },
+  parts.push(el("button", { type: "button", class: "explore-btn ask-more", onclick: () => { askQuestion(f.ask); } },
                 `Ask: ${f.ask} →`));
   $("story").replaceChildren(...parts);
   const m = $("story").querySelector(".method");
@@ -2638,7 +2639,7 @@ function renderGame(g) {
     g.edge ? el("div", {}, el("h2", { class: "gq-title" }, "Key to this game"), el("p", { class: "edge" }, g.edge)) : "",
     el("h2", { class: "gq-title" }, "Ask about this game"),
     el("div", { class: "gqs" }, ...(g.questions || []).map((q) =>
-      el("button", { type: "button", class: "q", onclick: () => { closeStory(true); askQuestion(q, { kind: "game", label: g.title, questions: g.questions || [], after: null }); } }, q + " →"))));
+      el("button", { type: "button", class: "q", onclick: () => { askQuestion(q, { kind: "game", label: g.title, questions: g.questions || [], after: null }); } }, q + " →"))));
 }
 
 async function openGame(id, push = true) {
@@ -3173,7 +3174,7 @@ async function scRun(push = true) {
     return;
   }
   out.replaceChildren(renderShotCompare(body));
-  if (push) window.history.replaceState(null, "", `/explore/shots?${q}`);
+  if (push && here().startsWith("#explore/shots")) history_replace(address(`#explore/shots?${q}`));
 }
 
 const SC_IDEAS = [["Stephen Curry", "2015-16", "Klay Thompson", "2015-16"], ["Cooper Flagg", "2026-27", "LeBron James", "2004-05"],
@@ -3679,7 +3680,7 @@ async function openPage(kind, id, push = true) {
 function routeFromHash() {
   // a link from before addresses were readable: open it, and show the new one
   if (location.hash.length > 1) window.history.replaceState(window.history.state, "", address(location.hash));
-  const h = here();
+  const h = here(), q = h ? "" : (new URLSearchParams(location.search).get("q") || "").trim();
   if (h.startsWith("#story/")) openStory(h.slice(7), false);
   else if (h.startsWith("#game/")) openGame(h.slice(6), false);
   else if (h === "#projections") showTab("explore", "projections");
@@ -3689,7 +3690,10 @@ function routeFromHash() {
   else if (h.startsWith("#season")) showTab("season", (h.split("/")[1] || "standings").split("?")[0]);
   else if (h.startsWith("#explore")) showTab("explore", (h.split("/")[1] || "stories").split("?")[0]);
   else if (h === "#leaders") showTab("leaders");
-  else showTab("ask");
+  else {
+    showTab("ask");
+    if (q && q !== answerFor) askQuestion(q);          // Back to an earlier question
+  }
 }
 
 // ---------------------------------------------------------------- leaders tab
