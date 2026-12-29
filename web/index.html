@@ -989,6 +989,9 @@
   .pw { list-style: none; margin: 0; padding: 0; }
   .pw[hidden] { display: none; }
   .pw li { border-top: 1px solid var(--border); }
+  .pw-tier h3 { font: 600 12px var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; padding: 18px 0 8px; }
+  .pw > .pw-tier:first-child { border-top: 0; } .pw > .pw-tier:first-child h3 { padding-top: 4px; }
+  .pw-note { margin: 0 0 10px; font: 400 14px var(--body); color: var(--muted); }
   .pw summary { display: grid; grid-template-columns: 26px 38px 34px 1fr auto; gap: 10px; align-items: center; padding: 11px 0; cursor: pointer; list-style: none; }
   .pw summary::-webkit-details-marker { display: none; }
   .pw-name { font: 600 17px/1.3 var(--display); } .pw-name small { font: 500 12px var(--label); color: var(--muted); margin-left: 8px; }
@@ -1905,7 +1908,7 @@ function renderMethod(steps) {
   const box = el("details", { class: "method" },
     el("summary", {}, el("span", { class: "kicker-inline" }, "Method"), " How we got this"));
   box.append(el("ol", {}, ...steps.map((s) =>
-    el("li", {}, el("h4", {}, s.title), el("p", {}, s.text)))));
+    el("li", {}, el("h4", {}, s.title), el("p", {}, ...richText(s.text))))));
   return box;
 }
 
@@ -3392,7 +3395,12 @@ function renderPower(p, open) {
       t.gone && t.gone.length ? el("p", { class: "pw-risk out" }, el("b", {}, "Out for the season"), ` ${t.gone.join(", ")}`) : null,
       ...t.risk.map((x) => el("p", { class: "pw-risk" + (x.level === "out" ? " out" : "") }, el("b", {}, x.level === "out" ? "Out" : "Injury watch"), ` ${x.player}: ${x.why}`)),
       el("p", { class: "pw-page" }, el("button", { type: "button", class: "link", onclick: () => openPage("team", t.team) }, "Team page →")))));
-  const rest = el("ol", { class: "pw", hidden: "" }, ...p.teams.slice(10).map(row));
+  // teams too close to call share a tier, with a heading where each one starts
+  const rows = (from, to) => p.teams.slice(from, to).flatMap((t, i) => {
+    const before = p.teams[from + i - 1];
+    return t.tier && (!before || before.tier !== t.tier) ? [el("li", { class: "pw-tier" }, el("h3", {}, `Tier ${t.tier}`)), row(t)] : [row(t)];
+  });
+  const rest = el("ol", { class: "pw", hidden: "" }, ...rows(10));
   const more = el("button", { type: "button", class: "explore-btn", onclick: () => { rest.hidden = false; more.remove(); } }, "Show all 30");
   if (open && p.teams.slice(10).some((t) => t.team === open)) { rest.hidden = false; more.hidden = true; }
 
@@ -3412,7 +3420,7 @@ function renderPower(p, open) {
       head("strength", "Strength"), ...cols.map((m) => head(m.id, m.name)))), body)));
   sort("strength");
   const c = p.champions;
-  return el("div", { class: "pw-wrap" }, el("ol", { class: "pw" }, ...p.teams.slice(0, 10).map(row)), rest, more, compare,
+  return el("div", { class: "pw-wrap" }, p.teams[0].tier ? el("p", { class: "pw-note" }, "Teams in the same tier are too close to call.") : null, el("ol", { class: "pw" }, ...rows(0, 10)), rest, more, compare,
     el("p", { class: "aw-check" }, `At this point in ${c.seasons} past seasons, the eventual champion was in its top three ${c.ours} times, against ${c.record} for the standings and ${c.margin} for scoring margin.`),
     p.profile ? el("details", { class: "pw-compare pw-eras" }, el("summary", {}, "What champions were good at, by era"),
       el("p", {}, "Champions in the league's top ten at each."),
