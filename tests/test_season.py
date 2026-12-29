@@ -108,6 +108,63 @@ def test_full_strength_and_series():
     assert W.tests(teams[teams["y"] < 2029], s[s["y"] < 2029], [])[2] == W.tests(teams, s, [])[2] - 4
 
 
+def _league(years=range(2000, 2016), seed=5):
+    """Made-up seasons: eight teams whose true strength decides games, series and every stat a little."""
+    from engine import playoff_model as M
+    rng, rows, s = np.random.default_rng(seed), [], []
+    for y in years:
+        true = dict(zip("ABCDEFGH", rng.normal(0, 5, 8)))
+        for k, v in true.items():
+            rows.append({"y": y, "team": k, **{c: v + rng.normal(0, 3) for c in {*M.SPREAD, *M.RESULTS}}, "wp": 0.5 + v / 40})
+        s += [{"y": y, "team": a, "opp": b, "won": bool(true[a] + rng.normal(0, 2) > true[b])} for a, b in ("AB", "CD", "EF", "GH", "AC", "EG")]
+    return pd.DataFrame(rows), pd.DataFrame(s)
+
+
+def test_the_playoff_model():
+    from engine import playoff_model as M
+    t, s = _league()
+    m = M.fit(t, s)
+    assert np.corrcoef(M.score(t, m), t["wp"])[0, 1] > 0.8 and m["gap"] > 0
+    called = M.blind(t, s, 2006)
+    assert set(called["y"]) == set(range(2006, 2016)) and ((called["lean"] > 0) == called["won"]).mean() > 0.75
+    # a postseason is called only from the ones before it: changing the last can't touch the rest
+    flipped = M.blind(t, s.assign(won=np.where(s["y"] == 2015, ~s["won"], s["won"])), 2006)
+    assert np.allclose(called["lean"], flipped["lean"])
+    # surprises shrink the gaps, and never past the limits
+    calm = pd.DataFrame({"y": np.repeat(range(2010, 2015), 12), "lean": 1.5, "won": True})
+    wild = calm.assign(won=np.tile([True, False], 30))
+    assert M.trust(wild, 2015) < 0.6 < M.trust(calm, 2015) and M.trust(calm.head(5), 2015) == 1.0
+    assert M.tiers([2.0, 1.9, 1.7, 1.0, 0.9, -3.0]) == [1, 1, 1, 2, 2, 3]
+    # a player lost for the season comes off every measure of results
+    w = M.without(pd.DataFrame([{"wp": 0.6, "capped": 5.0, "net": 6.0, "adj": 5.0, "good": 1.0, "loss": 2.0, "honors": 3}])).iloc[0]
+    assert (w["capped"], w["net"], w["adj"], w["good"], w["honors"]) == (3.0, 4.0, 3.0, -1.0, 3) and w["wp"] < 0.6
+
+
+def test_playoff_memory():
+    """The playoff rating: playoff games move it more, it lasts over the summer, and a day's rating stops at that day."""
+    from engine import playoff_model as M
+    ids = {"AAA": 1, "BBB": 2}
+    def season(y, margin):
+        return [{"y": y, "game_id": f"{y}{i}{k}", "date": pd.Timestamp(year=y, month=11, day=1) + pd.Timedelta(days=10 * i), "team": k, "team_id": ids[k], "opp": o, "home": k == "AAA",
+                 "wl": "W" if (margin > 0) == (k == "AAA") else "L", "margin": float(margin if k == "AAA" else -margin)} for i in range(8) for k, o in (("AAA", "BBB"), ("BBB", "AAA"))]
+    po = pd.DataFrame([{"y": 2000, "game_id": f"p{i}", "date": pd.Timestamp("2001-05-01") + pd.Timedelta(days=i), "team": k, "opp": o, "home": k == "AAA", "pts": 90 + 15 * (k == "BBB")}
+                       for i in range(4) for k, o in (("AAA", "BBB"), ("BBB", "AAA"))])
+    r = M.memory({"teams": pd.DataFrame(season(2000, 5) + season(2001, 5)), "playoffs": po}, 2000, ["11-15", None])
+    assert 0 < r[2000, "AAA", "11-15"] < r[2000, "AAA", None], r
+    assert abs(r[2000, "AAA", None] + r[2000, "BBB", None]) < 1e-9
+    # beaten in the playoffs: the next season starts behind, though it won every regular-season game
+    assert r[2001, "AAA", "11-15"] < r[2000, "AAA", "11-15"] and r[2001, "BBB", "11-15"] > r[2000, "BBB", "11-15"]
+
+
+def test_rankings_are_logged_weekly():
+    import sqlite3
+    from engine import playoff_model as M
+    c = sqlite3.connect(":memory:")
+    assert M.log(c, "2026-12-28", {"current": {"SAS": 2.0, "BOS": 1.0}, "record": {"SAS": 0.8, "BOS": 0.9}})
+    assert not M.log(c, "2026-12-30", {"current": {"SAS": 0.0, "BOS": 1.0}}) and M.log(c, "2027-01-04", {"current": {"SAS": 0.0, "BOS": 1.0}})
+    assert c.execute("SELECT model, team FROM power_log WHERE place = 1 ORDER BY day, model").fetchall() == [("current", "SAS"), ("record", "BOS"), ("current", "BOS")]
+
+
 def test_blowouts_are_capped():
     from engine import power as W
     day = lambda i: pd.Timestamp("2020-11-01") + pd.Timedelta(days=i)

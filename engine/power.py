@@ -1,6 +1,10 @@
 """Power rankings built for the playoffs, not the standings.
 
-Two layers. The first moves the ranking; the second is there to read.
+The model that ranks them is in engine/playoff_model.py; it took over from the
+one described next in December 2026, which is still worked out and logged each
+week beside it. This file measures the teams, tests the calls and explains them.
+
+The first model had two layers. One moved the ranking; the other is there to read.
 
 Universal: things that have to matter in any era and for any style. Each was
 tested by calling every postseason since 1997 from only the ones before it
@@ -36,7 +40,7 @@ the games a player has missed this season and in the last three.
 import numpy as np
 import pandas as pd
 
-from engine import award_race as A
+from engine import award_race as A, playoff_model as M
 from engine.vocab import CURRENT_SEASON
 
 FIRST = 1984            # the first season learned from
@@ -75,12 +79,14 @@ def read(conn, first):
     g = pd.read_sql("SELECT CAST(substr(season_id, 2) AS INTEGER) AS y, game_id, player_id, player_name, substr(matchup, 1, 3) AS team, "
                     "game_date, min, fg3a, fg3m, fga, fgm FROM games WHERE season_id >= ?", conn, params=[f"2{first - 3}"])
     g["date"] = pd.to_datetime(g.pop("game_date"), format="%b %d, %Y")
-    t = pd.read_sql("SELECT CAST(substr(season, 1, 4) AS INTEGER) AS y, game_id, game_date, team, wl, plus_minus AS margin FROM team_games "
+    t = pd.read_sql("SELECT CAST(substr(season, 1, 4) AS INTEGER) AS y, game_id, game_date, team, team_id, substr(matchup, -3) AS opp, matchup NOT LIKE '%@%' AS home, "
+                    "wl, plus_minus AS margin FROM team_games "
                     "WHERE season >= ? AND wl IS NOT NULL", conn, params=[_label(first - 3)])
-    t["date"] = pd.to_datetime(t.pop("game_date"))
+    t["date"], t["home"] = pd.to_datetime(t.pop("game_date")), t["home"].astype(bool)
     p = pd.read_sql("SELECT CAST(substr(season_id, 2) AS INTEGER) AS y, game_id, player_id, substr(matchup, 1, 3) AS team, "
-                    "substr(matchup, -3) AS opp, game_date, wl, min, pts FROM playoff_games WHERE season_id >= ?", conn,
+                    "substr(matchup, -3) AS opp, matchup NOT LIKE '%@%' AS home, game_date, wl, min, pts FROM playoff_games WHERE season_id >= ?", conn,
                     params=[f"4{first - YEARS_BACK}"])
+    p["date"], p["home"] = pd.to_datetime(p["game_date"], format="mixed"), p["home"].astype(bool)
     won = {}
     for player, award, season in conn.execute("SELECT player_id, award, season FROM player_awards"):
         won.setdefault((award, int(player)), set()).add(int(season[:4]))
@@ -104,10 +110,10 @@ def missed(data):
     return {k: 1 - min(r.gp / n.get((k[0], r.team), 82), 1) for k, r in zip(s.index, s.itertuples())}
 
 
-def teams(data, impact, years, day=None, out=frozenset()):
+def teams(data, impact, years, day=None, out=frozenset(), memory=None):
     """One row per team-season as of `day`: the margin and what the ranking adds
     to it. out: ids of players who won't be back, left out of the rotation, with
-    what losing them costs in `loss` (see `rate`)."""
+    what losing them costs in `loss` (see `rate`). memory: M.memory's ratings."""
     po = data["playoffs"].groupby(["y", "player_id"])["min"].sum()
     rows = []
     for y in years:
@@ -118,6 +124,7 @@ def teams(data, impact, years, day=None, out=frozenset()):
         both_teams = box.groupby("game_id").sum()
         season = data["teams"][data["teams"]["y"] == y].groupby("team")["wl"].agg(lambda x: (x == "W").mean())
         latest = gy.sort_values("date").drop_duplicates("player_id", keep="last").set_index("player_id")["team"]
+        against_whom = M.opponents(ty) if len(ty) else {}
         for team, tg in ty.groupby("team"):
             if len(tg) < 10:
                 continue
@@ -148,7 +155,8 @@ def teams(data, impact, years, day=None, out=frozenset()):
             rotation = now.nlargest(8, "mpg")
             rotation = rotation[rotation["mpg"] >= ROTATION]["player_id"]
             won = data.get("awards", {})
-            rows.append({"y": y, "team": team, "w": int((tg["wl"] == "W").sum()), "l": int((tg["wl"] == "L").sum()), "net": net,
+            rows.append({"adj": against_whom[team][0], "good": against_whom[team][1], "memory": (memory or {}).get((y, team, day), 0.0),
+                         "y": y, "team": team, "w": int((tg["wl"] == "W").sum()), "l": int((tg["wl"] == "L").sum()), "net": net,
                          "capped": tg["margin"].clip(-BLOWOUT, BLOWOUT).mean(), "seed": season[team], "loss": loss, "gone": list(gone.sort_values("impact", ascending=False)["name"]),
                          "p3": float(own["fg3m"] / max(own["fg3a"], 1)), "p2": twos(own), "o2p": -twos(against),
                          "shooting": efg(own), "defense": -efg(against),
@@ -306,11 +314,14 @@ def build(conn):
 
     def impact(p):
         return dict(zip(zip(p["y"], p["player_id"]), ratings(p)[0]))
-    whole_seasons = teams(data, impact(train), range(FIRST, y))
     s = series(data)
-    md = day.strftime("%m-%d")
-    early = at_this_point(conn, data, ratings, md)
-    w = learn(early, s)
+    md, md_before = day.strftime("%m-%d"), (day - pd.Timedelta(days=7)).strftime("%m-%d")
+    memory = M.memory(data, FIRST, [md, md_before, None])
+    whole_seasons = teams(data, impact(train), range(FIRST, y), memory=memory)
+    early = at_this_point(conn, data, ratings, md, memory)
+    w, model = learn(early, s), M.fit(early, s)
+    called, called_now = M.blind(whole_seasons, s, CALLED - M.TRUST_YEARS), M.blind(early, s, y - 2 * M.TRUST_YEARS)
+    sure = M.trust(called_now, y)
     base, plain, standings = (tests(whole_seasons, s, [], c) for c in (USES, ["net"], ["wp"]))
 
     from engine.advanced import key
@@ -323,15 +334,21 @@ def build(conn):
         md = d.strftime("%m-%d")
         # anyone who played after `d` wasn't out yet
         out = set(last[last["date"] <= d]["player_id"])
-        t = teams(data, impact(A.table(conn, y, y, md)), [y], md, out)
-        return t.assign(score=rate(t, w)).sort_values("score", ascending=False).reset_index(drop=True)
+        t = teams(data, impact(A.table(conn, y, y, md)), [y], md, out, memory)
+        return t.assign(score=M.score(M.without(t), model)).sort_values("score", ascending=False).reset_index(drop=True)
     t, before = table(day), table(day - pd.Timedelta(days=7))
     was = {r.team: i for i, r in enumerate(before.itertuples(), 1)}
     share = missed(data)
     # one number: 50 is an average team, and 10 points is one step (a standard
-    # deviation) among every team since FIRST at this point of its season
-    usual = rate(early, w)
-    strength = lambda score: round(float(min(max(50 + 10 * (score - usual.mean()) / usual.std(), 1), 99)), 1)
+    # deviation) among every team since FIRST at this point of its season, less
+    # when the playoffs have lately been hard to call
+    usual = M.score(early, model)
+    strength = lambda score: round(float(min(max(50 + 10 * sure * (score - usual.mean()) / usual.std(), 1), 99)), 1)
+    tier = M.tiers(list(t["score"] * sure))
+    try:
+        M.log(conn, day.strftime("%Y-%m-%d"), {"current": dict(zip(t["team"], t["score"])), "previous": dict(zip(t["team"], rate(t, w))), "record": dict(zip(t["team"], t["wp"]))})
+    except Exception as e:              # a read-only database still gets its page
+        print(f"  [power] didn't log this week: {e!r}", flush=True)
     t["health"] = -t["missed"]
     place = lambda col: t[col].rank(ascending=False, method="min").astype(int)
     z = lambda c: (t[c] - t[c].mean()) / (t[c].std() or 1.0)
@@ -342,16 +359,16 @@ def build(conn):
         ranks = [{"id": name.lower().replace(" ", "_"), "name": name, "rank": int(p[i])} for name, p in groups]
         best = sorted(ranks, key=lambda m: m["rank"])[:2]
         why = [f"{A._nth(m['rank'])} in {m['name'].lower()}" for m in best]
-        out.append({"rank": i + 1, "team": r["team"], "strength": strength(r["score"]), "metrics": ranks, "gone": r["gone"], "was": was.get(r["team"]), "record": f"{r['w']}-{r['l']}", "record_rank": int(by_record[i]),
+        out.append({"rank": i + 1, "team": r["team"], "strength": strength(r["score"]), "tier": tier[i], "metrics": ranks, "gone": r["gone"], "was": was.get(r["team"]), "record": f"{r['w']}-{r['l']}", "record_rank": int(by_record[i]),
                     "why": why, "risk": [x for x in risk(r, share, data, y, day) if x["player"] not in r["gone"]],
                     "threes": {"rank": int(threes[i]), "w": r["cold_w"], "l": r["cold_l"]}})
     names = champions_names(conn)
     for r in out:
         r["name"] = names(r["team"])
     body = {"as_of": day.strftime("%Y-%m-%d"), "teams": out, "injuries": injuries(data, share),
-            "check": {"series": base[2], "right": round(base[1] * base[2]), "plain": round(plain[1] * plain[2]), "standings": round(standings[1] * standings[2])},
+            "check": {**M.record(called, CALLED), "before": round(base[1] * base[2]), "plain": round(plain[1] * plain[2]), "standings": round(standings[1] * standings[2])},
             "champions": champions(conn, early, s), "profile": profile(conn, whole_seasons),
-            "toronto": toronto(conn, whole_seasons, learn(whole_seasons[whole_seasons["y"] < 2018], s[s["y"] < 2018]))}
+            "toronto": toronto(conn, whole_seasons, M.fit(whole_seasons[whole_seasons["y"] < 2018], s[s["y"] < 2018]))}
     return {**body, "method": method(body, nights(conn))}
 
 
@@ -361,12 +378,12 @@ def champions_names(conn):
     return lambda t: C.team_name(names, t, CURRENT_SEASON)
 
 
-def toronto(conn, t, w):
+def toronto(conn, t, m):
     """The 2018-19 Raptors on every measure: a champion the standings had second."""
     q = t[t["y"] == 2018]
     if "TOR" not in set(q["team"]):
         return None
-    q = q.assign(score=rate(q, w))
+    q = q.assign(score=M.score(q, m))
     at = lambda col: int(q[col].rank(ascending=False, method="min")[q["team"] == "TOR"].iloc[0])
     r = q[q["team"] == "TOR"].iloc[0]
     games = conn.execute("SELECT t.wl, EXISTS(SELECT 1 FROM games g WHERE g.game_id = t.game_id AND g.player_name = 'Kawhi Leonard') "
@@ -407,8 +424,11 @@ def method(o, n):
     out = [
         {"title": "Ask what wins a series", "text": f"We took all {c['series']} playoff series since 1997 and called each postseason using only the ones before it, going back to 1985. "
                                                     "An idea moves the number only if it makes those calls better."},
-        {"title": "What goes in", "text": "Results, star power and health, mostly. They matter in any era and for any style of play. How much each one counts changes through the season, "
-                                          "because a record means less in December than in April. The other categories are there to compare teams."}]
+        {"title": "What goes in", "text": "Results, star power, health, and what a team has done in recent playoffs. They matter in any era and for any style of play. How much each one counts "
+                                          "changes through the season, because a record means less in December than in April. The categories are there to compare teams."},
+        {"title": "A separate memory for the playoffs", "text": "Some teams are better in April than their record. So each one also carries a playoff rating, which moves slowly and mostly survives the summer. "
+                                                               "The idea is Neil Paine's, from his [NBA forecast](https://neilpaine.substack.com/p/2026-27-nba-elo-forecast-and-player)."},
+        {"title": "Tiers", "text": "Teams in the same tier are too close to call. The order inside one can change with a single game, so read the tier before the rank."}]
     if o.get("profile"):
         m, e, rows = o["profile"]["mvp"], o["profile"]["eras"], {r["id"]: r["top"] for r in o["profile"]["rows"]}
         out.append({"title": "Stars win titles", "text":
@@ -436,22 +456,26 @@ def method(o, n):
                 f"Taking a lot of threes didn't hurt a team's chances. In the playoffs since 2013, the teams that shot the most had a cold night {in100(n['most'], 'cold')} times; "
                 f"the teams that shot the fewest, {in100(n['fewest'], 'cold')}. A cold night is hard on anyone: the high-volume teams won {in100(n['most'] | {'games': n['most']['cold']}, 'won')} of theirs. "
                 f"The way out is inside the arc. When they made twos at their usual rate or better, they still won {in100(n['made_twos'], 'won')}; when they didn't, {in100(n['missed_twos'], 'won')}."})
-    out.append({"title": "The number", "text": "50 is an average team at this point of the season since 1985, and most teams fall between 30 and 70."})
+    out.append({"title": "The number", "text": "50 is an average team at this point of the season since 1985, and most teams fall between 40 and 60. "
+                                                    "When recent playoffs have been full of surprises, the gaps between teams shrink."})
     ch = o["champions"]
-    out.append({"title": "How good is it?", "text": f"A little better than the standings. At this point in {ch['seasons']} past seasons the eventual champion was in its top three {ch['ours']} times, "
+    out.append({"title": "How good is it?", "text": f"Better than the standings, not by a lot. At this point in {ch['seasons']} past seasons the eventual champion was in its top three {ch['ours']} times, "
                                                     f"against {ch['record']} by record and {ch['margin']} by scoring margin. With the full season to go on, it called {c['right']} of {c['series']} series, "
-                                                    f"against {c['standings']} by record and {c['plain']} by margin. Its edge is in the series more than the title: "
-                                                    "by April, the best record finds the champion about as often. "
-                                                    "It can't see trades still to come, matchups or luck."})
+                                                    f"against {c['standings']} by record and {c['plain']} by margin."})
+    late = c["lately"]
+    out.append({"title": "What to doubt", "text": f"The playoffs have become harder to call: {late['right']} of {late['series']} over the last ten years. We also tried dozens of models on these same series, and the best "
+                                                  "of many always looks a little better than it is. So each week's rankings are saved, along with our old model's and the standings', to compare after playoffs "
+                                                  "none of them has seen. It can't see trades still to come, matchups or luck."})
     return out
 
 
-def at_this_point(conn, data, ratings, md):
+def at_this_point(conn, data, ratings, md, memory=None):
     """Every past season's teams as they stood on this date, leaving out seasons
-    that had barely begun by then (lockouts, 2020-21)."""
+    that had barely begun by then (lockouts, 2020-21). Home court in a series goes
+    by the records that day: the final ones weren't known."""
     y = int(CURRENT_SEASON[:4])
     p = A.table(conn, FIRST, y - 1, md)
-    t = teams(data, dict(zip(zip(p["y"], p["player_id"]), ratings(p)[0])), range(FIRST, y), md)
+    t = teams(data, dict(zip(zip(p["y"], p["player_id"]), ratings(p)[0])), range(FIRST, y), md, memory=memory).drop(columns="seed")
     played = (t["w"] + t["l"]).groupby(t["y"]).transform("median")
     return t[played >= 15].reset_index(drop=True)
 
@@ -468,8 +492,8 @@ def champions(conn, early, s):
     for k, t in early[early["y"] >= CALLED].groupby("y"):
         if won.get(k) not in set(t["team"]):
             continue
-        w = learn(early[early["y"] < k], s[s["y"] < k])
-        for name, col in (("ours", rate(t, w)), ("record", t["wp"]), ("margin", t["net"])):
+        m = M.fit(early[early["y"] < k], s[s["y"] < k])
+        for name, col in (("ours", pd.Series(M.score(t, m), index=t.index)), ("record", t["wp"]), ("margin", t["net"])):
             places[name].append(int(col.rank(ascending=False, method="min")[t["team"] == won[k]].iloc[0]))
     return {"seasons": len(places["ours"]), **{k: sum(x <= 3 for x in v) for k, v in places.items()},
             "place": {k: round(float(np.mean(v)), 1) if v else None for k, v in places.items()}}
