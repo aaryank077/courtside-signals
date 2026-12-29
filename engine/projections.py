@@ -35,7 +35,7 @@ CREATE = "CREATE TABLE IF NOT EXISTS projections_cache (key TEXT PRIMARY KEY, da
 
 # ------------------------------------------------------------------ cache
 
-CACHE_VERSION = 14  # bump when an item gains fields, so today's cached copy is rebuilt
+CACHE_VERSION = 15  # bump when an item gains fields, so today's cached copy is rebuilt
 
 
 def _cached(conn, key, build):
@@ -393,9 +393,20 @@ KEYS = ([f"career_{s}" for s, _ in CAREER_RECORDS] + [f"team_{k}" for k in TEAM_
 
 
 def this_season(conn, key):
-    """Season wins or the award rankings, worked out once a day."""
-    from engine import award_race, power, season_wins
-    make = {"wins": season_wins.outlook, "awards": award_race.build, "power": power.build}[key]
+    """Season wins and the award rankings, worked out once a day; the power rankings, once a week."""
+    from engine import award_race, dbsync, power, season_wins
+    if key == "power":
+        conn.execute(CREATE)
+        row = conn.execute("SELECT body FROM projections_cache WHERE key = ?", (f"power@v{CACHE_VERSION}",)).fetchone()
+        have = json.loads(row[0]) if row else None
+        # a server given its database waits for the daily job, which does the work
+        if have and (dbsync.URL or (power.mondays(conn) or [None])[-1] == have.get("monday")):
+            return have
+        body = _clean(power.build(conn))
+        conn.execute("INSERT OR REPLACE INTO projections_cache VALUES (?, ?, ?)", (f"power@v{CACHE_VERSION}", date.today().isoformat(), json.dumps(body, default=_json_default)))
+        conn.commit()
+        return body
+    make = {"wins": season_wins.outlook, "awards": award_race.build}[key]
     return _cached(conn, key, lambda: _clean(make(conn)))
 
 

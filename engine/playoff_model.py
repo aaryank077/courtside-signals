@@ -26,6 +26,7 @@ standings', to be compared on playoffs none of them has seen.
 import numpy as np
 import pandas as pd
 
+VERSION = 1             # change it with the model, and every week of the season is ranked again
 RESULTS = ["capped", "wp", "whole", "honors", "good", "memory"]
 SPREAD = ["net", "capped", "wp", "adj", "whole", "honors", "tested", "stars", "form", "missed", "cold", "threes", "p3", "p2", "o2p",
           "shooting", "defense", "memory"]
@@ -198,14 +199,9 @@ def tiers(scores):
 LOG = "CREATE TABLE IF NOT EXISTS power_log (day TEXT, model TEXT, team TEXT, place INTEGER, score REAL, PRIMARY KEY (day, model, team))"
 
 
-def log(conn, day, rankings, every=6):
-    """Keep this week's rankings, by model: {model: {team: score}}. Returns whether it was time."""
+def log(conn, day, rankings):
+    """Keep one week's rankings, by model: {model: {team: score}}."""
     conn.execute(LOG)
-    last = conn.execute("SELECT MAX(day) FROM power_log").fetchone()[0]
-    if last and (pd.Timestamp(day) - pd.Timestamp(last)).days < every:
-        return False
     for model, scores in rankings.items():
         best = sorted(scores, key=scores.get, reverse=True)
         conn.executemany("INSERT OR REPLACE INTO power_log VALUES (?, ?, ?, ?, ?)", [(day, model, t, i, round(float(scores[t]), 4)) for i, t in enumerate(best, 1)])
-    conn.commit()
-    return True

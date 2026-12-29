@@ -37,6 +37,8 @@ ranking: from who missed serious playoff time among regulars since 1997, it's
 the games a player has missed this season and in the last three.
 """
 
+import json
+
 import numpy as np
 import pandas as pd
 
@@ -296,59 +298,115 @@ def risk(row, share, data, y, cut):
 
 # ---------------------------------------------------------------- the page
 
-def build(conn):
-    """The rankings with their reasons and flags, or None too early or without the data."""
+WEEKS = "CREATE TABLE IF NOT EXISTS power_weeks (monday TEXT PRIMARY KEY, version INTEGER, body TEXT)"
+ENOUGH = 25             # past seasons that had played enough by a date to learn from
+WAIT = 3                # days to hold a Monday's ranking for a Sunday game that isn't in yet
+
+
+def mondays(conn, today=None):
+    """This season's Mondays with a ranking due, oldest first: each covers games
+    through the day before. The latest waits until Sunday's games are all in."""
+    y = int(CURRENT_SEASON[:4])
+    today = pd.Timestamp(today or pd.Timestamp.now(tz="America/New_York").strftime("%Y-%m-%d"))
+    g = pd.read_sql("SELECT game_date, team FROM team_games WHERE season = ? AND wl IS NOT NULL", conn, params=[_label(y)])
+    if g.empty:
+        return []
+    g["date"] = pd.to_datetime(g["game_date"])
+    out, monday = [], g["date"].min() + pd.Timedelta(days=7 - g["date"].min().weekday())
+    while monday <= today:
+        so_far = g[g["date"] < monday]
+        if so_far.groupby("team").size().reindex(g["team"].unique(), fill_value=0).min() >= 10 and (so_far["date"] >= monday - pd.Timedelta(days=7)).any():
+            out.append(monday)
+        monday += pd.Timedelta(days=7)
+    if out and (today - out[-1]).days < WAIT:
+        try:
+            late = conn.execute("SELECT COUNT(*) FROM schedule WHERE date_est < ? AND date_est >= ? AND status < 3 AND substr(game_id, 1, 3) = '002'",
+                                (out[-1].strftime("%Y-%m-%d"), (out[-1] - pd.Timedelta(days=2)).strftime("%Y-%m-%d"))).fetchone()[0]
+        except Exception:
+            late = 0
+        if late:
+            out.pop()
+    return [d.strftime("%Y-%m-%d") for d in out]
+
+
+def build(conn, today=None):
+    """The latest Monday's rankings with their reasons and flags, and every week's
+    order so far (`weeks`, newest first). None too early or without the data.
+
+    A week is worked out once and kept (power_weeks), so most days this only reads.
+    A change to the model (M.VERSION) works the whole season out again."""
     have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if not {"games", "team_games", "playoff_games", "advanced", "player_awards"} <= have:
         return None
+    due = mondays(conn, today)
+    conn.execute(WEEKS)
+    kept = {m: json.loads(b) for m, b in conn.execute("SELECT monday, body FROM power_weeks WHERE version = ?", (M.VERSION,)) if m in due}
+    todo = [m for m in due if m not in kept]
+    # only the latest needs everything; if that one is kept, an older gap can still be filled
+    if todo:
+        for m, body in _weeks(conn, todo, due[-1]):
+            kept[m] = body
+            conn.execute("INSERT OR REPLACE INTO power_weeks VALUES (?, ?, ?)", (m, M.VERSION, json.dumps(body, default=lambda o: o.item())))
+        conn.commit()
+    done = [m for m in due if m in kept and kept[m]["teams"]]
+    if not done or "method" not in kept[done[-1]]:
+        return None
+    before = {t["team"]: t["rank"] for t in kept[done[-2]]["teams"]} if len(done) > 1 else {}
+    latest = kept[done[-1]]
+    return {**latest, "monday": done[-1], "teams": [{**t, "was": before.get(t["team"])} for t in latest["teams"]],
+            "weeks": [{"monday": m, "teams": [[t["team"], t["strength"], t["tier"], t["record"]] for t in kept[m]["teams"]]} for m in reversed(done)]}
+
+
+def _weeks(conn, todo, latest):
+    """(monday, body) for each Monday in `todo`: the ranking alone, and for `latest` everything on the page."""
     y = int(CURRENT_SEASON[:4])
     data = read(conn, FIRST)
-    now = data["teams"][data["teams"]["y"] == y]
-    if now.empty or now.groupby("team").size().median() < 10:
-        return None
-    day = now["date"].max()
     train = A.table(conn, A.FIRST, y - 1)
     ratings = A.fit_ratings(conn, train)
     if ratings is None:
-        return None
+        return
 
     def impact(p):
         return dict(zip(zip(p["y"], p["player_id"]), ratings(p)[0]))
     s = series(data)
-    md, md_before = day.strftime("%m-%d"), (day - pd.Timedelta(days=7)).strftime("%m-%d")
-    memory = M.memory(data, FIRST, [md, md_before, None])
-    whole_seasons = teams(data, impact(train), range(FIRST, y), memory=memory)
-    early = at_this_point(conn, data, ratings, md, memory)
-    w, model = learn(early, s), M.fit(early, s)
-    called, called_now = M.blind(whole_seasons, s, CALLED - M.TRUST_YEARS), M.blind(early, s, y - 2 * M.TRUST_YEARS)
-    sure = M.trust(called_now, y)
-    base, plain, standings = (tests(whole_seasons, s, [], c) for c in (USES, ["net"], ["wp"]))
+    days = {m: pd.Timestamp(m) - pd.Timedelta(days=1) for m in todo}
+    memory = M.memory(data, FIRST, [*(d.strftime("%m-%d") for d in days.values()), None])
 
     from engine.advanced import key
     from engine.injuries import out_for_playoffs
-    lost = out_for_playoffs(conn, y, day)
+    lost = out_for_playoffs(conn, y, data["teams"]["date"].max())
     last = data["games"][data["games"]["y"] == y].groupby(["player_id", "player_name"])["date"].max().reset_index()
     last = last[last["player_name"].map(key).isin(lost)]
-
-    def table(d):
-        md = d.strftime("%m-%d")
-        # anyone who played after `d` wasn't out yet
-        out = set(last[last["date"] <= d]["player_id"])
+    names = champions_names(conn)
+    for monday, day in days.items():
+        md = day.strftime("%m-%d")
+        early = at_this_point(conn, data, ratings, md, memory)
+        if early["y"].nunique() < ENOUGH:
+            yield monday, {"as_of": day.strftime("%Y-%m-%d"), "teams": []}      # noted, so it isn't tried again
+            continue
+        w, model = learn(early, s), M.fit(early, s)
+        sure = M.trust(M.blind(early, s, y - 2 * M.TRUST_YEARS), y)
+        # anyone who played after that day wasn't out yet
+        out = set(last[last["date"] <= day]["player_id"])
         t = teams(data, impact(A.table(conn, y, y, md)), [y], md, out, memory)
-        return t.assign(score=M.score(M.without(t), model)).sort_values("score", ascending=False).reset_index(drop=True)
-    t, before = table(day), table(day - pd.Timedelta(days=7))
-    was = {r.team: i for i, r in enumerate(before.itertuples(), 1)}
-    share = missed(data)
-    # one number: 50 is an average team, and 10 points is one step (a standard
-    # deviation) among every team since FIRST at this point of its season, less
-    # when the playoffs have lately been hard to call
-    usual = M.score(early, model)
-    strength = lambda score: round(float(min(max(50 + 10 * sure * (score - usual.mean()) / usual.std(), 1), 99)), 1)
-    tier = M.tiers(list(t["score"] * sure))
-    try:
-        M.log(conn, day.strftime("%Y-%m-%d"), {"current": dict(zip(t["team"], t["score"])), "previous": dict(zip(t["team"], rate(t, w))), "record": dict(zip(t["team"], t["wp"]))})
-    except Exception as e:              # a read-only database still gets its page
-        print(f"  [power] didn't log this week: {e!r}", flush=True)
+        t = t.assign(score=M.score(M.without(t), model)).sort_values("score", ascending=False).reset_index(drop=True)
+        # one number: 50 is an average team, and 10 points is one step (a standard
+        # deviation) among every team since FIRST at this point of its season, less
+        # when the playoffs have lately been hard to call
+        usual = M.score(early, model)
+        strength = lambda score: round(float(min(max(50 + 10 * sure * (score - usual.mean()) / usual.std(), 1), 99)), 1)
+        tier = M.tiers(list(t["score"] * sure))
+        M.log(conn, monday, {"current": dict(zip(t["team"], t["score"])), "previous": dict(zip(t["team"], rate(t, w))), "record": dict(zip(t["team"], t["wp"]))})
+        rows = [{"rank": i + 1, "team": r["team"], "name": names(r["team"]), "strength": strength(r["score"]), "tier": tier[i], "record": f"{r['w']}-{r['l']}"} for i, r in t.iterrows()]
+        body = {"as_of": day.strftime("%Y-%m-%d"), "teams": rows}
+        yield monday, body if monday != latest else {**body, **_page(conn, data, t, rows, early, s, teams(data, impact(train), range(FIRST, y), memory=memory), day)}
+
+
+def _page(conn, data, t, rows, early, s, whole_seasons, day):
+    """What the page says beside the latest ranking: categories, flags, the model's record and the method."""
+    y, share = int(CURRENT_SEASON[:4]), missed(data)
+    called = M.blind(whole_seasons, s, CALLED - M.TRUST_YEARS)
+    base, plain, standings = (tests(whole_seasons, s, [], c) for c in (USES, ["net"], ["wp"]))
     t["health"] = -t["missed"]
     place = lambda col: t[col].rank(ascending=False, method="min").astype(int)
     z = lambda c: (t[c] - t[c].mean()) / (t[c].std() or 1.0)
@@ -359,13 +417,10 @@ def build(conn):
         ranks = [{"id": name.lower().replace(" ", "_"), "name": name, "rank": int(p[i])} for name, p in groups]
         best = sorted(ranks, key=lambda m: m["rank"])[:2]
         why = [f"{A._nth(m['rank'])} in {m['name'].lower()}" for m in best]
-        out.append({"rank": i + 1, "team": r["team"], "strength": strength(r["score"]), "tier": tier[i], "metrics": ranks, "gone": r["gone"], "was": was.get(r["team"]), "record": f"{r['w']}-{r['l']}", "record_rank": int(by_record[i]),
-                    "why": why, "risk": [x for x in risk(r, share, data, y, day) if x["player"] not in r["gone"]],
+        out.append({**rows[i], "metrics": ranks, "gone": r["gone"], "record_rank": int(by_record[i]), "why": why,
+                    "risk": [x for x in risk(r, share, data, y, day) if x["player"] not in r["gone"]],
                     "threes": {"rank": int(threes[i]), "w": r["cold_w"], "l": r["cold_l"]}})
-    names = champions_names(conn)
-    for r in out:
-        r["name"] = names(r["team"])
-    body = {"as_of": day.strftime("%Y-%m-%d"), "teams": out, "injuries": injuries(data, share),
+    body = {"teams": out, "injuries": injuries(data, share),
             "check": {**M.record(called, CALLED), "before": round(base[1] * base[2]), "plain": round(plain[1] * plain[2]), "standings": round(standings[1] * standings[2])},
             "champions": champions(conn, early, s), "profile": profile(conn, whole_seasons),
             "toronto": toronto(conn, whole_seasons, M.fit(whole_seasons[whole_seasons["y"] < 2018], s[s["y"] < 2018]))}
@@ -428,7 +483,8 @@ def method(o, n):
                                           "changes through the season, because a record means less in December than in April. The categories are there to compare teams."},
         {"title": "A separate memory for the playoffs", "text": "Some teams are better in April than their record. So each one also carries a playoff rating, which moves slowly and mostly survives the summer. "
                                                                "The idea is Neil Paine's, from his [NBA forecast](https://neilpaine.substack.com/p/2026-27-nba-elo-forecast-and-player)."},
-        {"title": "Tiers", "text": "Teams in the same tier are too close to call. The order inside one can change with a single game, so read the tier before the rank."}]
+        {"title": "Tiers", "text": "Teams in the same tier are too close to call. The order inside one can change with a single week, so read the tier before the rank."},
+        {"title": "Every Monday", "text": "The ranking is worked out once a week, from games through Sunday. Slide back to see any earlier week as this same model would have had it then."}]
     if o.get("profile"):
         m, e, rows = o["profile"]["mvp"], o["profile"]["eras"], {r["id"]: r["top"] for r in o["profile"]["rows"]}
         out.append({"title": "Stars win titles", "text":
@@ -477,7 +533,7 @@ def at_this_point(conn, data, ratings, md, memory=None):
     p = A.table(conn, FIRST, y - 1, md)
     t = teams(data, dict(zip(zip(p["y"], p["player_id"]), ratings(p)[0])), range(FIRST, y), md, memory=memory).drop(columns="seed")
     played = (t["w"] + t["l"]).groupby(t["y"]).transform("median")
-    return t[played >= 15].reset_index(drop=True)
+    return t[played >= 10].reset_index(drop=True)
 
 
 def _won(conn):

@@ -201,7 +201,9 @@ A power rankings or award question answers with that whole page under the search
 from 17 team stats and a slow playoff rating that carries over between seasons, learned from past series.
 Called blind, each postseason from the ones before it, it got 352 of 450 series since 1997, against 341 for the
 model it replaced and 332 for the better record. It was picked from dozens tried on those series, so expect a bit less.
-Teams too close to call share a tier. The table `power_log` keeps each week's order from this model, the last
+Teams too close to call share a tier. A new ranking comes out every Monday, from games through Sunday (it waits up to three
+days for a late one), and is kept in `power_weeks`; the vertical slider beside the list goes back through the season's weeks.
+Changing `VERSION` in the model ranks every week again. The table `power_log` keeps each week's order from this model, the last
 one and the standings, for a fair comparison after the 2027 playoffs.
 
 **Teams from every angle** (`engine/team_facts.py`). Any stat with its league rank, by
