@@ -1,6 +1,6 @@
 ---
 title: Does all that flying cost the Timberwolves wins?
-publish: 2026-12-29 09:00
+publish: 2026-12-28 23:00
 until: 2027-01-08
 kicker: Travel
 summary: Minnesota has one of the longest travel schedules in the league. Over 13,121 games, distance didn't clearly cost teams anything. Playing on no rest did.
@@ -68,7 +68,7 @@ What about the miles? Even if distance were as costly as the data allows, Minnes
 
 ## What's next
 
-Minnesota was 21-12 through December 27, and 2-2 on the second night of back-to-backs. The fifth was in Denver on December 28, and eight more follow.
+Minnesota was 21-12 through December 27, and 2-2 on the second night of back-to-backs. The fifth is December 28 in Denver, and eight more follow.
 
 The one to watch is in March. The Wolves play in Denver on the 7th and at home against New Orleans on the 8th: no rest, and an hour lost on the way back. By our numbers that's worth almost three points to the Pelicans, who have the 7th off.
 
