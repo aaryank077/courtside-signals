@@ -739,6 +739,8 @@
   .hs-card .hs-img .pairs, .hs-card .hs-img .dv, .hs-card .hs-img .chart { transform: scale(.62); transform-origin: top left; width: 160%; padding: 6px 8px; }
   .hs-card .hs-body { padding: 10px 12px 12px; display: grid; gap: 4px; }
   .hs-card .xc-k { font: 600 10px var(--label); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .hs-card .xc-k small { float: right; font: 500 11px var(--label); letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .story-date { margin: 14px 0 0; font: 500 14px var(--label); color: var(--muted); }
   .hs-card b { font: 600 16px/1.2 var(--display); }
   .home-tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
   @media (max-width: 900px) { .home-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -1148,12 +1150,12 @@
         <circle cx="16" cy="16" r="14.5" fill="var(--accent)"/>
         <path d="M1.5 16h29M16 1.5v29M6.2 5.8c5.2 4.3 5.2 16.1 0 20.4M25.8 5.8c-5.2 4.3-5.2 16.1 0 20.4" stroke="var(--bg)" stroke-width="1.7" fill="none"/>
       </svg>
-      <b>Courtside</b>
+      <b data-edit="brand">Courtside</b>
     </a>
     <nav class="tabs" aria-label="Sections">
-      <a href="/" data-tab="ask" aria-current="page">Ask</a>
-      <a href="/season" data-tab="season">This season</a>
-      <a href="/explore" data-tab="explore">Explore</a>
+      <a href="/" data-tab="ask" data-edit="tab_ask" aria-current="page">Ask</a>
+      <a href="/season" data-tab="season" data-edit="tab_season">This season</a>
+      <a href="/explore" data-tab="explore" data-edit="tab_explore">Explore</a>
     </nav>
     <span class="live"><i></i><span id="season-badge">Live stats</span></span>
   </header>
@@ -1161,8 +1163,8 @@
 
   <section class="xp" id="xp" hidden>
     <header class="proj-head">
-      <h1>Explore</h1>
-      <p>The long view: stories the numbers tell, the best primes ever, any two shooters side by side, and the records that could fall.</p>
+      <h1 data-edit="explore_title">Explore</h1>
+      <p data-edit="explore_text">The long view: stories the numbers tell, the best primes ever, any two shooters side by side, and the records that could fall.</p>
     </header>
     <nav class="xp-nav" id="xp-nav" aria-label="Explore sections">
       <button type="button" data-panel="stories" aria-current="true">Stories</button>
@@ -1224,8 +1226,8 @@
 
   <section class="xp" id="season" hidden>
     <header class="proj-head">
-      <h1>This season</h1>
-      <p>Where every team and star stands today.</p>
+      <h1 data-edit="season_title">This season</h1>
+      <p data-edit="season_text">Where every team and star stands today.</p>
     </header>
     <nav class="xp-nav" id="sn-nav" aria-label="This season's sections">
       <button type="button" data-panel="standings" aria-current="true">Standings &amp; leaders</button>
@@ -1272,8 +1274,8 @@
 
   <article class="reader" id="story" hidden aria-live="polite"></article>
 
-  <section class="games" id="games" hidden>
-    <h2 class="kicker"><span class="dot"></span>Games
+  <section class="games" id="games" data-home="games" hidden>
+    <h2 class="kicker"><span class="dot"></span><span data-edit="games_title">Games</span>
       <span class="controls">
         <button type="button" class="arrow" id="games-prev" aria-label="Earlier games" aria-controls="games-list">‹</button>
         <button type="button" class="arrow" id="games-next" aria-label="Later games" aria-controls="games-list">›</button>
@@ -1282,28 +1284,28 @@
     <div class="strip" id="games-list" aria-label="Games" aria-roledescription="carousel"></div>
   </section>
 
-  <section class="hero">
-    <h1>Ask the <em>game.</em></h1>
-    <p>Any NBA stat question in plain English: careers, streaks, records, how rare a night was, where a player scores.</p>
+  <section class="hero" data-home="ask">
+    <h1 data-edit="hero_title">Ask the <em>game.</em></h1>
+    <p data-edit="hero_text">Any NBA stat question in plain English: careers, streaks, records, how rare a night was, where a player scores.</p>
     <form id="form">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="search" autocomplete="off" autofocus
              placeholder="How many 30-point games does Luka have against the Lakers?" aria-label="Question">
       <kbd id="q-key" title="Press / to search">/</kbd>
-      <button class="ask" id="go" type="submit">Ask</button>
+      <button class="ask" id="go" type="submit" data-edit="hero_button">Ask</button>
     </form>
     <!-- phones: suggestions to swipe through and tap, in place of the rotating placeholder -->
     <div class="tryrow" id="try" role="group" aria-label="Questions to try" hidden></div>
   </section>
 
-  <section class="week" id="week" hidden>
-    <h2 class="kicker"><span class="dot"></span>Questions of the week</h2>
+  <section class="week" id="week" data-home="questions" hidden>
+    <h2 class="kicker"><span class="dot"></span><span data-edit="questions_title">Questions of the week</span></h2>
     <ul class="week-qs" id="week-qs"></ul>
   </section>
-  <section class="week" id="ed-notes" hidden></section>
+  <section class="week" id="ed-notes" data-home="notes" hidden></section>
 
-  <section class="signals" id="signals" hidden>
-    <h2 class="kicker"><span class="dot"></span><span class="signals-label">From today's headlines</span>
+  <section class="signals" id="signals" data-home="headlines" hidden>
+    <h2 class="kicker"><span class="dot"></span><span class="signals-label" data-edit="headlines_title">From today's headlines</span>
       <span class="controls">
         <button type="button" class="arrow" id="signals-prev" aria-label="Earlier headlines" aria-controls="signals-list">‹</button>
         <button type="button" class="arrow" id="signals-next" aria-label="More headlines" aria-controls="signals-list">›</button>
@@ -1312,8 +1314,8 @@
     <div class="ticker" id="signals-list"></div>
   </section>
 
-  <section class="xp-teaser" id="xp-teaser">
-    <h2 class="kicker"><span class="dot"></span>Stories from the numbers
+  <section class="xp-teaser" id="xp-teaser" data-home="stories">
+    <h2 class="kicker"><span class="dot"></span><span data-edit="stories_title">Stories from the numbers</span>
       <a class="kicker-link" href="/explore" data-xp="stories">All stories →</a></h2>
     <div class="home-stories" id="home-stories"></div>
     <div class="home-tools" id="home-tools"></div>
@@ -1322,8 +1324,8 @@
 
   <section class="result" id="result" aria-live="polite"></section>
 
-  <section class="explore" id="explore">
-    <h2 class="kicker">What you can ask</h2>
+  <section class="explore" id="explore" data-home="examples">
+    <h2 class="kicker"><span data-edit="examples_title">What you can ask</span></h2>
     <div class="tiles" id="examples"></div>
   </section>
 
@@ -2145,7 +2147,8 @@ async function loadSignals() {
     const signals = await res.json();
     if (!Array.isArray(signals) || !signals.length) return;
     const list = $("signals-list");
-    $("signals").querySelector(".signals-label").textContent =
+    const label = $("signals").querySelector(".signals-label");
+    if (!("set" in label.dataset)) label.textContent =      // unless the desk gave it words of its own
       signals[0].source === "reddit" ? "Trending on r/nba" : "Today's headlines, as questions";
     // one card per story, with the questions it became
     // (each question on one card only, so one trade reported by three outlets is one card)
@@ -2414,7 +2417,7 @@ async function loadFindings() {
     el("div", { class: "hs-img" }, f.image
       ? el("img", { src: f.image.src, alt: f.image.alt, loading: "lazy", style: `object-position: ${f.image.position || "50% 20%"}` })
       : storyThumb(f, charts)),
-    el("div", { class: "hs-body" }, el("span", { class: "xc-k" }, f.kicker), el("b", {}, f.title)))));
+    el("div", { class: "hs-body" }, el("span", { class: "xc-k" }, f.kicker, f.article && f.article.date ? el("small", {}, storyDay(f.article.date, { month: "short", day: "numeric" })) : ""), el("b", {}, f.title)))));
   const tool = (title, desc, panel) => el("button", { type: "button", class: "ht-card",
     onclick: () => { showTab("explore", panel); window.scrollTo(0, 0); } }, el("b", {}, title + " →"), el("span", {}, desc));
   $("home-tools").replaceChildren(
@@ -2589,6 +2592,7 @@ function richText(text) {
   return out.filter((x) => x !== "");
 }
 
+const storyDay = (d, o) => new Date(`${d}T12:00`).toLocaleDateString("en-US", o);
 function renderStory(f) {
   const a = f.article;
   const body = el("div", { class: "story-body" });
@@ -2612,6 +2616,7 @@ function renderStory(f) {
     el("h1", {}, f.title),
   ];
   if (a.dek) parts.push(el("p", { class: "dek" }, a.dek));
+  if (a.date) parts.push(el("p", { class: "story-date" }, storyDay(a.date, { month: "long", day: "numeric", year: "numeric" })));
   if (f.image) { const ph = photo(f.image); ph.classList.add("lead-photo"); parts.push(ph); }
   parts.push(body);
   if (a.method && a.method.length) parts.push(el("div", { class: "method-wrap" }, renderMethod(a.method)));
@@ -2646,7 +2651,7 @@ function closeStory(push) {
   document.body.classList.remove("on-story", "on-page");
   $("story").classList.remove("pg", "bx");
   $("story").hidden = true;
-  document.title = "Courtside";
+  document.title = document.querySelector(".brand b").textContent;
   if (push && wasOpen && storyFrom) {
     const back = storyFrom; storyFrom = null;
     showTab("explore", back.split("/")[1] || "stories");
@@ -3459,10 +3464,9 @@ function renderPower(p, open) {
       // teams too close to call share a tier, with a heading where each one starts
       if (tier && (!i || w.teams[i - 1][2] !== tier)) out.push(el("li", { class: "pw-tier" }, el("h3", {}, `Tier ${tier}`), w.tiers ? el("p", {}, w.tiers[tier - 1]) : ""));
       x.rank.textContent = i + 1; x.rec.textContent = record; x.why.textContent = reason || ""; x.why.hidden = !reason; x.n.textContent = strength.toFixed(1);
-      // moved or noted by the editor: the model's place stays in sight
-      const moved = w.editor && w.editor.moves[t], noted = w.editor && w.editor.notes[t];
-      x.ed.hidden = !moved && !noted;
-      x.ed.replaceChildren(...(moved ? [el("b", {}, `Moved by the editor. The model has them ${nth(moved.model)}.`), ` ${moved.why} `] : []), ...(noted ? [el("b", {}, "Editor's note:"), " ", ...richText(noted)] : []));
+      const noted = w.editor && w.editor.notes[t];
+      x.ed.hidden = !noted;
+      x.ed.replaceChildren(...(noted ? [el("b", {}, "Editor's note:"), " ", ...richText(noted)] : []));
       x.move.className = "aw-move" + (d > 0 ? " up" : d < 0 ? " down" : "");
       x.move.textContent = d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : "–";
       x.move.title = was ? `${was} the week before` : "";

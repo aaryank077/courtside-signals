@@ -49,15 +49,15 @@ def _raises(fn, words):
         raise AssertionError(f"should have said: {words}")
 
 
-def test_a_move_keeps_the_models_place_in_sight():
+def test_words_go_up_and_the_order_never_changes():
+    # the move is from before the order was fixed: it counts for nothing
     doc = {"rankings": {"2026-12-28": {"live": {"intro": "Hello.", "moves": [{"team": "MIN", "to": 2, "why": "Healthy."}], "notes": {"LAL": "Watch them."}}}}}
     before = _power()
     out = D.apply(before, doc)
-    assert [t["team"] for t in out["teams"]] == ["SAS", "MIN", "BOS", "LAL", "DEN"] == [r[0] for r in out["weeks"][0]["teams"]]
-    moved = out["teams"][1]
-    assert (moved["rank"], moved["model_rank"], moved["was"], moved["tier"], moved["strength"]) == (2, 5, 5, 1, 52), "its own strength, the tier it lands in"
-    assert out["weeks"][0]["editor"]["moves"] == {"MIN": {"model": 5, "why": "Healthy."}} and out["weeks"][0]["editor"]["notes"] == {"LAL": "Watch them."}
+    assert out["teams"] == before["teams"] and out["weeks"][0]["teams"] == before["weeks"][0]["teams"]
+    assert out["weeks"][0]["editor"] == {"intro": [{"type": "p", "text": "Hello."}], "notes": {"LAL": "Watch them."}}
     assert "editor" not in out["weeks"][1] and before == _power(), "other weeks, and the model's own copy, are left alone"
+    assert "moves" not in D.clean_rankings({"moves": [{"team": "MIN", "to": 1, "why": "x"}]}, True)
 
 
 def test_a_draft_changes_nothing():
@@ -66,22 +66,7 @@ def test_a_draft_changes_nothing():
     assert D.apply(p, {}) is p and D.apply(None, {}) is None
 
 
-def test_tiers_never_go_backwards():
-    model, tier = list("ABCDEF"), dict(zip("ABCDEF", [1, 1, 2, 2, 3, 3]))
-    for moves in ([("F", 1)], [("A", 6)], [("F", 2), ("A", 4)], [("C", 2), ("B", 5)]):
-        moves = [{"team": t, "to": n} for t, n in moves]
-        got = D.tiers_after(model, tier, moves)
-        ranked = D.order(model, moves)
-        assert all(ranked[m["to"] - 1] == m["team"] for m in moves), "each lands where it was put"
-        assert [got[t] for t in ranked] == sorted(got[t] for t in ranked)
-
-
 def test_what_cant_be_published():
-    move = {"moves": [{"team": "MIN", "to": 2, "why": ""}]}
-    assert D.clean_rankings(move, False)["moves"], "a draft may wait for its reason"
-    _raises(lambda: D.clean_rankings(move, True), "Say why the Timberwolves moved")
-    _raises(lambda: D.clean_rankings({"moves": [{"team": "MIN", "to": 2, "why": "a"}, {"team": "DEN", "to": 2, "why": "b"}]}, True), "clash")
-    _raises(lambda: D.clean_rankings({"moves": [{"team": "XXX", "to": 2}]}, False), "needs a team")
     _raises(lambda: D.clean_questions([{"q": f"question {i}"} for i in range(D.QUESTIONS + 1)]), "fits")
     _raises(lambda: D.clean_note({"text": "x", "teams": ["Spurs"]}), "three-letter")
     _raises(lambda: D.clean_note({"text": "x", "starts": "2027-01-02T09:00", "ends": "2027-01-01T09:00"}), "end before")
@@ -148,19 +133,6 @@ def test_losing_access_keeps_what_readers_see():
     s.place.open = gone
     _raises(lambda: s.change(lambda d: d.update(a=2), "two"), "Nothing was changed")
     assert s.doc == {"a": 1}
-
-
-def test_another_servers_moves_are_noticed():
-    hub, told = FakeGitHub(), []
-    here, there = (K.Store(K.GitHubFile("a/b", "t", hub)) for _ in range(2))
-    here.change(lambda d: d.update(rankings={}), "one")
-    here.moved = lambda: told.append(1)
-    there.change(lambda d: d.update(notes=[]), "a note")
-    here.refresh()
-    assert not told, "a note doesn't change any answer"
-    there.change(lambda d: d.update(rankings={"2026-12-28": {}}), "a move")
-    here.refresh()
-    assert told == [1]
 
 
 def test_signing_in():

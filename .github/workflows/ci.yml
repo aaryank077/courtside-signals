@@ -59,6 +59,8 @@ jobs:
         run: python tests/test_scheduled.py && python stories.py
       - name: The editor's desk (sign-in, saving, what readers see, posts)
         run: python tests/test_desk.py
+      - name: What the private desk publishes (stories, headlines, words and look)
+        run: python tests/test_editorial.py
       - name: Season wins and award rankings
         run: python tests/test_season.py
       - name: Team and star pages, next questions, tabs

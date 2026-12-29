@@ -239,30 +239,11 @@ const failed = (e) => $("main").replaceChildren(el("p", { class: "error", style:
 const head = (title, sub, ...side) => el("div", { class: "head" }, el("div", {}, el("h1", {}, title), el("p", { class: "sub" }, sub)), el("div", { class: "btns" }, ...side));
 
 // ---------------------------------------------------------------- rankings
-// the same rules as engine/desk.py `order` and `tiers_after`
-function order(teams, moves) {
-  const to = Object.fromEntries(moves.map((m) => [m.team, m.to])), out = teams.filter((t) => !(t in to));
-  Object.keys(to).sort((a, b) => to[a] - to[b]).forEach((t) => out.splice(to[t] - 1, 0, t));
-  return out;
-}
-function tiers(model, tier, moves) {
-  const moved = new Set(moves.map((m) => m.team)), ranked = order(model, moves), out = {};
-  let last = 0;
-  ranked.forEach((t, i) => {
-    let near = tier[t]; const at = model.indexOf(t);
-    if (moved.has(t) && at !== i) {
-      const x = (i < at ? ranked.slice(i + 1) : ranked.slice(0, i).reverse()).find((k) => !moved.has(k));
-      if (x) near = tier[x];
-    }
-    last = out[t] = Math.max(near || 0, last);
-  });
-  return out;
-}
 async function showRankings() {
   if (!S.rank) {
     loading();
     try { S.rank = (await call("rankings")).rankings; } catch (e) { return failed(e); }
-    if (S.rank) S.edit = structuredClone(S.rank.draft);
+    if (S.rank) S.edit = { intro: S.rank.draft.intro || "", notes: { ...S.rank.draft.notes } };
     if (tab() !== "rankings") return;
   }
   drawRankings();
@@ -271,53 +252,40 @@ function drawRankings() {
   const r = S.rank;
   if (!r) return $("main").replaceChildren(head("Rankings", "The first ranking comes out once every team has played 10 games."));
   const by = Object.fromEntries(r.teams.map((t) => [t.team, t])), model = r.teams.map((t) => t.team), ahead = Object.fromEntries((r.ahead ? r.ahead.teams : []).map((t) => [t.team, t]));
-  const ranked = order(model, S.edit.moves), tier = tiers(model, Object.fromEntries(r.teams.map((t) => [t.team, t.tier])), S.edit.moves);
+  const tier = Object.fromEntries(r.teams.map((t) => [t.team, t.tier]));
   const widest = Math.max(1, ...r.teams.map((t) => Math.max(sum(t.why, 1), sum(t.why, -1))));
   const changed = () => { S.dirty.add("rankings"); drawRankings(); };
 
-  const rows = ranked.flatMap((id, i) => {
-    const t = by[id], a = ahead[id], move = S.edit.moves.find((m) => m.team === id), d = t.was ? t.was - (i + 1) : 0;
-    const li = el("li", { class: move ? "moved" : "" }, el("div", { class: "row" },
+  const rows = model.flatMap((id, i) => {
+    const t = by[id], a = ahead[id], d = t.was ? t.was - (i + 1) : 0;
+    const li = el("li", {}, el("div", { class: "row" },
       el("span", { class: "num" }, String(i + 1)),
       el("span", { class: `move ${tone(d)}`, title: t.was ? `${nth(t.was)} last week` : "" }, d ? `${d > 0 ? "▲" : "▼"} ${Math.abs(d)}` : "–"),
       el("button", { type: "button", class: "team", "aria-expanded": String(S.open === id), onclick: () => { S.open = S.open === id ? null : id; drawRankings(); } }, short(t.name),
-        el("small", {}, t.record, move ? el("span", {}, " ", el("span", { class: "tag" }, `Model: ${nth(t.rank)}`)) : S.edit.notes[id] ? el("span", {}, " ", el("span", { class: "tag" }, "Note")) : "")),
+        el("small", {}, t.record, S.edit.notes[id] ? el("span", {}, " ", el("span", { class: "tag" }, "Note")) : "")),
       el("span", { class: "str" }, t.strength.toFixed(1), el("small", { class: tone(t.change) }, t.change == null ? "" : signed(t.change))),
       bar(t.why, widest),
-      el("span", { class: "next" }, a ? (a.rank === t.rank ? `Still ${nth(a.rank)}` : `${nth(a.rank)} as of today`) : "", a && a.change ? el("span", { class: tone(a.change) }, ` ${signed(a.change)}`) : ""),
-      el("span", { class: "arrows" }, btn("↑", () => shift(id, i, -1), "icon", { disabled: i === 0, "aria-label": `Move the ${short(t.name)} up` }), btn("↓", () => shift(id, i, 1), "icon", { disabled: i === ranked.length - 1, "aria-label": `Move the ${short(t.name)} down` }))));
-    if (S.open === id) li.append(detail(t, a, move, changed));
-    const first = !i || tier[ranked[i - 1]] !== tier[id];
+      el("span", { class: "next" }, a ? (a.rank === t.rank ? `Still ${nth(a.rank)}` : `${nth(a.rank)} as of today`) : "", a && a.change ? el("span", { class: tone(a.change) }, ` ${signed(a.change)}`) : "")));
+    if (S.open === id) li.append(detail(t, a));
+    const first = !i || tier[model[i - 1]] !== tier[id];
     return [first ? el("li", { class: "tier" }, `Tier ${tier[id]}${r.tiers ? `: ${r.tiers[tier[id] - 1]}` : ""}`) : null, li];
   });
-  function shift(id, i, by) {
-    const moves = S.edit.moves, to = i + 1 + by, other = moves.find((m) => m.to === to && m.team !== id), mine = moves.find((m) => m.team === id);
-    if (other) other.to = i + 1;
-    if (mine) mine.to = to; else moves.push({ team: id, to, why: "" });
-    // a move that changes nothing isn't one
-    for (const m of [...moves]) {
-      const rest = moves.filter((x) => x !== m);
-      if (order(model, rest).join() === order(model, moves).join()) moves.splice(moves.indexOf(m), 1);
-    }
-    if (moves.some((m) => m.team === id)) S.open = id;
-    changed();
-  }
 
-  const n = S.edit.moves.length, k = Object.keys(S.edit.notes).length, dirty = S.dirty.has("rankings");
-  const what = [n ? plural(n, "move") : "", k ? plural(k, "team note") : "", S.edit.intro ? "an intro" : ""].filter(Boolean).join(", ") || "No changes to the model's ranking";
-  const same = JSON.stringify(S.edit) === JSON.stringify(r.live);
+  const k = Object.keys(S.edit.notes).length, dirty = S.dirty.has("rankings");
+  const what = [k ? plural(k, "team note") : "", S.edit.intro ? "an intro" : ""].filter(Boolean).join(", ") || "No words of yours";
+  const same = !!r.live && JSON.stringify(S.edit) === JSON.stringify({ intro: r.live.intro, notes: r.live.notes });
   $("main").replaceChildren(
-    head("Rankings", `Week of ${day(r.monday)}. The bars show what moved each team since the week before. Open a team to add a note, or use the arrows to move it.`,
-      n || k || S.edit.intro ? btn("Back to the model's ranking", () => { S.edit = { intro: "", moves: [], notes: {} }; S.open = null; changed(); }) : null),
+    head("Rankings", `Week of ${day(r.monday)}. The bars show what moved each team since the week before. The order is the model's. Open a team to add a note.`,
+      k || S.edit.intro ? btn("Clear the intro and notes", () => { S.edit = { intro: "", notes: {} }; S.open = null; changed(); }) : null),
     r.explained ? "" : el("p", { class: "notice" }, "What moved each team isn't in the data yet. The nightly job adds it: run Actions > Update data on GitHub to get it now."),
     el("label", {}, "Intro ", el("small", {}, "Shown above the ranking. Optional."), el("textarea", { maxlength: S.home.limits.intro, value: S.edit.intro, oninput: (e) => { S.edit.intro = e.target.value; touch(); } })),
     el("p", { class: "legend" }, el("span", {}, el("i", { style: "background:var(--down)" }), "Pulled down"), el("span", {}, el("i", { style: "background:var(--up)" }), "Pushed up"),
       r.ahead ? el("span", {}, `“As of today” counts games through ${day(r.ahead.through)}`) : ""),
     el("ol", { class: "rank" }, ...rows.filter(Boolean)),
     el("div", { class: "dock" }, el("p", { id: "rank-state" }, state()),
-      r.live ? btn("Take down", (e) => busy(e.target, async () => { await call("rankings", { monday: r.monday, take_down: true }); r.live = null; say("Readers see the model's own ranking again."); drawRankings(); })) : null,
-      btn("Save draft", (e) => busy(e.target, () => save(false))), btn(r.live ? "Publish changes" : "Publish", (e) => busy(e.target, () => save(true)), "main", { disabled: same && !dirty || !r.live && !n && !k && !S.edit.intro })));
-  function state() { return `${what}. ${S.dirty.has("rankings") ? "Not saved yet." : same ? "Published." : r.live ? "Saved; readers still see the last version you published." : n || k || S.edit.intro ? "Saved as a draft." : ""}`; }
+      r.live ? btn("Take down", (e) => busy(e.target, async () => { await call("rankings", { monday: r.monday, take_down: true }); r.live = null; say("Your intro and notes are down."); drawRankings(); })) : null,
+      btn("Save draft", (e) => busy(e.target, () => save(false))), btn(r.live ? "Publish changes" : "Publish", (e) => busy(e.target, () => save(true)), "main", { disabled: same && !dirty || !r.live && !k && !S.edit.intro })));
+  function state() { return `${what}. ${S.dirty.has("rankings") ? "Not saved yet." : same ? "Published." : r.live ? "Saved; readers still see the last version you published." : k || S.edit.intro ? "Saved as a draft." : ""}`; }
   function touch() { S.dirty.add("rankings"); $("rank-state").textContent = "Not saved yet."; document.querySelector(".dock .main").disabled = false; }
   S.touch = touch;
   async function save(publish) {
@@ -342,18 +310,15 @@ function bar(why, widest) {
   return box;
 }
 const score = (g) => `${g.won ? "Beat" : "Lost to"} ${g.opp} by ${Math.abs(g.margin)}${g.home ? "" : " away"}`;
-function detail(t, a, move, changed) {
+function detail(t, a) {
   const causes = (title, x, none) => el("div", {}, el("h3", {}, title), x.why.length ? el("table", {}, ...x.why.map((w) => el("tr", {}, el("td", {}, w.cause), el("td", { class: tone(w.points) }, signed(w.points))))) : el("p", { class: "meta" }, none),
     x.games.length ? el("p", { class: "meta", style: "margin-top:6px" }, x.games.map(score).join(". ") + ".") : null);
   return el("div", { class: "open" },
     el("p", { class: "wide" }, el("span", { class: "meta" }, "The page says: "), t.reason || ""),
     causes("What moved them this week", t, t.was ? "Nothing changed by more than a quarter point." : "There's no week before this one."),
     a ? causes("Since Monday", a, "No real change yet.") : el("div"),
-    move ? el("label", { class: "wide" }, `Why you have them ${nth(move.to)} `, el("small", {}, `Readers see this next to “Model: ${nth(t.rank)}”. Needed to publish.`),
-      el("input", { maxlength: S.home.limits.why, value: move.why, oninput: (e) => { move.why = e.target.value; S.touch(); } })) : null,
     el("label", { class: "wide" }, `Note on the ${short(t.name)} `, el("small", {}, "Shown under the team. Optional."),
-      el("textarea", { maxlength: S.home.limits["team note"], value: S.edit.notes[t.team] || "", oninput: (e) => { if (e.target.value.trim()) S.edit.notes[t.team] = e.target.value; else delete S.edit.notes[t.team]; S.touch(); } })),
-    move ? el("div", { class: "wide" }, btn("Put them back where the model has them", () => { S.edit.moves.splice(S.edit.moves.indexOf(move), 1); changed(); }, "quiet")) : null);
+      el("textarea", { maxlength: S.home.limits["team note"], value: S.edit.notes[t.team] || "", oninput: (e) => { if (e.target.value.trim()) S.edit.notes[t.team] = e.target.value; else delete S.edit.notes[t.team]; S.touch(); } })));
 }
 
 // ---------------------------------------------------------------- games

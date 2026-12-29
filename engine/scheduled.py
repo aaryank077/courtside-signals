@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 FOLDER = Path(__file__).resolve().parent.parent / "stories"
 EASTERN = ZoneInfo("America/New_York")
 DAYS = 7                # how long a story stays up without an `until`
-SETTINGS = {"title", "publish", "until", "kicker", "summary", "ask", "big", "small", "teams", "story"}
+SETTINGS = {"title", "publish", "until", "kicker", "summary", "ask", "big", "small", "teams", "date", "story"}
 _cache = {"stamp": None, "stories": []}
 
 
@@ -110,14 +110,21 @@ def read(path):
     for need, there in (("title", s.get("title")), ("a story under the settings", body), ("ask", s.get("ask"))):
         if not there:
             raise StoryError(f"there's no {need}")
+    if s.get("date"):
+        s["date"] = when(s["date"]).date().isoformat()
+    return {**out, "finding": finding(out["id"], s, body)}
+
+
+def finding(id, s, body):
+    """A written story in the shape of the ones the site writes itself. s: its settings; body: its blocks."""
     first = next((b["text"] for b in body if b["type"] == "p"), "")
     summary = s.get("summary") or re.sub(r"\*\*|\[([^\]]*)\]\([^)]*\)", r"\1", first)
-    return {**out, "finding": {
-        "id": out["id"], "kicker": s.get("kicker") or "Story", "title": s["title"], "headline": summary, "detail": summary,
+    return {
+        "id": id, "kicker": s.get("kicker") or "Story", "title": s["title"], "headline": summary, "detail": summary,
         "banner": {"big": s.get("big") or s.get("kicker") or "Story", "small": s.get("small") or summary},
         "ask": s["ask"], "chart": None, "image": None,
         "subjects": [t.strip() for t in s.get("teams", "").split(",") if t.strip()],
-        "article": {"dek": s.get("summary"), "blocks": body, "method": []}}}
+        "article": {"dek": s.get("summary"), "date": s.get("date") or None, "blocks": body, "method": []}}
 
 
 def files():
@@ -144,19 +151,26 @@ def live(story, now):
     return story["publish"] <= now and (story["until"] is None or now < story["until"])
 
 
-def merge(findings, now=None):
-    """The stories to show now: scheduled ones first, newest on top, then the
-    site's own."""
+def merge(findings, now=None, desk=None):
+    """The stories to show now: any the editor features, then scheduled ones, newest
+    on top, then the site's own. desk: what the private desk published (engine/editorial.py);
+    a story of its own takes the place of a file with the same name once it's up."""
+    from engine import editorial
     now = now or datetime.now(EASTERN)
+    desk = editorial.published() if desk is None else desk
+    theirs, choices = desk.get("stories") or [], desk.get("site_stories") or {}
+    begun = {s["id"] for s in theirs if s["publish"] <= now}
     findings = list(findings or [])
     own = {f["id"]: f for f in findings}
     first, moved = [], set()
-    for s in sorted(load(), key=lambda s: s["publish"], reverse=True):
+    for s in sorted([*theirs, *(s for s in load() if s["id"] not in begun)], key=lambda s: s["publish"], reverse=True):
         if "story" in s:
             moved.add(s["story"])
             if live(s, now) and s["story"] in own and own[s["story"]] not in first:
                 first.append(own[s["story"]])
         elif live(s, now):
-            first.append(s["finding"])
+            first.append({**s["finding"], "posted": s["publish"].isoformat()})      # the desk orders its preview by it
             moved.add(s["id"])
-    return first + [f for f in findings if f["id"] not in moved]
+    hide, feature = set(choices.get("hide") or []), choices.get("feature") or []
+    shown = [f for f in first + [f for f in findings if f["id"] not in moved] if f["id"] not in hide]
+    return sorted(shown, key=lambda f: feature.index(f["id"]) if f["id"] in feature else len(feature))

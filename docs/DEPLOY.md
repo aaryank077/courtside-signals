@@ -96,6 +96,7 @@ server reads ESPN itself each morning, with no GitHub job.
 | `COURTSIDE_DB`, `COURTSIDE_SITE_DB` | where the stats, and the visitors' questions, are kept |
 | `COURTSIDE_DESK_PASSWORD` | turns on the editor's desk at `/desk` ([DESK.md](DESK.md)). Unset, there isn't one |
 | `COURTSIDE_DESK_REPO`, `COURTSIDE_DESK_TOKEN` | the private repository the desk saves to, and a token that can write to it. Needed on any host without a disk |
+| `COURTSIDE_EDITORIAL_REPO`, `COURTSIDE_EDITORIAL_TOKEN`, `DESK_API_KEY` | connect the private desk ([DESK.md](DESK.md)). Unset, nothing changes |
 | `ANTHROPIC_API_KEY` | turns on AI answers. Start without it, and set a spending limit with the provider first |
 
 ## What still needs you

@@ -1,0 +1,203 @@
+{
+ "format": 1,
+ "published_at": "2026-12-29T12:00-05:00",
+ "rankings": {
+  "2026-12-28": {
+   "intro": "The top four held their places. Denver didn't: up from 12th to 5th.",
+   "notes": {
+    "DEN": "Four straight wins, by 38, 22, 8 and 23.",
+    "POR": "Lost to the Nets, Celtics, Wizards and Pistons. The Celtics needed three points to do it."
+   }
+  }
+ },
+ "questions": {
+  "2026-12-21": [
+   {
+    "q": "How has Wembanyama played lately?",
+    "why": ""
+   },
+   {
+    "q": "DPOY race",
+    "why": "Three centers are close."
+   }
+  ],
+  "2026-12-28": [
+   {
+    "q": "Rockets vs Lakers key stats",
+    "why": "They play Tuesday. Two of our top four."
+   },
+   {
+    "q": "Trail Blazers last 10 games",
+    "why": "Four straight losses."
+   },
+   {
+    "q": "How many 39-point games does Tyrese Maxey have?",
+    "why": "He scored a season-high 39 on Monday."
+   },
+   {
+    "q": "MVP race",
+    "why": ""
+   }
+  ],
+  "2027-01-04": [
+   {
+    "q": "DPOY race",
+    "why": ""
+   }
+  ]
+ },
+ "notes": [
+  {
+   "id": "c1000003",
+   "title": "Happy New Year",
+   "text": "New rankings on Monday, January 4.",
+   "where": "home",
+   "teams": [],
+   "starts": "2027-01-01T08:00:00-05:00",
+   "ends": "2027-01-04T09:00:00-05:00"
+  },
+  {
+   "id": "c1000002",
+   "title": "",
+   "text": "**Rockets and Lakers tonight.** Two of our top four, and only 1.4 apart in strength.",
+   "where": "home",
+   "teams": [
+    "HOU",
+    "LAL"
+   ],
+   "starts": "2026-12-29T11:00:00-05:00",
+   "ends": "2026-12-30T01:00:00-05:00"
+  },
+  {
+   "id": "c1000001",
+   "title": "What the arrows mean",
+   "text": "An arrow shows how many places a team moved **since last Monday**. The order comes from our model, and nobody can change it by hand.",
+   "where": "rankings",
+   "teams": [],
+   "starts": "2026-12-28T10:30:00-05:00",
+   "ends": null
+  }
+ ],
+ "stories": [
+  {
+   "id": "january-games",
+   "title": "Five games to circle in January",
+   "kicker": "Looking ahead",
+   "date": "2027-01-02",
+   "summary": "The ones most likely to change the top of the rankings.",
+   "big": "5 games",
+   "small": "Between teams in our top ten",
+   "text": "Celtics at Lakers is the first.\n\nThis is a sample story for the desk's demo.",
+   "ask": "What are the Celtics good at?",
+   "teams": [
+    "BOS",
+    "LAL"
+   ],
+   "publish": "2027-01-02T09:00:00-05:00",
+   "until": "2027-01-09T09:00:00-05:00"
+  },
+  {
+   "id": "hornets-8-2",
+   "title": "The Hornets are 8-2. Can they keep it up?",
+   "kicker": "This season",
+   "date": "2026-12-29",
+   "summary": "Charlotte has won four straight and is up to 21st. Here's who they beat.",
+   "big": "8-2",
+   "small": "Hornets over their last 10 games",
+   "text": "The Hornets won four in a row last week: by 11 over the 76ers, by 15 over the Magic, by 4 over the Hawks and by 6 over the Heat. All four of those teams have winning records.\n\n## The week\n\n| Opponent | Result |\n|---|---|\n| 76ers | Won by 11 |\n| Magic | Won by 15 |\n| Hawks | Won by 4 |\n| Heat | Won by 6 |\n\nThey're still 13-18, so the ranking moved them up only two places. What helped most:\n\n- **Record.** It added 0.7 to their strength.\n- **Scoring margin.** It added 0.6.\n\nThis is a sample story for the desk's demo.",
+   "ask": "Hornets last 10 games",
+   "teams": [
+    "CHA"
+   ],
+   "publish": "2026-12-29T09:00:00-05:00",
+   "until": null
+  }
+ ],
+ "site_stories": {
+  "hide": [
+   "no_three",
+   "celtics-streak"
+  ],
+  "feature": [
+   "expansion"
+  ]
+ },
+ "headlines": {
+  "hidden": [
+   {
+    "title": "Sacramento plays Philadelphia on home skid",
+    "url": ""
+   }
+  ],
+  "pinned": [
+   {
+    "title": "Lakers receive positive Luka Doncic injury update",
+    "url": "https://example.com/luka",
+    "outlet": "Yahoo Sports",
+    "questions": [
+     "Luka Dončić last 5 games"
+    ],
+    "until": "2026-12-31T11:00-05:00"
+   }
+  ],
+  "fixed": [
+   {
+    "title": "Booker scores 32, Suns hold off Curry-less Warriors",
+    "was": "Devin Booker career high in points",
+    "now": "Devin Booker last 5 games"
+   }
+  ]
+ },
+ "site": {
+  "text": {
+   "hero_title": "Ask the *numbers.*",
+   "brand": "Courtside & Co",
+   "stories_title": "Good <b>reads</b>"
+  },
+  "style": {
+   "hero_title": {
+    "font": "playfair",
+    "size": "larger",
+    "highlight": "color"
+   },
+   "hero_text": {
+    "color": "ink"
+   }
+  },
+  "look": {
+   "accent": "#1d2f5e",
+   "body_font": "inter",
+   "paper": "white"
+  },
+  "sections": [
+   {
+    "id": "ask",
+    "show": true
+   },
+   {
+    "id": "questions",
+    "show": true
+   },
+   {
+    "id": "notes",
+    "show": true
+   },
+   {
+    "id": "stories",
+    "show": true
+   },
+   {
+    "id": "headlines",
+    "show": true
+   },
+   {
+    "id": "examples",
+    "show": true
+   },
+   {
+    "id": "games",
+    "show": false
+   }
+  ]
+ }
+}

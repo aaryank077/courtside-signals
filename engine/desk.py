@@ -1,12 +1,11 @@
-"""What the editor adds to the site: changes and notes on the week's power rankings,
+"""What the editor adds to the site: an intro and notes on the week's power rankings,
 the questions of the week, and short notes. The desk (/desk) writes it, this file
 checks it and puts it on the page.
 
-The model's ranking is never overwritten. A team the editor moved says so on the
-page, with the model's place and the reason, and the weekly log (playoff_model.log)
-keeps the model's own order, so its record stays the model's.
+The ranking's order is the model's and can't be changed here or anywhere else: only words
+are added around it.
 
-    rankings[monday]   {draft, live, at}     intro, moves [{team, to, why}], notes {team: text}
+    rankings[monday]   {draft, live, at}     intro, notes {team: text}
     questions[monday]  {draft, live, at}     [{q, why}]
     notes              [{id, title, text, where, teams, starts, ends, status}]
     posts              [{id, url, site, author, text, questions, ...}]   (engine/desk_room.py)
@@ -53,84 +52,36 @@ def _week(value):
 # ---------------------------------------------------------------- the rankings
 
 def clean_rankings(given, publishing):
-    moves, notes = [], {}
-    for m in given.get("moves") or []:
-        team, to = m.get("team"), m.get("to")
-        if team not in TEAMS or not isinstance(to, int) or not 1 <= to <= 30:
-            raise DeskError("A move needs a team and a place from 1 to 30.")
-        why = _text(m.get("why"), "why")
-        if publishing and not why:
-            raise DeskError(f"Say why the {_nick(team)} moved. Readers see the reason next to the model's place.")
-        moves.append({"team": team, "to": to, "why": why})
-    if len({m["team"] for m in moves}) < len(moves) or len({m["to"] for m in moves}) < len(moves):
-        raise DeskError("Two moves clash: each needs its own team and its own place.")
+    """The words around the ranking. Its order is the model's, and nothing here changes it."""
+    notes = {}
     for team, text in (given.get("notes") or {}).items():
         text = _text(text, "team note")
         if team in TEAMS and text:
             notes[team] = text
-    return {"intro": _text(given.get("intro"), "intro"), "moves": moves, "notes": notes}
+    return {"intro": _text(given.get("intro"), "intro"), "notes": notes}
 
 
-def _nick(team):
-    from engine.next_questions import nick
-    return nick(team)
-
-
-def order(teams, moves):
-    """Team codes, best first, with the moved ones in their places and the rest in the model's order."""
-    to = {m["team"]: m["to"] for m in moves if m["team"] in teams}
-    out = [t for t in teams if t not in to]
-    for t in sorted(to, key=to.get):
-        out.insert(to[t] - 1, t)
-    return out
+def shown():
+    """What readers get: the private desk's file once there is one (engine/editorial.py), else what's saved here."""
+    from engine import editorial
+    return editorial.published() or STORE.get()
 
 
 def apply(power, doc=None):
-    """The power rankings as readers see them: the published weeks' moves and notes added.
-    Returns the same object when there's nothing to add."""
-    saved = ((STORE.get() if doc is None else doc).get("rankings") or {})
+    """The power rankings as readers see them: the published weeks' intro and team notes
+    added, the order and every number as they were. Returns the same object when there's nothing to add."""
+    saved = ((shown() if doc is None else doc).get("rankings") or {})
     if not power or not power.get("teams"):
         return power
     live = {m: w["live"] for m, w in saved.items() if w.get("live")}
-    if not live or not any(w["monday"] in live for w in power.get("weeks") or []):
+    if not any(w["monday"] in live for w in power.get("weeks") or []):
         return power
-    weeks = [_edited(w, live[w["monday"]]) if w["monday"] in live else w for w in power["weeks"]]
-    top = weeks[0]
-    rank = {row[0]: i for i, row in enumerate(top["teams"], 1)}
-    tier = {row[0]: row[2] for row in top["teams"]}
-    was = {row[0]: i for i, row in enumerate(weeks[1]["teams"], 1)} if len(weeks) > 1 else {}
-    teams = sorted(({**t, "rank": rank[t["team"]], "tier": tier[t["team"]], "was": was.get(t["team"]),
-                     **({"model_rank": t["rank"]} if rank[t["team"]] != t["rank"] else {})} for t in power["teams"]), key=lambda t: t["rank"])
-    return {**power, "teams": teams, "weeks": weeks}
+    return {**power, "weeks": [_noted(w, live[w["monday"]]) if w["monday"] in live else w for w in power["weeks"]]}
 
 
-def edited():
-    """Whether any week's rankings have published changes."""
-    return any(w.get("live") for w in (STORE.get().get("rankings") or {}).values())
-
-
-def _edited(week, e):
-    rows = {r[0]: r for r in week["teams"]}
-    model = [r[0] for r in week["teams"]]
-    ranked = order(model, e["moves"])
-    tier = tiers_after(model, {t: rows[t][2] for t in model}, e["moves"])
-    place = {t: i for i, t in enumerate(model, 1)}
-    said = {m["team"]: {"model": place[m["team"]], "why": m["why"]} for m in e["moves"] if m["team"] in place and place[m["team"]] != m["to"]}
-    return {**week, "teams": [[t, rows[t][1], tier[t], *rows[t][3:]] for t in ranked],
-            "editor": {"intro": S.blocks(e["intro"]) if e["intro"] else [], "moves": said, "notes": e["notes"]}}
-
-
-def tiers_after(model, tier, moves):
-    """{team: tier} once the moves are made. Teams that weren't moved keep theirs."""
-    moved, ranked = {m["team"] for m in moves}, order(model, moves)
-    place, out, last = {t: i for i, t in enumerate(model)}, {}, 0
-    for i, t in enumerate(ranked):
-        near = tier[t]
-        if t in moved and place[t] != i:
-            side = ranked[i + 1:] if i < place[t] else ranked[:i][::-1]
-            near = next((tier[x] for x in side if x not in moved), near)
-        last = out[t] = max(near or 0, last)
-    return out
+def _noted(week, e):
+    # a move saved before the order was fixed counts for nothing
+    return {**week, "editor": {"intro": S.blocks(e["intro"]) if e.get("intro") else [], "notes": e.get("notes") or {}}}
 
 
 # ---------------------------------------------------------------- questions and notes
@@ -178,10 +129,10 @@ def note_state(n, at=None):
 
 def public(doc=None, at=None):
     """What readers get besides the rankings: this week's questions, and the notes that are up."""
-    doc, at = STORE.get() if doc is None else doc, at or now()
+    doc, at = shown() if doc is None else doc, at or now()
     notes = [n for n in doc.get("notes") or [] if note_state(n, at) == "live"]
     week = (doc.get("questions") or {}).get(monday(at)) or {}
-    return {"questions": week.get("live") or [],
+    return {**({"published_at": doc["published_at"]} if doc.get("published_at") else {}), "questions": week.get("live") or [],
             "notes": [{"id": n["id"], "title": n["title"], "blocks": S.blocks(n["text"]), "where": n["where"], "teams": n["teams"], "at": n["starts"]}
                       for n in sorted(notes, key=lambda n: n["starts"], reverse=True)]}
 

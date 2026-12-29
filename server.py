@@ -31,10 +31,13 @@ Routes:
     GET /api/editorial     JSON: this week's questions and the editor's notes (engine/desk.py)
     GET /desk              the editor's desk (web/desk.html), only with COURTSIDE_DESK_PASSWORD set
     GET, POST /api/desk/...  JSON: what the desk reads and saves, once signed in
+    POST /api/internal/check, /api/internal/questions   JSON: for the private desk (courtside-desk),
+                           only with "Authorization: Bearer <DESK_API_KEY>"; a 404 for anyone else
 """
 
 import gzip
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -60,7 +63,7 @@ if os.environ.get("RENDER"):
     for _name, _value in RENDER_SETTINGS.items():
         os.environ.setdefault(_name, _value)
 
-from engine import dbsync, desk, desk_store, memory, popular, prepared, scheduled
+from engine import dbsync, desk, desk_store, editorial, memory, popular, prepared, scheduled
 from engine.fetch import no_network
 from engine.handlers import plain_season
 from engine.llm_sql import MODEL, ask_hybrid, llm_available, llm_usable
@@ -288,7 +291,7 @@ def _while_loading(path, question=None):
             if data is not None:
                 return 200, (_soon(data) if path == "/api/previews" else
                              scheduled.merge(data) if path == "/api/findings" else
-                             _with_desk(data) if path == "/api/projections" else data)
+                             _with_desk(data) if path == "/api/projections" else editorial.headlines(data))
         name = path.rsplit("/", 1)[1]
         if name in ("standings", "shot_players", "primes", "pages") and name in _LEADERS_CACHE:
             return 200, _LEADERS_CACHE[name][1]
@@ -360,25 +363,15 @@ def _get_projections():
 
 
 def _with_desk(projections):
-    """The projections with the editor's published changes to the power rankings."""
+    """The projections with the editor's intro and notes on the power rankings."""
     power = (projections or {}).get("power")
     shown = desk.apply(power)
     return projections if shown is power else {**projections, "power": shown}
 
 
-def _team_with_desk(body):
-    """A team's page with its place in the rankings as readers see them."""
-    if not body.get("power"):
-        return body
-    power = (SNAPSHOTS["projections"].data or {}).get("power")
-    shown = desk.apply(power)
-    row = None if shown is power else next((t for t in shown["teams"] if t["team"] == body.get("team")), None)
-    return {**body, "power": {**body["power"], "rank": row["rank"]}} if row else body
-
-
 def _get_signals(sort="hot", limit=25):
     if (sort, limit) == ("hot", 25):
-        return SNAPSHOTS["signals"].get(wait=20) or []
+        return editorial.headlines(SNAPSHOTS["signals"].get(wait=20) or [])
     return _build_signals(sort=sort, limit=limit)  # other views aren't on the home page
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -514,7 +507,6 @@ def _workers():
 
 
 MEMO = prepared.Memo()
-desk_store.STORE.moved = MEMO.clear          # another server published: answers here name the old places
 _work = threading.BoundedSemaphore(_workers())
 
 
@@ -526,8 +518,6 @@ def answer(question, visitor=None):
     if page and _has_page(page):        # the page itself is worked out when it's opened
         return {"question": question, "category": "page", "source": "rules", "page": page}
     body = prepared.lookup(handlers.DB_PATH, question) if dbsync.URL else None
-    if body and body.get("category") == "power_rankings" and desk.edited():
-        body = None                     # the daily job doesn't know what the editor moved
     if body and _added["games"] and body.get("category") not in NIGHTLY:
         body = None                     # from before tonight's games
     body = body or MEMO.get(question)
@@ -699,8 +689,6 @@ def desk_save(what, given):
                     if not desk_read("check", {"q": [str(x.get("q") or "")]})["ok"]:
                         raise desk_store.DeskError(f"The site can't answer \u201c{x.get('q')}\u201d. Change it or take it out.")
             out = desk.save_week(what, given, publish)
-        if what == "rankings":
-            MEMO.clear()                # answers about the rankings name places
         return out
     if what == "notes":
         n = desk.save_note(given, publish)
@@ -712,6 +700,34 @@ def desk_save(what, given):
         desk.delete(given.get("kind"), given.get("id"))
         return {"ok": True}
     return None
+
+
+def desk_ask(what, given):
+    """The private desk's two questions, or None if there's no such thing. Rules only:
+    no AI, and nothing here counts as a visitor asking."""
+    from engine import desk_room as R, handlers, pages
+    if what == "questions":
+        text = str(given.get("text") or "")[:2000].strip()
+        questions, teams, players = R.questions_from(text.split("\n")[0][:300], text, _context()) if text else ([], [], [])
+        return {"questions": questions, "teams": teams, "players": players}
+    if what != "check":
+        return None
+    q = re.sub(r"\s+", " ", str(given.get("q") or "")).strip()[:desk.LIMITS["question"]]
+    if not q or not R.answerable(q):
+        return {"ok": False, "error": "The site can't answer that as written. Try naming the player or team and the stat."}
+    page = pages.named(q)
+    if page and _has_page(page):
+        return {"ok": True, "q": q, "answer": f"Opens the page for {q}."}
+    body = (prepared.lookup(handlers.DB_PATH, q) if dbsync.URL else None) or MEMO.get(q)
+    if not body:
+        with _work:
+            try:
+                body = rules_json(q, ask(q))
+            finally:
+                memory.trim()
+    if body.get("source") != "rules" or body.get("category") == "unknown":
+        return {"ok": False, "error": body.get("answer") or "The site can't answer that."}
+    return {"ok": True, "q": q, "answer": body["answer"]}
 
 
 PLACES = re.compile(r"/(team|player|box|game|story|season|explore|leaders|projections)(/[^/]*)?/?$")     # the page's own addresses
@@ -772,7 +788,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not body:
                     return self._json(404, {"error": "There's no page for that."})
             if ready:
-                return self._json(200, {**(_team_with_desk(ready[1]) if kind == "team" else ready[1]), "slug": pages.address(kind, key, known[1] if known else None)})
+                return self._json(200, {**ready[1], "slug": pages.address(kind, key, known[1] if known else None)})
         if url.path.startswith("/api/") and url.path != "/api/live" and not dbsync.ready.is_set():
             asked = (parse_qs(url.query).get("q") or [""])[0].strip()[:300]
             status, body = _while_loading(url.path, asked)
@@ -1039,7 +1055,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             path = urlparse(self.path).path
             origin = self.headers.get("Origin")
-            if not path.startswith("/api/desk/"):
+            internal = path.startswith("/api/internal/") and self._from_desk()
+            if not path.startswith("/api/desk/") and not internal:
                 return self._json(404, {"error": "There's nothing there."})
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 return self._json(403, {"error": "That came from another site."})
@@ -1057,6 +1074,11 @@ class Handler(SimpleHTTPRequestHandler):
                 given = None
             if not isinstance(given, dict):
                 return self._json(400, {"error": "That couldn't be read."})
+            if internal:
+                if not dbsync.ready.is_set():
+                    return self._json(503, {"error": "Courtside is loading its stats. Try again in a few seconds."}, headers={"Retry-After": "3"})
+                body = desk_ask(path.removeprefix("/api/internal/"), given)
+                return self._json(200, body, headers={"Cache-Control": "no-store"}) if body else self._json(404, {"error": "There's nothing there."})
             self._desk(path.removeprefix("/api/desk/"), given=given)
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -1065,14 +1087,24 @@ class Handler(SimpleHTTPRequestHandler):
             if not self._replied:
                 self._json(500, {"error": "Something went wrong saving that."})
 
+    def _from_desk(self):
+        key = (os.environ.get("DESK_API_KEY") or "").strip()
+        given = self.headers.get("Authorization") or ""
+        return len(key) >= 20 and hmac.compare_digest(given.encode(), f"Bearer {key}".encode())
+
     def _page(self):
         """The search page, gzipped once per change: not every host compresses it.
         A browser that already has this version is told so, and downloads nothing."""
         file = WEB_DIR / "index.html"
-        at = file.stat().st_mtime_ns
+        site = editorial.published().get("site")        # its words, look and order, when the desk has changed them
+        at = (file.stat().st_mtime_ns, json.dumps(site))
         page = dict(_PAGE)
         if page.get("at") != at:
             body = file.read_bytes()
+            try:
+                body = editorial.page(body.decode(), site).encode()
+            except Exception:                           # the page always loads, with its own words at worst
+                traceback.print_exc()
             page = {"at": at, "body": body, "gzip": gzip.compress(body, 9), "tag": f'W/"{hashlib.sha256(body).hexdigest()[:16]}"'}
             _PAGE.update(page)
         self._replied = True
@@ -1135,6 +1167,7 @@ def main():
     host = sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else "127.0.0.1"
     server = ThreadingHTTPServer((host, port), Handler)
     desk_store.STORE.get()              # read what the editor saved before the first visitor asks
+    editorial.READER.get()
     if dbsync.URL:
         from engine import handlers
         dbsync.start(handlers.DB_PATH, _new_database, _new_home)

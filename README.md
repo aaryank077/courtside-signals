@@ -184,8 +184,7 @@ So each week's ranking is saved next to the earlier model's and the standings', 
 playoffs, which none of them has seen. Teams too close to call share a tier, and each team gets a sentence
 saying what put it there.
 
-**When the editor disagrees.** A team can be moved by hand from the [desk](docs/DESK.md). The page then says so, with
-the model's place and the reason. The weekly record above only ever keeps the model's own order.
+**Nobody moves a team by hand.** The [desk](docs/DESK.md) can add an intro and notes, and the order stays the model's.
 
 The code: `engine/playoff_model.py` (the model), `engine/power.py` (measuring teams, testing and the weekly
 ranking) and `engine/power_words.py` (the sentences and tiers).

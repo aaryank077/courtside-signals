@@ -113,7 +113,6 @@ class Store:
     def __init__(self, place):
         self.place, self.doc, self.version = place, {}, None
         self.at, self.loaded = 0.0, False
-        self.moved = lambda: None       # called when the rankings' changes aren't what they were (server.py)
         self.lock, self.checking = threading.RLock(), threading.Lock()
 
     def refresh(self):
@@ -123,10 +122,7 @@ class Store:
                 # GitHub also says "not found" when the token has lost access: keep the last copy
                 raise OSError("GitHub says there's nothing there any more")
             if got is not None:
-                old = self.doc.get("rankings")
                 self.doc, self.version = got
-                if self.doc.get("rankings") != old:
-                    self.moved()
             self.at, self.loaded = time.time(), True
 
     def get(self):

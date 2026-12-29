@@ -19,6 +19,7 @@ leaves at its end time, both US Eastern.
 |---|---|
 | `title`, `publish`, `ask` | needed. `ask` is the question on the button at the end, and the site has to be able to answer it |
 | `until` | when it leaves. Without one, 7 days after `publish`; `never` keeps it |
+| `date` | `2026-12-29`: shown under the title and on the card. Without one, no date shows |
 | `kicker` | the small label above the title |
 | `summary` | the sentence under the title |
 | `big`, `small` | the number on the card, and what it means |

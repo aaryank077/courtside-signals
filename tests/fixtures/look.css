@@ -1,0 +1,6 @@
+:root { --body: "Inter", "Segoe UI", sans-serif; --label: "Inter", "Segoe UI", sans-serif; }
+@media not all and (prefers-color-scheme: dark) { :root { --bg: #ffffff; --raised: #f7f7f6; --row-alt: #f7f7f6; --border: #e3e3e0; --accent: #1d2f5e; --accent-soft: #e8eaef; } }
+@media (prefers-color-scheme: dark) { :root { --accent: #9da6ba; --accent-soft: #272e2f; } }
+html [data-edit="hero_title"][data-edit] { font-family: "Playfair Display", Georgia, serif; font-size: calc(clamp(44px, 7.5vw, 80px) * 1.2); }
+html [data-edit="hero_title"][data-edit] em { font-style: normal; color: var(--accent); }
+html [data-edit="hero_text"][data-edit] { color: var(--text); }
