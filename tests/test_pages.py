@@ -105,6 +105,20 @@ def test_a_name_alone_is_a_page():
         assert named(q) is None, (q, named(q))
 
 
+def test_readable_addresses():
+    import server
+    from engine import pages
+    known = {"teams": [], "stars": [[203999, "Nikola Jokić", "DEN"], [1641705, "Victor Wembanyama", "SAS"]]}
+    assert pages.address("player", "203999", known) == "nikola-jokic" and pages.address("team", "POR") == "trail-blazers" and pages.address("team", "PHI") == "76ers"
+    assert pages.find("player", "victor-wembanyama", known) == "1641705" == pages.find("player", "1641705", known)
+    assert pages.find("team", "celtics") == "BOS" == pages.find("team", "bos") and pages.find("player", "nobody-here", known) == ""
+    assert len(pages._teams()) == 30
+    for path in ("/player/victor-wembanyama", "/team/celtics", "/season", "/season/power", "/explore/shots", "/story/expansion", "/box/0022600459"):
+        assert server.PLACES.match(path), path
+    for path in ("/api/player", "/img/x.png", "/player/a/b", "/seasons", "/../server.py"):
+        assert not server.PLACES.match(path), path
+
+
 def test_the_tabs():
     nav = PAGE[PAGE.index('<nav class="tabs"'):]
     assert [t for t in ("ask", "season", "explore", "leaders") if f'data-tab="{t}"' in nav[:nav.index("</nav>")]] == ["ask", "season", "explore"]

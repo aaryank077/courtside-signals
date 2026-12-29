@@ -10,6 +10,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 os.environ["COURTSIDE_OFFLINE"] = "1"
@@ -152,6 +153,51 @@ def test_partly_stored_game_is_completed():
     conn.execute("DELETE FROM games WHERE player_name = 'Jayson Tatum'")
     n, _ = _refresh(conn, events, {"a": _box(40, 30)}, f"{Y}-11-20")
     assert n == 1 and conn.execute("SELECT COUNT(*) FROM games").fetchone() == (2,)
+
+
+def test_a_finished_game_is_added_at_once():
+    """engine/fresh.py: a final goes in without the daily job, whole or not at all."""
+    from engine import fresh
+    path = Path(tempfile.mkdtemp()) / "c.db"
+    conn = sqlite3.connect(path)
+    _schedule(conn, [("0022600001", f"{Y}-11-01"), ("0022600002", f"{Y}-11-10"), ("0022600003", f"{Y}-11-11")])
+    _refresh(conn, [_event("a", f"{Y}-11-01", 40, 30), _event("b", f"{Y}-11-10", state="pre", completed=False)], {"a": _box(40, 30)}, f"{Y}-11-05")
+    live = [{"home": "LAL", "away": "BOS", "state": "post", "start": f"{Y}-11-11T00:30Z"}]
+    lakers = frozenset(("LAL", "BOS"))
+    old = boxscores._get, fresh._today
+    fresh._today, box = (lambda: f"{Y}-11-10"), _box(20, 11)
+    fresh._tried.clear()
+    boxscores._get = lambda url: {"events": [_event("b", f"{Y}-11-10", 20, 26)]} if "scoreboard" in url else box
+    try:
+        assert fresh.pending(conn) == set(), "tonight's game isn't over by the schedule alone"
+        assert fresh.pending(conn, live) == {(f"{Y}-11-10", lakers)}
+        # the box score doesn't add up yet: nothing changes, and it's asked again soon
+        assert fresh.add(path, fresh.pending(conn, live))["games"] == 0
+        assert fresh.pending(conn, live) == set() and 5 <= fresh.retry_in(conn, live) <= fresh.SOON
+        assert fresh.pending(conn, live, now=time.time() + fresh.SOON + 1)
+        box = _box(20, 26)
+        # a failure halfway leaves every table as it was
+        update, boxscores.update_leaders = boxscores.update_leaders, lambda *a: 1 / 0
+        try:
+            fresh.add(path, {(f"{Y}-11-10", lakers)})
+            raise AssertionError("it should have failed")
+        except ZeroDivisionError:
+            pass
+        finally:
+            boxscores.update_leaders = update
+        assert conn.execute("SELECT COUNT(*) FROM games").fetchone() == (2,) and conn.execute("SELECT gp FROM league_stats").fetchall() == [(1,), (1,)]
+        got = fresh.add(path, {(f"{Y}-11-10", lakers)})
+        assert got["games"] == 1 and got["teams"] == {"LAL", "BOS"} and 1629029 in got["players"], got
+        assert conn.execute("SELECT w, l, pts FROM league_stats WHERE player_id = 1629029").fetchone() == (1, 1, 60)
+        assert conn.execute("SELECT status, home_score FROM schedule WHERE game_id = '0022600002'").fetchone() == (3, 20)
+        assert conn.execute("SELECT COUNT(*) FROM game_extras").fetchone()[0] <= 2
+        assert fresh.pending(conn, live) == set() and fresh.retry_in(conn, live) is None
+        # asleep overnight: the next day it's missing by the schedule
+        fresh._today = lambda: f"{Y}-11-12"
+        assert fresh.missing(conn) == {(f"{Y}-11-11", lakers)}
+    finally:
+        boxscores._get, fresh._today = old
+        fresh._tried.clear()
 
 
 def test_moved_and_unknown_games():

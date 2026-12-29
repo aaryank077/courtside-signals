@@ -146,6 +146,60 @@ def _forget():
             f.cache_clear()
 
 
+NIGHTLY = {"power_rankings", "award_race", "season_wins"}    # too slow to work out again after every game
+_added = {"games": 0}       # games this server added itself since the database arrived (engine/fresh.py)
+
+
+def _pending(live=None):
+    """Whether finished games are waiting to be added. Without `live`, by what's already known."""
+    from engine import fresh, live as L
+    if no_network() or not dbsync.ready.is_set():
+        return False
+    with _db() as conn:
+        return bool(fresh.pending(conn, L._cache["games"] if live is None else live))
+
+
+def _catch_up():
+    """Add the finished games that are missing, then drop only what they changed.
+    One at a time: whoever asks meanwhile waits for the same update."""
+    from engine import fresh, handlers, live as L, roster, team_facts
+    done = 0
+    if no_network() or not dbsync.ready.is_set():
+        return {"added": 0, "retry": None}
+    with fresh.lock:
+        live = L.scores()
+        with _db() as conn:
+            wanted = fresh.pending(conn, live)
+        if wanted:
+            try:
+                got = fresh.add(handlers.DB_PATH, wanted)
+            except Exception:
+                traceback.print_exc()
+                got = {"games": 0}
+            done = got["games"]
+        if done:
+            try:
+                fresh.injuries(handlers.DB_PATH)
+            except Exception:
+                traceback.print_exc()
+            _added["games"] += done
+            changed = {("page", "player", str(p)) for p in got["players"]}
+            for k in list(_LEADERS_CACHE):
+                # kept: what the nightly models said, careers' prime seasons, and pages of players who didn't play
+                if k in ("context", "shot_players", "primes", "pages", "home_status") or isinstance(k, tuple) and k[:2] == ("page", "player") and k not in changed:
+                    continue
+                _LEADERS_CACHE.pop(k, None)
+            MEMO.clear()
+            handlers._COACH_CACHE.clear()
+            roster._cache.update(ts=0.0, current=None)
+            with _db() as conn:
+                team_facts.box(conn)            # the one slow read, before anyone waits on it
+            memory.trim()
+            print(f"  [fresh] added {done} finished games", flush=True)
+        with _db() as conn:
+            return {"added": done, "retry": fresh.retry_in(conn, live)}
+
+
 FOREVER = float("inf")      # built with the data, so good until the data changes
 
 
@@ -175,6 +229,7 @@ def _new_database():
     """After a published database is swapped in (engine/dbsync.py)."""
     from engine import handlers
     _forget()
+    _added["games"] = 0
     _adopt(handlers.DB_PATH)
     memory.release()
     # ready for the first answer's follow-ups, rather than worked out while someone waits
@@ -252,12 +307,10 @@ def _status():
         known = _LEADERS_CACHE.get("home_status")
         return {"ready": False, "data_through": known[1]["data_through"] if known else None, "behind": False}
     hit = _LEADERS_CACHE.get("status")
-    if hit and time.time() - hit[0] < 600:
-        return hit[1]
-    with _db() as conn:
-        body = {"ready": True, "data_through": refresh.data_through(conn), "behind": refresh.behind(conn)}
-    _LEADERS_CACHE["status"] = (time.time(), body)
-    return body
+    if not hit or time.time() - hit[0] > 600:
+        with _db() as conn:
+            hit = _LEADERS_CACHE["status"] = (time.time(), {"ready": True, "data_through": refresh.data_through(conn), "behind": refresh.behind(conn)})
+    return {**hit[1], "pending": _pending()}
 
 
 PREVIEW_DAYS = 2        # shown on the home page
@@ -451,6 +504,8 @@ def answer(question, visitor=None):
     if page and _has_page(page):        # the page itself is worked out when it's opened
         return {"question": question, "category": "page", "source": "rules", "page": page}
     body = prepared.lookup(handlers.DB_PATH, question) if dbsync.URL else None
+    if body and _added["games"] and body.get("category") not in NIGHTLY:
+        body = None                     # from before tonight's games
     body = body or MEMO.get(question)
     if body is None:
         with _work:
@@ -566,6 +621,9 @@ def answer_json(question, visitor=None):
             "truncated": result.get("truncated", False)}
 
 
+PLACES = re.compile(r"/(team|player|box|game|story|season|explore|leaders|projections)(/[^/]*)?/?$")     # the page's own addresses
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
@@ -574,7 +632,7 @@ class Handler(SimpleHTTPRequestHandler):
         # the page itself is always rechecked (a changed index.html shows up on a
         # plain reload); images and logos can be cached
         path = urlparse(self.path).path
-        if path == "/" or path.endswith(".html"):
+        if path == "/" or path.endswith(".html") or PLACES.match(path):
             self.send_header("Cache-Control", "no-cache")
         elif path.startswith("/img/"):
             self.send_header("Cache-Control", "public, max-age=86400")
@@ -594,7 +652,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _route(self):
         url = urlparse(self.path)
-        if url.path in ("/", "/index.html"):
+        if url.path in ("/", "/index.html") or PLACES.match(url.path):
             return self._page()
         if url.path == "/api/status":
             return self._json(200, _status())
@@ -605,13 +663,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, COMPARED[pair])
         if url.path in ("/api/team", "/api/player"):
             kind, key = url.path[5:], (parse_qs(url.query).get("id") or [""])[0].strip()
-            key = key.upper() if kind == "team" else key
+            from engine import pages
+            known = _LEADERS_CACHE.get("pages") if not dbsync.ready.is_set() else (0, _page_index())
+            key = pages.find(kind, key, known[1] if known else None)
             ready = _LEADERS_CACHE.get(("page", kind, key))         # the daily job's, while the database loads
             if not ready and dbsync.ready.is_set():
                 body = _page_of(kind, key) if kind == "team" or key.isdigit() else None
-                return self._json(200, body) if body else self._json(404, {"error": "There's no page for that."})
+                ready = (0, body) if body else None
+                if not body:
+                    return self._json(404, {"error": "There's no page for that."})
             if ready:
-                return self._json(200, ready[1])
+                return self._json(200, {**ready[1], "slug": pages.address(kind, key, known[1] if known else None)})
         if url.path.startswith("/api/") and url.path != "/api/live" and not dbsync.ready.is_set():
             asked = (parse_qs(url.query).get("q") or [""])[0].strip()[:300]
             status, body = _while_loading(url.path, asked)
@@ -743,7 +805,11 @@ class Handler(SimpleHTTPRequestHandler):
 
         if url.path == "/api/live":
             from engine import live
-            return self._json(200, {"games": live.scores()})
+            games = live.scores()
+            return self._json(200, {"games": games, "pending": _pending(games)})
+
+        if url.path == "/api/catchup":
+            return self._json(200, _catch_up())
 
         if url.path == "/api/preview":
             gid = (parse_qs(url.query).get("id") or [""])[0].removeprefix("game-")

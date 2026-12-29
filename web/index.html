@@ -790,7 +790,7 @@
   .lb-live.up { color: var(--accent); }
   @keyframes livepulse { 50% { opacity: .35; } }
   @media (prefers-reduced-motion: reduce) { .lb-live i { animation: none; } }
-  @media (max-width: 640px) { .lb-live small { display: none; } }
+  @media (max-width: 640px) { .lb-live small { display: none; } .lb-conf .who { flex-wrap: wrap; row-gap: 2px; } .lb-live { margin-left: 32px; } }
   .lb-points { margin-bottom: 26px; }
   .lb-points ol { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 28px; }
   @media (max-width: 640px) { .lb-points ol { columns: 1; } }
@@ -1123,8 +1123,8 @@
     </a>
     <nav class="tabs" aria-label="Sections">
       <a href="/" data-tab="ask" aria-current="page">Ask</a>
-      <a href="#season" data-tab="season">This season</a>
-      <a href="#explore" data-tab="explore">Explore</a>
+      <a href="/season" data-tab="season">This season</a>
+      <a href="/explore" data-tab="explore">Explore</a>
     </nav>
     <span class="live"><i></i><span id="season-badge">Live stats</span></span>
   </header>
@@ -1279,7 +1279,7 @@
 
   <section class="xp-teaser" id="xp-teaser">
     <h2 class="kicker"><span class="dot"></span>Stories from the numbers
-      <a class="kicker-link" href="#explore" data-xp="stories">All stories →</a></h2>
+      <a class="kicker-link" href="/explore" data-xp="stories">All stories →</a></h2>
     <div class="home-stories" id="home-stories"></div>
     <div class="home-tools" id="home-tools"></div>
   </section>
@@ -1938,24 +1938,13 @@ function renderHistory() {
     el("li", {}, el("button", { type: "button", onclick: () => askQuestion(h) }, h))));
 }
 
-// The address is either a question (/?q=...) or a place (/#explore/shots), never both:
-// moving to a tab, story or page drops the question, and coming back to Ask restores it.
-let answerFor = null;   // the question whose answer is on the Ask tab
-function address(hash) {
-  const url = new URL(location);
-  url.hash = hash;
-  if (hash || !answerFor) url.searchParams.delete("q");
-  else url.searchParams.set("q", answerFor);
-  return url;
-}
-
 async function askQuestion(q, from = null) {
   q = q.trim();
   if (!q) return;
   askedNow.add(q.toLowerCase());
   input.value = q;
   storyFrom = null;
-  if (location.hash || !$("story").hidden) showTab("ask");   // asked from a story, page or tool: answers show on Ask
+  if (here() || !$("story").hidden) showTab("ask");   // asked from a story, page or tool: answers show on Ask
   // a name on its own goes to a page: then this answer, and its address, are still there on Back
   const before = { nodes: [...result.childNodes], answered: document.body.classList.contains("answered"), url: location.href, answerFor };
   go.disabled = true;
@@ -2002,6 +1991,18 @@ async function askQuestion(q, from = null) {
   }
 }
 
+// The address is either a question (/?q=...) or a place (/team/celtics, /player/victor-wembanyama,
+// /season/power), never both: moving to a tab, story or page drops the question, and coming back to
+// Ask restores it. Inside the page a place is written "#team/BOS", as links were before; those still open.
+let answerFor = null;   // the question whose answer is on the Ask tab
+function here() {
+  if (location.hash.length > 1) return location.hash;
+  return location.pathname === "/" ? "" : "#" + decodeURIComponent(location.pathname.slice(1)) + location.search;
+}
+const address = (place) => (place ? "/" + place.slice(1) : answerFor ? "/?" + new URLSearchParams({ q: answerFor }) : "/");
+function visit(place, state = null) {
+  window.history.pushState(state, "", address(place));
+}
 function history_replace(url) {
   try { window.history.replaceState(window.history.state, "", url); } catch {}
 }
@@ -2064,6 +2065,7 @@ async function showStatus() {
   }
   document.querySelector(".live").classList.toggle("behind", !!s.behind);
   if (!s.ready) setTimeout(showStatus, 3000);
+  else if (s.pending) catchUp();
 }
 showStatus();
 fetch("/api/popular").then((r) => r.ok ? r.json() : null).then((d) => {
@@ -2080,7 +2082,7 @@ fetch("/api/popular").then((r) => r.ok ? r.json() : null).then((d) => {
 syncKeyHint();
 
 const initial = new URLSearchParams(location.search).get("q");
-if (initial && !location.hash) askQuestion(initial);   // an older link with both opens the place
+if (initial && !here()) askQuestion(initial);   // an older link with both opens the place
 
 async function loadSignals() {
   try {
@@ -2572,13 +2574,13 @@ async function openStory(id, push = true) {
   if (!f) { closeStory(false); return; }
   stopRotation();
   renderStory(f);
-  storyFrom = location.hash.startsWith("#explore") ? location.hash : storyFrom;
+  storyFrom = here().startsWith("#explore") ? here().split("?")[0] : storyFrom;
   document.body.classList.remove("on-proj");
   for (const host of Object.values(HOSTS)) $(host).hidden = true;
   document.body.classList.add("on-story");
   $("story").hidden = false;
   document.title = `${f.title} · Courtside`;
-  if (push && location.hash !== `#story/${id}`) window.history.pushState(null, "", address(`#story/${id}`));
+  if (push && here() !== `#story/${id}`) visit(`#story/${id}`);
   window.scrollTo(0, 0);
   $("story").querySelector("h1").setAttribute("tabindex", "-1");
   $("story").querySelector("h1").focus({ preventScroll: true });
@@ -2596,8 +2598,7 @@ function closeStory(push) {
     showTab("explore", back.split("/")[1] || "stories");
     return;
   }
-  if (push && /^#(story|game|team|player|box)\//.test(location.hash))
-    window.history.pushState(null, "", address(""));
+  if (push && /^#(story|game|team|player|box)\//.test(here())) visit("");
 }
 
 // ---------------------------------------------------------------- next games
@@ -2656,7 +2657,7 @@ async function openGame(id, push = true) {
   document.body.classList.add("on-story");
   $("story").hidden = false;
   document.title = `${g.title} · Courtside`;
-  if (push && location.hash !== `#game/${id}`) window.history.pushState(null, "", address(`#game/${id}`));
+  if (push && here() !== `#game/${id}`) visit(`#game/${id}`);
   window.scrollTo(0, 0);
   $("story").querySelector("h1").setAttribute("tabindex", "-1");
   $("story").querySelector("h1").focus({ preventScroll: true });
@@ -2702,7 +2703,7 @@ async function addResults(games) {
   list.append(...done.filter((g) => !shown.has(g.game_id)).map((g) => {
     const side = (t, o) => el("span", { class: "side" + (t.score > o.score ? " lead" : "") }, teamLogo(t.abbr, 20), el("b", {}, t.abbr), el("span", { class: "score" }, String(t.score)));
     const tops = [g.away, g.home].filter((t) => t.top).map((t) => `${t.top[0]} ${t.top[1]}`);
-    return el("div", { class: "game is-final", role: "group", "data-start": g.start_utc, "aria-label": `${g.away.abbr} ${g.away.score}, ${g.home.abbr} ${g.home.score}, final` },
+    return el("div", { class: "game is-final result", role: "group", "data-start": g.start_utc, "aria-label": `${g.away.abbr} ${g.away.score}, ${g.home.abbr} ${g.home.score}, final` },
       el("div", { class: "top" }, el("div", { class: "teams" }, side(g.away, g.home), side(g.home, g.away)),
         el("span", { class: "when" }, `Final · ${new Date(`${g.day}T12:00`).toLocaleDateString([], { weekday: "short" })}`)),
       tops.length ? el("p", { class: "top-line" }, `Top scorers: ${tops.join(", ")}`) : null,
@@ -2821,11 +2822,30 @@ function applyLive(scores) {
     rank(a) - rank(b) || Date.parse(a.dataset.start || "") - Date.parse(b.dataset.start || ""));
   if (cards.some((c, i) => c !== list.children[i])) { list.append(...cards); list.scrollLeft = 0; }
 }
+// A game just ended: the server adds it to the stats (engine/fresh.py), then what's on
+// screen is read again. Asked once at a time; a box score still being filled in is tried again.
+let catching = null, catchTries = 0;
+function catchUp() {
+  catching ||= fetch("/api/catchup").then((r) => (r.ok ? r.json() : null)).catch(() => null).then((r) => {
+    catching = null;
+    if (r && r.added) { catchTries = 0; showNewStats(); }
+    if (r && r.retry && ++catchTries < 12) setTimeout(catchUp, r.retry * 1000);
+  });
+}
+async function showNewStats() {
+  showStatus();
+  lbTopLoaded = false; lbCache.clear(); LB.drawn = null;
+  if (!$("season").hidden && !$("leaders").hidden) loadLeaders();
+  if (reload && document.body.classList.contains("on-page")) reload();
+  document.querySelectorAll("#games-list .result").forEach((c) => c.remove());
+  addResults(await loadPreviewsData() || []);
+}
 async function pollLive() {
   clearTimeout(liveTimer);
   if (document.hidden || !document.querySelector("[data-key]")) return;
   const data = await fetch("/api/live").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   applyLive(data && data.games);
+  if (data && data.pending) catchUp();
   const wait = nextLook(data && data.games, [...document.querySelectorAll("[data-key][data-start]:not(.is-final)")].map((c) => c.dataset.start));
   if (wait) liveTimer = setTimeout(pollLive, wait);
 }
@@ -3154,7 +3174,7 @@ async function scRun(push = true) {
     return;
   }
   out.replaceChildren(renderShotCompare(body));
-  if (push && location.hash.startsWith("#explore/shots")) history_replace(address(`#explore/shots?${q}`));
+  if (push && here().startsWith("#explore/shots")) history_replace(address(`#explore/shots?${q}`));
 }
 
 const SC_IDEAS = [["Stephen Curry", "2015-16", "Klay Thompson", "2015-16"], ["Cooper Flagg", "2026-27", "LeBron James", "2004-05"],
@@ -3176,8 +3196,8 @@ async function loadShotTool() {
   $("sc-ideas").replaceChildren(el("span", {}, "Try"), ...SC_IDEAS.filter((i) => find(i[0]) && find(i[2]) && scHas(find(i[0]), i[1]) && scHas(find(i[2]), i[3])).map((i) =>
     el("button", { type: "button", onclick: () => { if (pick(i)) scRun(); } },
        `${i[0].split(" ").pop()} ${i[1] === "career" ? "career" : "'" + i[1].slice(5)} vs ${i[2].split(" ").pop()} ${i[3] === "career" ? "career" : "'" + i[3].slice(5)}`)));
-  // a shared link (#explore/shots?a=..&as=..&b=..&bs=..) or the first idea
-  const qs = new URLSearchParams(location.hash.split("?")[1] || "");
+  // a shared link (/explore/shots?a=..&as=..&b=..&bs=..) or the first idea
+  const qs = new URLSearchParams(here().split("?")[1] || "");
   const byId = (id) => SC.players.find((p) => String(p[0]) === id);
   if (qs.get("a") && qs.get("b") && byId(qs.get("a")) && byId(qs.get("b"))) {
     a.choose(byId(qs.get("a")), qs.get("as")); b.choose(byId(qs.get("b")), qs.get("bs"));
@@ -3466,8 +3486,7 @@ function showTab(name, panel) {
     if (at[name] !== PANELS[name][0]) hash += `/${at[name]}`;
   }
   // a section's own state rides after "?" (a shot comparison's players): keep it
-  if (location.hash !== hash && !(hash && location.hash.startsWith(hash + "?")))
-    window.history.pushState(null, "", address(hash));
+  if (here() !== hash && !(hash && here().startsWith(hash + "?"))) visit(hash);
 }
 function showPanel(tab, panel) {
   at[tab] = panel;
@@ -3495,7 +3514,7 @@ document.querySelectorAll("[data-xp]").forEach((a) => a.addEventListener("click"
 }));
 
 // ---------------------------------------------------------------- team and star pages
-// #team/SAS and #player/1641705 (engine/pages.py), in the same reading view as stories.
+// /team/spurs and /player/victor-wembanyama (engine/pages.py), in the same reading view as stories.
 let pageIndex = null;
 function getPageIndex() {
   pageIndex ||= fetch("/api/pages").then((r) => (r.ok ? r.json() : null)).catch(() => null).then((d) => { if (!d) pageIndex = null; return d; });
@@ -3545,14 +3564,17 @@ function renderPlayer(p) {
   const last = p.name.replace(/ (Jr\.|Sr\.|II|III|IV)$/, "").split(" ").pop();
   return [el("div", { class: "pg-head" }, p.team ? teamLogo(p.team, 72) : null, el("div", {}, el("h1", {}, p.name),
       el("p", { class: "pg-sub" }, p.active && p.team ? el("button", { type: "button", class: "link", onclick: () => openPage("team", p.team) }, `${p.team} page`) : "Retired", p.age ? ` · ${p.age} years old` : "", ` · ${p.span}`))),
-    p.injury ? el("p", { class: "pg-alert" }, el("b", {}, "Out"), `${p.injury.part || "Injury"}${p.injury.returns ? `, expected back around ${new Date(p.injury.returns + "T12:00").toLocaleDateString("en-US", { month: "long", day: "numeric" })}` : ""}`) : null,
+    p.injury ? el("p", { class: "pg-alert" }, el("b", {}, p.injury.status === "Out" ? "Out" : "Day-to-day"), `${p.injury.part || "Injury"}${p.injury.returns ? `, expected back around ${new Date(p.injury.returns + "T12:00").toLocaleDateString("en-US", { month: "long", day: "numeric" })}` : ""}`) : null,
     p.line.length ? el("div", { class: "pg-stats" }, ...p.line.map((f) => el("div", {}, el("b", {}, f.value), el("span", {}, f.name, f.rank && f.rank <= 100 ? el("em", {}, ` · ${nth(f.rank)}`) : ""))))
       : el("div", { class: "pg-stats" }, ...[["Points", "pts"], ["Rebounds", "reb"], ["Assists", "ast"]].filter(([, k]) => p.averages[k] != null).map(([n, k]) => el("div", {}, el("b", {}, p.averages[k].toFixed(1)), el("span", {}, `${n}, career`))), el("div", {}, el("b", {}, p.games.toLocaleString()), el("span", {}, "Games"))),
     p.awards && p.awards.length ? el("div", { class: "pg-cards" }, ...p.awards.map((a) => el("button", { type: "button", onclick: () => { showTab("season", "awards"); window.scrollTo(0, 0); } },
-      el("span", {}, `${a.id === "dpoy" ? "DPOY" : a.name} ranking`), el("b", {}, `${nth(a.rank)}${a.points == null ? "" : `, ${a.points.toFixed(1)} points`}`)))) : null,
+      el("span", {}, `${a.id === "dpoy" ? "DPOY" : a.name} ranking`), el("b", {}, nth(a.rank))))) : null,
     p.ask && p.ask.length ? el("h2", {}, `Ask about ${last}`) : null, p.ask && p.ask.length ? nextList(p.ask) : null,
     p.last.length ? el("h2", {}, "Last games") : null, p.last.length ? table(["Date", "Opponent", "", "PTS", "REB", "AST", "FG", "3PT"], p.last.map((g) => el("tr", {}, el("td", {}, g.id ? el("button", { type: "button", class: "link", onclick: () => openPage("box", g.id) }, g.date) : g.date), el("td", {}, `${g.home ? "vs" : "at"} ${g.opp}`),
       el("td", {}, el("span", { class: g.won ? "w" : "x" }, g.won ? "W" : "L")), ...[g.pts, g.reb, g.ast, g.fg, g.fg3].map((v) => el("td", {}, String(v)))))) : null,
+    p.missed && p.missed.length ? el("h2", {}, "Injuries and games missed") : null,
+    p.missed && p.missed.length ? table(["Season", "Played", "Missed", "Most in a row"], p.missed.map((m) => el("tr", {}, el("td", {}, m.season), el("td", {}, `${m.gp} of ${m.of}`), el("td", {}, String(m.missed)), el("td", {}, m.row ? String(m.row) : "–")))) : null,
+    p.missed && p.missed.length ? el("p", { class: "pg-sub" }, "Missed for any reason: injury, rest or suspension. ", el("button", { type: "button", class: "link", onclick: () => askFrom(`${p.name} injury history`) }, "Every season")) : null,
     p.honors.length ? el("h2", {}, "Honors") : null, p.honors.length ? el("ul", { class: "pg-honors" }, ...p.honors.map((h) => el("li", {}, el("b", {}, h.years.length > 1 ? `${h.name} ×${h.years.length}` : h.name), el("span", {}, h.years.join(", "))))) : null,
     el("div", { class: "pg-two" },
       el("div", {}, el("h2", {}, "Career highs"), table(["", "High", "Game"], p.highs.map((h) => el("tr", {}, el("td", {}, h.name), el("td", {}, el("b", {}, String(h.value))), el("td", {}, h.text))))),
@@ -3596,8 +3618,10 @@ function renderBox(g) {
 }
 
 let boxTimer = null;
+let reload = null;          // draws the open page again, in place
 async function openPage(kind, id, push = true) {
-  const box = $("story"), hash = `#${kind}/${id}`;
+  const box = $("story");
+  let hash = `#${kind}/${id}`;
   stopRotation();
   closeStory(false);
   document.body.classList.remove("on-proj");
@@ -3608,16 +3632,30 @@ async function openPage(kind, id, push = true) {
   box.classList.toggle("bx", kind === "box");
   clearTimeout(boxTimer);
   document.body.classList.add("on-page");
-  if (push && location.hash !== hash) window.history.pushState({ inside: true }, "", address(hash));
+  if (push && here() !== hash) visit(hash, { inside: true });
   const inside = window.history.state && window.history.state.inside;
   const back = el("button", { type: "button", class: "back", onclick: () => (inside ? window.history.back() : showTab("ask")) }, inside ? "← Back" : "← Back to Courtside");
   box.replaceChildren(back, el("p", { class: "status" }, "Loading…"));
   window.scrollTo(0, 0);
   const d = await fetch(`/api/${kind}?id=${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (location.hash !== hash) return;                 // they've moved on
+  if (here() !== hash) return;                 // they've moved on
+  if (d && d.slug && d.slug !== id) {          // the readable address, however they got here
+    hash = `#${kind}/${d.slug}`;
+    window.history.replaceState(window.history.state, "", address(hash));
+  }
   if (!d) { box.replaceChildren(back, el("p", { class: "status" }, "Couldn't open that page. Try again in a moment.")); return; }
   const draw = (x) => box.replaceChildren(back, ...(kind === "team" ? renderTeam(x) : kind === "box" ? renderBox(x) : renderPlayer(x)).filter(Boolean));
+  const redraw = (x) => {   // keep each table scrolled where it was
+    const at = [...box.querySelectorAll(".pg-table")].map((t) => t.scrollLeft);
+    draw(x);
+    box.querySelectorAll(".pg-table").forEach((t, i) => { t.scrollLeft = at[i] || 0; });
+  };
   draw(d);
+  reload = kind === "box" ? null : async () => {
+    if (here() !== hash) return;
+    const x = await fetch(`/api/${kind}?id=${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (x && here() === hash) redraw(x);
+  };
   document.title = `${kind === "box" ? `${d.away.abbr} at ${d.home.abbr}` : d.name} · Courtside`;
   if (kind === "box") {
     // a live game keeps itself current while it's open; one about to start waits for tip-off
@@ -3625,14 +3663,10 @@ async function openPage(kind, id, push = true) {
       const wait = g.state === "in" ? 20000 : g.state === "pre" ? Math.min(Math.max(60000, Date.parse(g.start || "") - Date.now()), 6 * 3600e3) : null;
       if (!wait) return;
       boxTimer = setTimeout(async () => {
-        if (location.hash !== hash) return;
+        if (here() !== hash) return;
         const x = document.hidden ? null : await fetch(`/api/box?id=${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        if (location.hash !== hash) return;
-        if (x) {            // keep each table scrolled where it was
-          const at = [...box.querySelectorAll(".pg-table")].map((t) => t.scrollLeft);
-          draw(x);
-          box.querySelectorAll(".pg-table").forEach((t, i) => { t.scrollLeft = at[i] || 0; });
-        }
+        if (here() !== hash) return;
+        if (x) redraw(x);
         again(x || g);
       }, wait);
     };
@@ -3644,8 +3678,9 @@ async function openPage(kind, id, push = true) {
 }
 
 function routeFromHash() {
-  const h = location.hash, q = (new URLSearchParams(location.search).get("q") || "").trim();
-  if (h && q) history_replace(address(h));
+  // a link from before addresses were readable: open it, and show the new one
+  if (location.hash.length > 1) window.history.replaceState(window.history.state, "", address(location.hash));
+  const h = here(), q = h ? "" : (new URLSearchParams(location.search).get("q") || "").trim();
   if (h.startsWith("#story/")) openStory(h.slice(7), false);
   else if (h.startsWith("#game/")) openGame(h.slice(6), false);
   else if (h === "#projections") showTab("explore", "projections");
@@ -3739,6 +3774,7 @@ async function lbLive() {
   clearTimeout(lbLiveTimer);
   if (document.hidden || $("season").hidden || $("leaders").hidden) return;
   const data = await fetch("/api/live").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (data && data.pending) catchUp();
   const live = {};
   for (const g of (data && data.games) || []) {
     if (g.state !== "in") continue;
@@ -4107,7 +4143,7 @@ document.querySelectorAll(".tabs a").forEach((a) => a.addEventListener("click", 
   window.scrollTo(0, 0);
 }));
 window.addEventListener("popstate", routeFromHash);
-if (location.hash) routeFromHash();
+if (here()) routeFromHash();
 </script>
 </body>
 </html>

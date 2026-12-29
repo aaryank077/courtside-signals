@@ -41,6 +41,36 @@ def update(conn, today=None):
     return len(rows)
 
 
+def _phrase(part):
+    p = part.lower()
+    if not p or "not injury" in p or p in ("rest", "personal", "suspension", "undisclosed", "other"):
+        return ""
+    return " with an illness" if p == "illness" else f" with {'an' if p[0] in 'aeiou' else 'a'} {p}{'' if p == 'concussion' else ' injury'}"
+
+
+def standing(conn, name, on):
+    """A player's place on the stored report as of day `on`: "is out with a knee
+    injury, expected back around Dec 30". "" when he isn't on it, None when
+    there's no report recent enough to say."""
+    try:
+        rows = conn.execute("SELECT player, status, returns, part, updated FROM injury_report").fetchall()
+    except Exception:
+        return None
+    on = pd.Timestamp(on)
+    if not rows or (on - pd.Timestamp(rows[0][4])).days > STALE:
+        return None
+    for player, status, returns, part, _ in rows:
+        if key(player) != key(name):
+            continue
+        if status != "Out":
+            return "is day-to-day" + _phrase(part) if status == "Day-To-Day" else ""
+        back = pd.Timestamp(returns) if returns else None
+        end = pd.Timestamp(year=on.year + (on.month >= 9), month=7, day=1)
+        when = "" if back is None or back < on else " for the season" if back >= end else f", expected back around {back.strftime('%b')} {back.day}"
+        return f"is out{when}{_phrase(part)}" if when == " for the season" else f"is out{_phrase(part)}{when}"
+    return ""
+
+
 def out_for_playoffs(conn, year, on):
     """Names (as advanced.key) not due back before the playoffs of the season
     that started in `year`. `on`: the day being ranked, to ignore an old report."""

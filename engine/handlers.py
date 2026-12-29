@@ -1610,9 +1610,9 @@ def availability(params):
     longest stretch out and whether he's out now. Games missed for any reason
     (injury, rest, suspension), from box scores.
 
-    params: player.
+    params: player, now (start with where he stands on the injury report).
     """
-    from engine import champions
+    from engine import champions, injuries
     player, df = _player_games(params)
     df = df.assign(date=pd.to_datetime(df["game_date"]), team=df["matchup"].str[:3])
     with _connect() as conn:
@@ -1625,6 +1625,7 @@ def availability(params):
             raise QueryError("Games missed needs every team's schedule. "
                              "Run: venv/bin/python seed.py --teams") from e
         names = champions.team_names(conn)
+        today = injuries.standing(conn, player["full_name"], pd.Timestamp.now(tz="America/New_York").strftime("%Y-%m-%d"))
     tg["date"] = _dates(tg["game_date"])
     rows, current_out = [], None
     for season, g in df.groupby("season", sort=True):
@@ -1745,6 +1746,14 @@ def availability(params):
                 analysis.append(f"That includes {r['longest_out']} straight from {fmt(r['_span'][0])} to {fmt(r['_span'][1])}.")
         else:
             answer = f"{first} has played all {r['team_games']} of the {team} games this season."
+    if today and params.get("now"):
+        if answer:
+            analysis.insert(0, answer.replace(first, "He", 1))
+        answer = f"{first} {today}."
+    elif today:
+        analysis.insert(0, f"He {today}.")
+    elif today == "" and params.get("now") and len(cur):
+        analysis.insert(0, "He isn't on the injury report.")
     past = table[table["season"] != CURRENT_SEASON]
     if "retired" in past:
         past = past[~past["retired"].fillna(False).astype(bool)]
@@ -1752,7 +1761,7 @@ def availability(params):
         total, sched = int(past["missed"].sum()), int(past["team_games"].sum())
         line = f"missed {total:,} of his teams' {sched:,} games"
         if answer:
-            analysis.append(f"Before this season he {line}, {total / sched:.0%}.")
+            analysis.append(f"{'Before this season he' if len(cur) else 'He'} {line}, {total / sched:.0%}.")
         else:
             answer = f"{first} {line}."
             analysis.append(f"That's {total / sched:.0%}.")
