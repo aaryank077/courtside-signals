@@ -80,7 +80,8 @@ search. *Explore* is everything to browse, one section at a time with its own
 link: Stories (`#explore`), Shot comparison (`#explore/shots`, with the two
 players in the link), Best primes (`#explore/primes`), How rare?
 (`#explore/rarity`), Young players (`#explore/young`) and Projections
-(`#explore/projections`; old `#projections` links land there). *Leaders* is
+(`#explore/projections`; old `#projections` links land there). An address is a
+question (`/?q=...`) or a place (`/#explore/shots`), never both. *Leaders* is
 tables: standings, the scoring race and any stat ranked.
 
 **Shot comparison** (`engine/shots.py` `compare`, `/api/shot_compare`): any two

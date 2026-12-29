@@ -118,6 +118,15 @@ def test_the_tabs():
     assert 'name === "leaders"' in PAGE and 'panel === "power" || panel === "awards"' in PAGE
 
 
+def test_address_is_a_question_or_a_place_never_both():
+    # a bare "#explore" keeps the old ?q= in front of it: every address goes through address()
+    import re
+    calls = [line for line in PAGE.splitlines() if re.search(r"(push|replace)State\(", line)]
+    assert calls
+    for line in calls:
+        assert "address(" in line or '"", url)' in line, line.strip()
+
+
 if __name__ == "__main__":
     import traceback
     failed = 0

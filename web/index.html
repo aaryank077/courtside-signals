@@ -1938,14 +1938,26 @@ function renderHistory() {
     el("li", {}, el("button", { type: "button", onclick: () => askQuestion(h) }, h))));
 }
 
+// The address is either a question (/?q=...) or a place (/#explore/shots), never both:
+// moving to a tab, story or page drops the question, and coming back to Ask restores it.
+let answerFor = null;   // the question whose answer is on the Ask tab
+function address(hash) {
+  const url = new URL(location);
+  url.hash = hash;
+  if (hash || !answerFor) url.searchParams.delete("q");
+  else url.searchParams.set("q", answerFor);
+  return url;
+}
+
 async function askQuestion(q, from = null) {
   q = q.trim();
   if (!q) return;
   askedNow.add(q.toLowerCase());
   input.value = q;
-  if (!$("story").hidden) closeStory(true);            // asked from a team's or player's page
+  storyFrom = null;
+  if (location.hash || !$("story").hidden) showTab("ask");   // asked from a story, page or tool: answers show on Ask
   // a name on its own goes to a page: then this answer, and its address, are still there on Back
-  const before = { nodes: [...result.childNodes], answered: document.body.classList.contains("answered"), url: location.href };
+  const before = { nodes: [...result.childNodes], answered: document.body.classList.contains("answered"), url: location.href, answerFor };
   go.disabled = true;
   document.body.classList.add("answered");
   const ball = svg("svg", { class: "spinner", viewBox: "0 0 24 24" });
@@ -1956,9 +1968,8 @@ async function askQuestion(q, from = null) {
   const say = (text) => status.lastChild.replaceWith(el("span", {}, text));
   const slow = setTimeout(() => say("Still working. This one isn't prepared ahead, so it can take a few seconds…"), 2500);
 
-  const url = new URL(location);
-  url.searchParams.set("q", q);
-  history_replace(url);
+  answerFor = q;
+  history_replace(address(""));
 
   try {
     let res = await fetch("/api/ask?q=" + encodeURIComponent(q));
@@ -1974,6 +1985,7 @@ async function askQuestion(q, from = null) {
       const was = new URL(before.url);
       if (!before.answered) was.searchParams.delete("q");
       history_replace(was);
+      answerFor = before.answerFor;
       result.replaceChildren(...before.nodes);
       document.body.classList.toggle("answered", before.answered);
       remember(q);
@@ -1991,7 +2003,7 @@ async function askQuestion(q, from = null) {
 }
 
 function history_replace(url) {
-  try { window.history.replaceState(null, "", url); } catch {}
+  try { window.history.replaceState(window.history.state, "", url); } catch {}
 }
 
 form.addEventListener("submit", (e) => { e.preventDefault(); askQuestion(input.value); });
@@ -2068,7 +2080,7 @@ fetch("/api/popular").then((r) => r.ok ? r.json() : null).then((d) => {
 syncKeyHint();
 
 const initial = new URLSearchParams(location.search).get("q");
-if (initial) askQuestion(initial);
+if (initial && !location.hash) askQuestion(initial);   // an older link with both opens the place
 
 async function loadSignals() {
   try {
@@ -2547,7 +2559,7 @@ function renderStory(f) {
   if (f.image) { const ph = photo(f.image); ph.classList.add("lead-photo"); parts.push(ph); }
   parts.push(body);
   if (a.method && a.method.length) parts.push(el("div", { class: "method-wrap" }, renderMethod(a.method)));
-  parts.push(el("button", { type: "button", class: "explore-btn ask-more", onclick: () => { closeStory(true); askQuestion(f.ask); } },
+  parts.push(el("button", { type: "button", class: "explore-btn ask-more", onclick: () => { askQuestion(f.ask); } },
                 `Ask: ${f.ask} →`));
   $("story").replaceChildren(...parts);
   const m = $("story").querySelector(".method");
@@ -2566,7 +2578,7 @@ async function openStory(id, push = true) {
   document.body.classList.add("on-story");
   $("story").hidden = false;
   document.title = `${f.title} · Courtside`;
-  if (push && location.hash !== `#story/${id}`) window.history.pushState(null, "", `#story/${id}`);
+  if (push && location.hash !== `#story/${id}`) window.history.pushState(null, "", address(`#story/${id}`));
   window.scrollTo(0, 0);
   $("story").querySelector("h1").setAttribute("tabindex", "-1");
   $("story").querySelector("h1").focus({ preventScroll: true });
@@ -2585,7 +2597,7 @@ function closeStory(push) {
     return;
   }
   if (push && /^#(story|game|team|player|box)\//.test(location.hash))
-    window.history.pushState(null, "", location.pathname + location.search);
+    window.history.pushState(null, "", address(""));
 }
 
 // ---------------------------------------------------------------- next games
@@ -2626,7 +2638,7 @@ function renderGame(g) {
     g.edge ? el("div", {}, el("h2", { class: "gq-title" }, "Key to this game"), el("p", { class: "edge" }, g.edge)) : "",
     el("h2", { class: "gq-title" }, "Ask about this game"),
     el("div", { class: "gqs" }, ...(g.questions || []).map((q) =>
-      el("button", { type: "button", class: "q", onclick: () => { closeStory(true); askQuestion(q, { kind: "game", label: g.title, questions: g.questions || [], after: null }); } }, q + " →"))));
+      el("button", { type: "button", class: "q", onclick: () => { askQuestion(q, { kind: "game", label: g.title, questions: g.questions || [], after: null }); } }, q + " →"))));
 }
 
 async function openGame(id, push = true) {
@@ -2644,7 +2656,7 @@ async function openGame(id, push = true) {
   document.body.classList.add("on-story");
   $("story").hidden = false;
   document.title = `${g.title} · Courtside`;
-  if (push && location.hash !== `#game/${id}`) window.history.pushState(null, "", `#game/${id}`);
+  if (push && location.hash !== `#game/${id}`) window.history.pushState(null, "", address(`#game/${id}`));
   window.scrollTo(0, 0);
   $("story").querySelector("h1").setAttribute("tabindex", "-1");
   $("story").querySelector("h1").focus({ preventScroll: true });
@@ -3142,7 +3154,7 @@ async function scRun(push = true) {
     return;
   }
   out.replaceChildren(renderShotCompare(body));
-  if (push) window.history.replaceState(null, "", `#explore/shots?${q}`);
+  if (push && location.hash.startsWith("#explore/shots")) history_replace(address(`#explore/shots?${q}`));
 }
 
 const SC_IDEAS = [["Stephen Curry", "2015-16", "Klay Thompson", "2015-16"], ["Cooper Flagg", "2026-27", "LeBron James", "2004-05"],
@@ -3455,7 +3467,7 @@ function showTab(name, panel) {
   }
   // a section's own state rides after "?" (a shot comparison's players): keep it
   if (location.hash !== hash && !(hash && location.hash.startsWith(hash + "?")))
-    window.history.pushState(null, "", hash || location.pathname + location.search);
+    window.history.pushState(null, "", address(hash));
 }
 function showPanel(tab, panel) {
   at[tab] = panel;
@@ -3596,7 +3608,7 @@ async function openPage(kind, id, push = true) {
   box.classList.toggle("bx", kind === "box");
   clearTimeout(boxTimer);
   document.body.classList.add("on-page");
-  if (push && location.hash !== hash) window.history.pushState({ inside: true }, "", hash);
+  if (push && location.hash !== hash) window.history.pushState({ inside: true }, "", address(hash));
   const inside = window.history.state && window.history.state.inside;
   const back = el("button", { type: "button", class: "back", onclick: () => (inside ? window.history.back() : showTab("ask")) }, inside ? "← Back" : "← Back to Courtside");
   box.replaceChildren(back, el("p", { class: "status" }, "Loading…"));
@@ -3632,7 +3644,8 @@ async function openPage(kind, id, push = true) {
 }
 
 function routeFromHash() {
-  const h = location.hash;
+  const h = location.hash, q = (new URLSearchParams(location.search).get("q") || "").trim();
+  if (h && q) history_replace(address(h));
   if (h.startsWith("#story/")) openStory(h.slice(7), false);
   else if (h.startsWith("#game/")) openGame(h.slice(6), false);
   else if (h === "#projections") showTab("explore", "projections");
@@ -3642,7 +3655,10 @@ function routeFromHash() {
   else if (h.startsWith("#season")) showTab("season", (h.split("/")[1] || "standings").split("?")[0]);
   else if (h.startsWith("#explore")) showTab("explore", (h.split("/")[1] || "stories").split("?")[0]);
   else if (h === "#leaders") showTab("leaders");
-  else showTab("ask");
+  else {
+    showTab("ask");
+    if (q && q !== answerFor) askQuestion(q);          // Back to an earlier question
+  }
 }
 
 // ---------------------------------------------------------------- leaders tab
