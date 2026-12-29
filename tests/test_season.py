@@ -16,6 +16,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from engine import award_race as A, season_wins as W  # noqa: E402
+from engine.vocab import CURRENT_SEASON  # noqa: E402
 
 FIT = {"noise": 12.0, "home": 2.5, "carry": 0.6, "spread": 3.5}
 
@@ -160,9 +161,48 @@ def test_rankings_are_logged_weekly():
     import sqlite3
     from engine import playoff_model as M
     c = sqlite3.connect(":memory:")
-    assert M.log(c, "2026-12-28", {"current": {"SAS": 2.0, "BOS": 1.0}, "record": {"SAS": 0.8, "BOS": 0.9}})
-    assert not M.log(c, "2026-12-30", {"current": {"SAS": 0.0, "BOS": 1.0}}) and M.log(c, "2027-01-04", {"current": {"SAS": 0.0, "BOS": 1.0}})
+    M.log(c, "2026-12-28", {"current": {"SAS": 2.0, "BOS": 1.0}, "record": {"SAS": 0.8, "BOS": 0.9}})
+    M.log(c, "2027-01-04", {"current": {"SAS": 0.0, "BOS": 1.0}})
     assert c.execute("SELECT model, team FROM power_log WHERE place = 1 ORDER BY day, model").fetchall() == [("current", "SAS"), ("record", "BOS"), ("current", "BOS")]
+
+
+def test_a_ranking_every_monday():
+    import json
+    import sqlite3
+    from engine import playoff_model as M, power as W
+    c, y = sqlite3.connect(":memory:"), int(CURRENT_SEASON[:4])
+    start = pd.Timestamp(year=y, month=10, day=20)
+    days = [(start + pd.Timedelta(days=2 * i)).strftime("%Y-%m-%d") for i in range(20)]
+    pd.DataFrame([{"season": CURRENT_SEASON, "game_date": d, "team": t, "wl": "W"} for d in days for t in ("SAS", "BOS")]).to_sql("team_games", c, index=False)
+    pd.DataFrame([{"game_id": "0021", "date_est": days[-1], "status": 3}]).to_sql("schedule", c, index=False)
+    last = pd.Timestamp(days[-1])
+    monday = last + pd.Timedelta(days=7 - last.weekday())
+    due = W.mondays(c, monday)
+    assert due[-1] == monday.strftime("%Y-%m-%d") and all(pd.Timestamp(d).weekday() == 0 for d in due) and due == sorted(due)
+    assert W.mondays(c, monday - pd.Timedelta(days=1)) == due[:-1], "not before Monday"
+    assert W.mondays(c, monday + pd.Timedelta(days=30)) == due, "no games, no new ranking"
+    # ten games each before the first one
+    assert sum(d < due[0] for d in days) >= 10
+    # Sunday's game isn't in yet: wait, but not forever
+    c.execute("INSERT INTO schedule VALUES ('0022', ?, 1)", ((monday - pd.Timedelta(days=1)).strftime("%Y-%m-%d"),))
+    assert W.mondays(c, monday) == due[:-1] and W.mondays(c, monday + pd.Timedelta(days=W.WAIT)) == due
+    c.execute("DELETE FROM schedule WHERE game_id = '0022'")
+    # kept weeks are read, not worked out again; one too early to rank is left out
+    for t in ("games", "playoff_games", "advanced", "player_awards"):
+        c.execute(f"CREATE TABLE {t} (x)")
+    c.execute(W.WEEKS)
+    week = lambda order, **more: json.dumps({"as_of": "", "teams": [{"rank": i, "team": t, "strength": 60.0 - i, "tier": 1, "record": "1-1"} for i, t in enumerate(order, 1)], **more})
+    for d in due[:-2]:
+        c.execute("INSERT INTO power_weeks VALUES (?, ?, ?)", (d, M.VERSION, week([])))
+    c.execute("INSERT INTO power_weeks VALUES (?, ?, ?)", (due[-2], M.VERSION, week(["BOS", "SAS"])))
+    c.execute("INSERT INTO power_weeks VALUES (?, ?, ?)", (due[-1], M.VERSION, week(["SAS", "BOS"], method=[])))
+    old, W._weeks = W._weeks, lambda *a: 1 / 0
+    try:
+        o = W.build(c, monday + pd.Timedelta(days=1))
+    finally:
+        W._weeks = old
+    assert o["monday"] == due[-1] and [w["monday"] for w in o["weeks"]] == [due[-1], due[-2]] and o["weeks"][1]["teams"][0] == ["BOS", 59.0, 1, "1-1"]
+    assert [(t["team"], t["was"]) for t in o["teams"]] == [("SAS", 2), ("BOS", 1)]
 
 
 def test_blowouts_are_capped():

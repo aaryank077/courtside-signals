@@ -991,6 +991,17 @@
   .pw li { border-top: 1px solid var(--border); }
   .pw-tier h3 { font: 600 12px var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; padding: 18px 0 8px; }
   .pw > .pw-tier:first-child { border-top: 0; } .pw > .pw-tier:first-child h3 { padding-top: 4px; }
+  .pw-when { display: flex; gap: 12px; align-items: baseline; margin: 0 0 4px; font: 400 15px var(--body); } .pw-when b { font: 600 16px var(--display); }
+  .pw-time { display: grid; grid-template-columns: minmax(0, 1fr) 74px; gap: 18px; } .pw-time.one { grid-template-columns: 1fr; }
+  .pw-rail { position: relative; } .pw-track { position: sticky; top: 84px; height: min(420px, 62vh); margin: 12px 0 28px; }
+  .pw-range { position: absolute; left: 0; top: -10px; width: 28px; height: calc(100% + 20px); margin: 0; writing-mode: vertical-lr; direction: rtl; accent-color: var(--accent); cursor: grab; touch-action: none; }
+  .pw-range:active { cursor: grabbing; }
+  .pw-track button { all: unset; position: absolute; left: 30px; transform: translateY(-50%); cursor: pointer; white-space: nowrap; font: 500 12px/1.6 var(--label); color: var(--muted); }
+  .pw-track button:hover, .pw-track button.on { color: var(--accent); } .pw-track button.on { font-weight: 700; }
+  .pw-track button.dot:not(.on) { width: 8px; height: 2px; background: var(--border); overflow: hidden; text-indent: 20px; margin-left: 2px; }
+  .pw.past summary { cursor: default; } .pw.past summary:hover .pw-name { color: inherit; }
+  @media (max-width: 640px) { .pw-time { grid-template-columns: minmax(0, 1fr) 62px; gap: 8px; } .pw summary { grid-template-columns: 20px 34px 28px 1fr auto; gap: 7px; }
+    .pw-time .pw-name { font-size: 16px; } .pw-time .pw-name small { display: block; margin: 0; } .pw-time .pw-n { font-size: 19px; } .pw-track button { font-size: 11px; } }
   .pw-note { margin: 0 0 10px; font: 400 14px var(--body); color: var(--muted); }
   .pw summary { display: grid; grid-template-columns: 26px 38px 34px 1fr auto; gap: 10px; align-items: center; padding: 11px 0; cursor: pointer; list-style: none; }
   .pw summary::-webkit-details-marker { display: none; }
@@ -3378,31 +3389,74 @@ function renderAwards(a) {
 // in each metric; the table under the list compares all 30 by any of them.
 function renderPower(p, open) {
   if (!p || !p.teams) return el("p", { class: "status" }, "Power rankings start once teams have played 10 games.");
-  const move = (t) => {
-    const d = (t.was || t.rank) - t.rank;
-    return el("span", { class: "aw-move" + (d > 0 ? " up" : d < 0 ? " down" : ""), title: t.was ? `${t.was} a week ago` : "" },
-      d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : "–");
-  };
+  const short = (n) => (n.endsWith("Trail Blazers") ? "Trail Blazers" : n.split(" ").pop());
   const metric = (m) => el("tr", {}, el("th", { scope: "row" }, m.name), el("td", {}, el("b", {}, `${m.rank}`)));
-  const row = (t) => el("li", {}, el("details", t.team === open ? { open: "" } : {},
-    el("summary", {}, el("span", { class: "aw-rank" }, String(t.rank)), move(t),
-      el("img", { src: `/img/teams/${t.team}.svg`, alt: "", width: 28, height: 28, loading: "lazy" }),
-      el("span", { class: "pw-name" }, t.name.split(" ").pop() === "Blazers" ? "Trail Blazers" : t.name.split(" ").pop(), el("small", {}, t.record)),
-      el("b", { class: "pw-n", title: "Strength: 50 is an average team" }, t.strength.toFixed(1))),
-    el("div", { class: "pw-more" },
-      el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Category"), el("th", { scope: "col" }, "League rank"))),
-        el("tbody", {}, ...t.metrics.map(metric))),
-      t.gone && t.gone.length ? el("p", { class: "pw-risk out" }, el("b", {}, "Out for the season"), ` ${t.gone.join(", ")}`) : null,
-      ...t.risk.map((x) => el("p", { class: "pw-risk" + (x.level === "out" ? " out" : "") }, el("b", {}, x.level === "out" ? "Out" : "Injury watch"), ` ${x.player}: ${x.why}`)),
-      el("p", { class: "pw-page" }, el("button", { type: "button", class: "link", onclick: () => openPage("team", t.team) }, "Team page →")))));
-  // teams too close to call share a tier, with a heading where each one starts
-  const rows = (from, to) => p.teams.slice(from, to).flatMap((t, i) => {
-    const before = p.teams[from + i - 1];
-    return t.tier && (!before || before.tier !== t.tier) ? [el("li", { class: "pw-tier" }, el("h3", {}, `Tier ${t.tier}`)), row(t)] : [row(t)];
+  // one row a team, kept while the week changes, so it can be seen moving
+  const rows = Object.fromEntries(p.teams.map((t) => {
+    const rank = el("span", { class: "aw-rank" }), move = el("span", { class: "aw-move" }), rec = el("small", {}), n = el("b", { class: "pw-n", title: "Strength: 50 is an average team" });
+    const box = el("details", t.team === open ? { open: "" } : {},
+      el("summary", { onclick: (e) => { if (at) e.preventDefault(); } }, rank, move, el("img", { src: `/img/teams/${t.team}.svg`, alt: "", width: 28, height: 28, loading: "lazy" }), el("span", { class: "pw-name" }, short(t.name), rec), n),
+      el("div", { class: "pw-more" },
+        el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Category"), el("th", { scope: "col" }, "League rank"))),
+          el("tbody", {}, ...t.metrics.map(metric))),
+        t.gone && t.gone.length ? el("p", { class: "pw-risk out" }, el("b", {}, "Out for the season"), ` ${t.gone.join(", ")}`) : null,
+        ...t.risk.map((x) => el("p", { class: "pw-risk" + (x.level === "out" ? " out" : "") }, el("b", {}, x.level === "out" ? "Out" : "Injury watch"), ` ${x.player}: ${x.why}`)),
+        el("p", { class: "pw-page" }, el("button", { type: "button", class: "link", onclick: () => openPage("team", t.team) }, "Team page →"))));
+    return [t.team, { li: el("li", { "data-team": t.team }, box), box, rank, move, rec, n }];
+  }));
+  // every Monday's order, newest first: [team, strength, tier, record]
+  const weeks = p.weeks && p.weeks.length ? p.weeks : [{ monday: p.monday || p.as_of, teams: p.teams.map((t) => [t.team, t.strength, t.tier, t.record]) }];
+  const place = weeks.map((w) => Object.fromEntries(w.teams.map(([t], i) => [t, i + 1])));
+  const day = (d, o = { month: "short", day: "numeric" }) => new Date(`${d}T12:00`).toLocaleDateString("en-US", o);
+  let at = 0, all = !!open && place[0][open] > 10;        // at: weeks back from the latest
+  const list = el("ol", { class: "pw" }), when = el("p", { class: "pw-when", "aria-live": "polite" });
+  const more = el("button", { type: "button", class: "explore-btn", onclick: () => { all = true; draw(); } }, "Show all 30");
+  function draw(slide = false) {
+    const w = weeks[at], from = slide ? Object.fromEntries(Object.entries(rows).filter(([, x]) => x.li.isConnected).map(([t, x]) => [t, x.li.getBoundingClientRect().top])) : null;
+    const out = [];
+    w.teams.slice(0, all ? 30 : 10).forEach(([t, strength, tier, record], i) => {
+      const x = rows[t], was = place[at + 1] && place[at + 1][t], d = was ? was - (i + 1) : 0;
+      // teams too close to call share a tier, with a heading where each one starts
+      if (tier && (!i || w.teams[i - 1][2] !== tier)) out.push(el("li", { class: "pw-tier" }, el("h3", {}, `Tier ${tier}`)));
+      x.rank.textContent = i + 1; x.rec.textContent = record; x.n.textContent = strength.toFixed(1);
+      x.move.className = "aw-move" + (d > 0 ? " up" : d < 0 ? " down" : "");
+      x.move.textContent = d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : "–";
+      x.move.title = was ? `${was} the week before` : "";
+      if (at) x.box.open = false;                        // the detail is this week's
+      out.push(x.li);
+    });
+    list.replaceChildren(...out);
+    list.classList.toggle("past", at > 0);
+    more.hidden = all;
+    when.replaceChildren(el("b", {}, at ? `Monday, ${day(w.monday, { month: "long", day: "numeric" })}` : `Updated Monday, ${day(w.monday, { month: "long", day: "numeric" })}`),
+      at ? el("button", { type: "button", class: "link", onclick: () => go(0) }, "Back to now") : "");
+    if (from && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+      for (const [t, top] of Object.entries(from)) {
+        const x = rows[t].li;
+        if (!x.isConnected || !x.animate) continue;
+        const dy = top - x.getBoundingClientRect().top;
+        if (dy) x.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 280, easing: "ease-out" });
+      }
+  }
+  // the season from top (now) to bottom (its first ranking)
+  const n = weeks.length, range = el("input", { type: "range", class: "pw-range", min: "0", max: String(n - 1), step: "1", value: String(n - 1), "aria-label": "Week of the season", "aria-orientation": "vertical" });
+  const marks = weeks.map((w, i) => {
+    const first = i === 0 || i === n - 1 || day(w.monday, { month: "short" }) !== day(weeks[i + 1].monday, { month: "short" });
+    return el("button", { type: "button", tabindex: "-1", class: first || n < 9 ? "" : "dot", style: `top: ${n > 1 ? 100 * i / (n - 1) : 0}%`, title: day(w.monday), onclick: () => go(i) }, i ? day(w.monday) : "Now");
   });
-  const rest = el("ol", { class: "pw", hidden: "" }, ...rows(10));
-  const more = el("button", { type: "button", class: "explore-btn", onclick: () => { rest.hidden = false; more.remove(); } }, "Show all 30");
-  if (open && p.teams.slice(10).some((t) => t.team === open)) { rest.hidden = false; more.hidden = true; }
+  function go(i) {
+    if (i === at) return;
+    at = i;
+    range.value = String(n - 1 - i);
+    range.setAttribute("aria-valuetext", i ? day(weeks[i].monday, { month: "long", day: "numeric" }) : "This week");
+    marks.forEach((m, k) => m.classList.toggle("on", k === i));
+    draw(true);
+  }
+  range.addEventListener("input", () => go(n - 1 - Number(range.value)));
+  range.setAttribute("aria-valuetext", "This week");
+  marks[0].classList.add("on");
+  const rail = n > 1 ? el("div", { class: "pw-rail" }, el("div", { class: "pw-track" }, range, ...marks)) : null;
+  draw();
 
   // every team by every metric; a heading sorts by it
   const cols = p.teams[0].metrics, body = el("tbody", {}), heads = [];
@@ -3420,7 +3474,8 @@ function renderPower(p, open) {
       head("strength", "Strength"), ...cols.map((m) => head(m.id, m.name)))), body)));
   sort("strength");
   const c = p.champions;
-  return el("div", { class: "pw-wrap" }, p.teams[0].tier ? el("p", { class: "pw-note" }, "Teams in the same tier are too close to call.") : null, el("ol", { class: "pw" }, ...rows(0, 10)), rest, more, compare,
+  return el("div", { class: "pw-wrap" }, when, p.teams[0].tier ? el("p", { class: "pw-note" }, "Teams in the same tier are too close to call.") : null,
+    el("div", { class: "pw-time" + (rail ? "" : " one") }, el("div", {}, list, more), rail), compare,
     el("p", { class: "aw-check" }, `At this point in ${c.seasons} past seasons, the eventual champion was in its top three ${c.ours} times, against ${c.record} for the standings and ${c.margin} for scoring margin.`),
     p.profile ? el("details", { class: "pw-compare pw-eras" }, el("summary", {}, "What champions were good at, by era"),
       el("p", {}, "Champions in the league's top ten at each."),
