@@ -28,6 +28,9 @@ Routes:
     GET /api/standings     JSON: East and West standings (record, games back, last 10, streak, margin)
     GET /api/status        JSON: {ready, data_through, behind}: how current the stats are
     GET /api/live          JSON: today's live scores (ESPN, shared 10-second cache; engine/live.py)
+    GET /api/editorial     JSON: this week's questions and the editor's notes (engine/desk.py)
+    GET /desk              the editor's desk (web/desk.html), only with COURTSIDE_DESK_PASSWORD set
+    GET, POST /api/desk/...  JSON: what the desk reads and saves, once signed in
 """
 
 import gzip
@@ -57,12 +60,12 @@ if os.environ.get("RENDER"):
     for _name, _value in RENDER_SETTINGS.items():
         os.environ.setdefault(_name, _value)
 
-from engine import dbsync, memory, popular, prepared, scheduled
+from engine import dbsync, desk, desk_store, memory, popular, prepared, scheduled
 from engine.fetch import no_network
 from engine.handlers import plain_season
 from engine.llm_sql import MODEL, ask_hybrid, llm_available, llm_usable
 from engine.parser import ask
-from engine.ratelimit import LIMITS, client_ip
+from engine.ratelimit import LIMITS, Limiter, client_ip
 from engine.snapshots import Snapshot, start_warmer
 from engine.vocab import CURRENT_SEASON
 
@@ -284,7 +287,8 @@ def _while_loading(path, question=None):
             data = SNAPSHOTS[path.rsplit("/", 1)[1]].data
             if data is not None:
                 return 200, (_soon(data) if path == "/api/previews" else
-                             scheduled.merge(data) if path == "/api/findings" else data)
+                             scheduled.merge(data) if path == "/api/findings" else
+                             _with_desk(data) if path == "/api/projections" else data)
         name = path.rsplit("/", 1)[1]
         if name in ("standings", "shot_players", "primes", "pages") and name in _LEADERS_CACHE:
             return 200, _LEADERS_CACHE[name][1]
@@ -352,7 +356,24 @@ def _get_findings():
 
 
 def _get_projections():
-    return SNAPSHOTS["projections"].get() or {"status": "building"}
+    return _with_desk(SNAPSHOTS["projections"].get()) or {"status": "building"}
+
+
+def _with_desk(projections):
+    """The projections with the editor's published changes to the power rankings."""
+    power = (projections or {}).get("power")
+    shown = desk.apply(power)
+    return projections if shown is power else {**projections, "power": shown}
+
+
+def _team_with_desk(body):
+    """A team's page with its place in the rankings as readers see them."""
+    if not body.get("power"):
+        return body
+    power = (SNAPSHOTS["projections"].data or {}).get("power")
+    shown = desk.apply(power)
+    row = None if shown is power else next((t for t in shown["teams"] if t["team"] == body.get("team")), None)
+    return {**body, "power": {**body["power"], "rank": row["rank"]}} if row else body
 
 
 def _get_signals(sort="hot", limit=25):
@@ -493,6 +514,7 @@ def _workers():
 
 
 MEMO = prepared.Memo()
+desk_store.STORE.moved = MEMO.clear          # another server published: answers here name the old places
 _work = threading.BoundedSemaphore(_workers())
 
 
@@ -504,6 +526,8 @@ def answer(question, visitor=None):
     if page and _has_page(page):        # the page itself is worked out when it's opened
         return {"question": question, "category": "page", "source": "rules", "page": page}
     body = prepared.lookup(handlers.DB_PATH, question) if dbsync.URL else None
+    if body and body.get("category") == "power_rankings" and desk.edited():
+        body = None                     # the daily job doesn't know what the editor moved
     if body and _added["games"] and body.get("category") not in NIGHTLY:
         body = None                     # from before tonight's games
     body = body or MEMO.get(question)
@@ -621,6 +645,75 @@ def answer_json(question, visitor=None):
             "truncated": result.get("truncated", False)}
 
 
+DESK_COOKIE = "courtside_desk"
+DESK_LOGINS = Limiter({"desk": [(8, 600)], "desk_all": [(60, 3600)]})     # always on, unlike LIMITS
+DESK_MAX = 100_000      # bytes in one save
+
+
+def _desk_week(qs):
+    ahead = 1 if (qs.get("week") or [""])[0] == "next" else 0
+    return desk.monday(ahead=ahead)
+
+
+def desk_read(what, qs):
+    """One of the desk's screens, or None if there's no such thing."""
+    from engine import desk_room as R
+    if what == "home":
+        doc = desk_store.STORE.get()
+        return {"permanent": desk_store.permanent(), "week": desk.monday(), "next": desk.monday(ahead=1), "limits": desk.LIMITS, "max_questions": desk.QUESTIONS,
+                "questions": {w: (doc.get("questions") or {}).get(w) or {} for w in (desk.monday(), desk.monday(ahead=1))},
+                "notes": [{**n, "state": desk.note_state(n)} for n in doc.get("notes") or []], "posts": doc.get("posts") or []}
+    if what == "check":
+        q = (qs.get("q") or [""])[0].strip()[:desk.LIMITS["question"]]
+        if not q:
+            raise desk_store.DeskError("Type a question first.")
+        if not R.answerable(q):
+            return {"ok": False, "error": "The site can't answer that as written. Try naming the player or team and the stat."}
+        body = answer(q)
+        good = body.get("category") == "page" or body.get("source") == "rules" and body.get("category") != "unknown"
+        return {"ok": bool(good), "q": q, "answer": body.get("answer") or f"Opens the page for {q}."} if good else {"ok": False, "error": body.get("answer") or "The site can't answer that."}
+    if what not in ("rankings", "matchups", "suggestions"):
+        return None
+    with _db() as conn:
+        if what == "rankings":
+            return {"rankings": R.rankings(conn)}
+        if what == "matchups":
+            return {"games": R.matchups(conn)}
+        site = _site_db()
+        try:
+            asked = popular.asked(site)
+        finally:
+            site.close()
+        return {"suggestions": R.suggestions(conn, _desk_week(qs), _context(), SNAPSHOTS["signals"].data, asked)}
+
+
+def desk_save(what, given):
+    """One change from the desk, or None if there's no such thing."""
+    publish = given.get("publish") is True
+    if what in ("rankings", "questions"):
+        if given.get("take_down"):
+            out = desk.unpublish_week(what, given.get("monday"))
+        else:
+            if what == "questions" and publish:
+                for x in given.get("draft") or []:
+                    if not desk_read("check", {"q": [str(x.get("q") or "")]})["ok"]:
+                        raise desk_store.DeskError(f"The site can't answer \u201c{x.get('q')}\u201d. Change it or take it out.")
+            out = desk.save_week(what, given, publish)
+        if what == "rankings":
+            MEMO.clear()                # answers about the rankings name places
+        return out
+    if what == "notes":
+        n = desk.save_note(given, publish)
+        return {**n, "state": desk.note_state(n)}
+    if what == "posts":
+        from engine import desk_room as R
+        return R.add_posts(given.get("text"), _context())
+    if what == "delete":
+        desk.delete(given.get("kind"), given.get("id"))
+        return {"ok": True}
+    return None
+
+
 PLACES = re.compile(r"/(team|player|box|game|story|season|explore|leaders|projections)(/[^/]*)?/?$")     # the page's own addresses
 
 
@@ -656,6 +749,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self._page()
         if url.path == "/api/status":
             return self._json(200, _status())
+        if url.path == "/api/editorial":
+            return self._json(200, desk.public())
+        if url.path in ("/desk", "/desk/", "/desk.html"):
+            return self._desk_page()
+        if url.path.startswith("/api/desk/"):
+            return self._desk(url.path.removeprefix("/api/desk/"), parse_qs(url.query))
         if url.path == "/api/shot_compare":
             qs = parse_qs(url.query)
             pair = tuple((qs.get(k) or ["career" if k in ("as", "bs") else ""])[0] for k in ("a", "as", "b", "bs"))
@@ -673,7 +772,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not body:
                     return self._json(404, {"error": "There's no page for that."})
             if ready:
-                return self._json(200, {**ready[1], "slug": pages.address(kind, key, known[1] if known else None)})
+                return self._json(200, {**(_team_with_desk(ready[1]) if kind == "team" else ready[1]), "slug": pages.address(kind, key, known[1] if known else None)})
         if url.path.startswith("/api/") and url.path != "/api/live" and not dbsync.ready.is_set():
             asked = (parse_qs(url.query).get("q") or [""])[0].strip()[:300]
             status, body = _while_loading(url.path, asked)
@@ -881,6 +980,91 @@ class Handler(SimpleHTTPRequestHandler):
             traceback.print_exc()
             self._json(500, {"error": "Something went wrong answering that."})
 
+    # ---- the desk
+
+    def _desk_page(self):
+        if not desk_store.password():
+            return self.send_error(404)
+        data = (WEB_DIR / "desk.html").read_bytes()
+        self._replied = True
+        self.send_response(200)
+        for name, value in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(data))), ("X-Robots-Tag", "noindex"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin")):
+            self.send_header(name, value)
+        if urlparse(self.path).path != "/desk.html":      # end_headers adds it for .html
+            self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _desk_token(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == DESK_COOKIE:
+                return value
+        return ""
+
+    def _desk_cookie(self, token, age):
+        local = (self.headers.get("Host") or "").split(":")[0] in ("localhost", "127.0.0.1")
+        return {"Set-Cookie": f"{DESK_COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict" + ("" if local else "; Secure")}
+
+    def _desk(self, what, qs=None, given=None):
+        """Reads (given is None) and saves. Everything but signing in needs a session."""
+        private = {"Cache-Control": "no-store"}
+        if not desk_store.password():
+            return self._json(404, {"error": "There's no desk here."})
+        if given is not None and what == "login":
+            who = client_ip(self)
+            wait = DESK_LOGINS.check("desk", who) or DESK_LOGINS.check("desk_all", "all")
+            if wait:
+                return self._json(429, {"error": f"Too many tries. Wait {max(round(wait / 60), 1)} minutes."}, headers={"Retry-After": str(wait)})
+            token = desk_store.sign_in(str(given.get("password") or ""))
+            if not token:
+                return self._json(401, {"error": "That isn't the password."})
+            return self._json(200, {"ok": True}, headers=self._desk_cookie(token, desk_store.SESSION_DAYS * 86400))
+        if given is not None and what == "logout":
+            return self._json(200, {"ok": True}, headers=self._desk_cookie("", 0))
+        if not desk_store.signed_in(self._desk_token()):
+            return self._json(401, {"error": "Sign in first."}, headers=private)
+        if not dbsync.ready.is_set():
+            return self._json(503, {"error": "Courtside is loading its stats. Try again in a few seconds."}, headers={"Retry-After": "3"})
+        try:
+            body = desk_read(what, qs) if given is None else desk_save(what, given)
+        except desk_store.DeskError as e:
+            return self._json(400, {"error": str(e)}, headers=private)
+        return self._json(200, body, headers=private) if body is not None else self._json(404, {"error": "There's nothing there."})
+
+    def do_POST(self):
+        """Only the desk takes any. A page elsewhere can't send JSON here with the
+        editor's cookie: it's SameSite, and another origin is turned away."""
+        self._replied = False
+        try:
+            path = urlparse(self.path).path
+            origin = self.headers.get("Origin")
+            if not path.startswith("/api/desk/"):
+                return self._json(404, {"error": "There's nothing there."})
+            if origin and urlparse(origin).netloc != self.headers.get("Host"):
+                return self._json(403, {"error": "That came from another site."})
+            if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+                return self._json(415, {"error": "Send JSON."})
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                size = -1
+            if not 0 < size <= DESK_MAX:
+                return self._json(413, {"error": "That's too much to save at once."})
+            try:
+                given = json.loads(self.rfile.read(size))
+            except ValueError:
+                given = None
+            if not isinstance(given, dict):
+                return self._json(400, {"error": "That couldn't be read."})
+            self._desk(path.removeprefix("/api/desk/"), given=given)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            traceback.print_exc()
+            if not self._replied:
+                self._json(500, {"error": "Something went wrong saving that."})
+
     def _page(self):
         """The search page, gzipped once per change: not every host compresses it.
         A browser that already has this version is told so, and downloads nothing."""
@@ -950,6 +1134,7 @@ def main():
     # 127.0.0.1 by default; Docker passes --host 0.0.0.0 so the mapped port reaches it
     host = sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else "127.0.0.1"
     server = ThreadingHTTPServer((host, port), Handler)
+    desk_store.STORE.get()              # read what the editor saved before the first visitor asks
     if dbsync.URL:
         from engine import handlers
         dbsync.start(handlers.DB_PATH, _new_database, _new_home)
@@ -957,6 +1142,8 @@ def main():
         start_warmer([SNAPSHOTS["games"], SNAPSHOTS["findings"], SNAPSHOTS["signals"],
                       SNAPSHOTS["projections"], SNAPSHOTS["previews"]], after=dbsync.ready)
     print(f"courtside-signals running at http://localhost:{port}  (Ctrl-C to stop)")
+    if desk_store.password():
+        print(f"Desk: http://localhost:{port}/desk" + ("" if desk_store.permanent() else "  (saves will be lost when this host restarts: set COURTSIDE_DESK_REPO and COURTSIDE_DESK_TOKEN)"))
     print(f"LLM fallback: {MODEL}" if USE_LLM else
           "LLM fallback: off (set ANTHROPIC_API_KEY, or COURTSIDE_MODEL=ollama/<name>)")
     try:

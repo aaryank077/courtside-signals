@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Desk · Courtside</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600;8..60,700&display=swap" rel="stylesheet">
+<style>
+  /* the site's own colors and type (web/index.html), set tighter: this page is for working */
+  :root {
+    color-scheme: light;
+    --bg: #f6f4ef; --surface: #ffffff; --raised: #f9f8f4; --text: #15181b; --muted: #5a6168; --border: #e2ded4; --line: #cfc9bb;
+    --accent: #17573f; --accent-soft: #e6efe9; --on-accent: #ffffff; --brass: #80601c; --brass-soft: #f4ecd9; --error: #a3271c;
+    --up: #2a6fb3; --down: #c2412d;
+    --display: "Source Serif 4", "Iowan Old Style", Georgia, serif;
+    --body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #0e1412; --surface: #141b18; --raised: #19211e; --text: #ece9e1; --muted: #9aa39e; --border: #26302c; --line: #3a4641;
+      --accent: #6cbf98; --accent-soft: rgba(108,191,152,.12); --on-accent: #0e1412; --brass: #d4ad5a; --brass-soft: rgba(212,173,90,.13); --error: #f08a7b;
+      --up: #5b9ae0; --down: #e0705d;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--body); -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font: 600 30px/1.15 var(--display); }
+  h2 { font: 600 19px/1.3 var(--display); }
+  .sub { color: var(--muted); max-width: 66ch; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px 120px; }
+
+  header { display: flex; align-items: center; gap: 28px; padding: 16px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .brand { font: 700 20px/1 var(--display); color: var(--text); text-decoration: none; }
+  .brand span { color: var(--muted); font-weight: 500; }
+  nav { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  nav a { flex: none; padding: 9px 12px; border-radius: 6px; color: var(--muted); font-weight: 600; font-size: 14px; text-decoration: none; }
+  nav a:hover { color: var(--text); }
+  nav a[aria-current] { background: var(--accent-soft); color: var(--accent); }
+  .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+
+  button { font: 600 14px var(--body); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; cursor: pointer; min-height: 38px; }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button.main:hover:not(:disabled) { color: var(--on-accent); filter: brightness(1.08); }
+  button.quiet { background: none; border-color: transparent; color: var(--accent); padding: 6px 8px; }
+  button.quiet:hover:not(:disabled) { border-color: transparent; text-decoration: underline; }
+  button.icon { width: 34px; min-height: 34px; padding: 0; line-height: 1; color: var(--muted); }
+  a { color: var(--accent); }
+  input, textarea, select { font: 400 15px/1.45 var(--body); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; width: 100%; }
+  textarea { resize: vertical; min-height: 76px; }
+  label { display: block; font-weight: 600; font-size: 14px; }
+  label > :is(input, textarea, select) { margin-top: 5px; font-weight: 400; }
+  label small { font-weight: 400; color: var(--muted); }
+  .error { color: var(--error); }
+  .notice { background: var(--brass-soft); border-left: 3px solid var(--brass); padding: 10px 14px; margin-top: 18px; max-width: 80ch; }
+
+  .head { display: flex; gap: 20px; align-items: end; justify-content: space-between; flex-wrap: wrap; margin: 30px 0 20px; }
+  .head p { margin-top: 5px; }
+
+  /* the rankings: a row a team, with what pushed it up and down on one shared scale */
+  .legend { display: flex; gap: 18px; color: var(--muted); font-size: 13px; margin: 18px 0 6px; align-items: center; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 22px; height: 9px; margin-right: 6px; border-radius: 1px; }
+  .rank { list-style: none; margin: 0; padding: 0; }
+  .rank > li { border-top: 1px solid var(--border); }
+  .rank > li.tier { border-top: 2px solid var(--line); padding: 14px 0 6px; color: var(--muted); font: 500 15px/1.3 var(--display); }
+  .rank > li.tier:first-child { border-top: 0; padding-top: 6px; }
+  .row { display: grid; grid-template-columns: 34px 46px minmax(150px, 210px) 78px minmax(180px, 1fr) 128px 76px; gap: 14px; align-items: center; padding: 8px 0; }
+  .num { font: 600 21px/1 var(--display); font-variant-numeric: tabular-nums; text-align: right; }
+  .move { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .team { all: unset; cursor: pointer; font: 600 16px/1.25 var(--display); }
+  .team:hover { color: var(--accent); } .team:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+  .team small { display: block; font: 400 13px var(--body); color: var(--muted); }
+  .str { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+  .str small { display: block; font-weight: 500; font-size: 13px; }
+  .bar { position: relative; height: 26px; }
+  .bar::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .bar i { position: absolute; top: 5px; height: 16px; border-right: 1px solid var(--bg); }
+  .bar i.up { background: var(--up); } .bar i.down { background: var(--down); }
+  .bar em { position: absolute; top: 3px; font: 400 13px/20px var(--body); color: var(--muted); white-space: nowrap; } .bar em.up { right: calc(50% + 10px); } .bar em.down { left: calc(50% + 10px); }
+  .bar i.big { opacity: 1; } .bar i { opacity: .55; }
+  .next { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .arrows { display: flex; gap: 4px; justify-content: end; }
+  .moved .num { color: var(--brass); }
+  .tag { display: inline-block; background: var(--brass-soft); color: var(--brass); font: 600 12px var(--body); padding: 1px 7px; border-radius: 4px; }
+  .open { background: var(--surface); margin: 0 -14px 10px; padding: 16px 14px 18px 108px; border: 1px solid var(--border); border-radius: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px 36px; }
+  .open h3 { font: 600 14px var(--body); margin-bottom: 5px; }
+  .open table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .open td { padding: 3px 0; } .open td:last-child { text-align: right; font-weight: 600; }
+  .open .wide { grid-column: 1 / -1; }
+
+  .dock { position: sticky; bottom: 0; margin: 26px -24px 0; padding: 12px 24px; background: var(--surface); border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; z-index: 2; }
+  .dock p { margin-right: auto; }
+
+  .two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 44px; align-items: start; }
+  .list { list-style: none; margin: 10px 0 0; padding: 0; }
+  .list > li { border-top: 1px solid var(--border); padding: 12px 0; }
+  .line { display: flex; gap: 10px; align-items: start; justify-content: space-between; }
+  .line > div:first-child { min-width: 0; }
+  .q { font: 600 16px/1.35 var(--display); overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+  .btns { display: flex; gap: 4px; flex: none; flex-wrap: wrap; }
+  .answer { margin-top: 6px; padding-left: 12px; border-left: 2px solid var(--accent); font-size: 14px; }
+  .add { display: flex; gap: 8px; margin-top: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; } .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+
+  .day { margin-top: 26px; }
+  .game { display: grid; grid-template-columns: 92px minmax(210px, 320px) 1fr auto; gap: 16px; align-items: center; border-top: 1px solid var(--border); padding: 10px 0; }
+  .game .sides { font: 600 16px/1.4 var(--display); } .game .sides small { font: 400 13px var(--body); color: var(--muted); }
+  .game.big { background: linear-gradient(90deg, var(--accent-soft), transparent 70%); margin: 0 -12px; padding: 10px 12px; }
+
+  form.note { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 18px; }
+  form.note .wide { grid-column: 1 / -1; }
+  form.note textarea { min-height: 150px; }
+  .state { font-weight: 600; font-size: 13px; } .state.live { color: var(--accent); } .state.waiting { color: var(--brass); } .state.draft, .state.over { color: var(--muted); }
+  .post { white-space: pre-line; max-width: 70ch; margin: 4px 0 8px; }
+  .picks { display: flex; flex-wrap: wrap; gap: 6px; } .picks button { font-weight: 500; text-align: left; }
+
+  #login { max-width: 340px; margin: 16vh auto 0; display: grid; gap: 14px; }
+  #said { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 6px; font-weight: 500; max-width: min(560px, 90vw); z-index: 5; }
+
+  @media (max-width: 900px) {
+    .wrap { padding: 0 16px 110px; } .dock { margin: 26px -16px 0; padding: 10px 16px; }
+    header { gap: 12px; } nav { order: 3; width: 100%; }
+    .two { grid-template-columns: 1fr; gap: 34px; }
+    .row { grid-template-columns: 28px 40px 1fr 58px 76px; gap: 8px; row-gap: 2px; } .bar { grid-column: 3 / 5; grid-row: 2; height: 18px; } .bar em { top: -2px; font-size: 12px; } .bar i { top: 4px; height: 10px; } .next { display: none; }
+    .arrows { grid-row: 1 / 3; grid-column: 5; align-self: center; }
+    .open { padding: 14px; grid-template-columns: 1fr; margin: 0 0 10px; }
+    .game { grid-template-columns: 1fr auto; gap: 4px 12px; } .game .stakes { grid-column: 1 / -1; } .game time { grid-column: 1; }
+    form.note { grid-template-columns: 1fr; padding: 14px; }
+    input, textarea, select { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<form id="login" class="wrap" hidden>
+  <h1>Courtside desk</h1>
+  <label>Password<input id="pw" type="password" autocomplete="current-password" required></label>
+  <button class="main">Sign in</button>
+  <p class="error" id="login-error" role="alert"></p>
+</form>
+<div class="wrap" id="desk" hidden>
+  <header>
+    <a class="brand" href="/desk">Courtside <span>desk</span></a>
+    <nav aria-label="Desk sections" id="nav"></nav>
+    <div class="right"><a href="/" target="_blank" rel="noopener">Open the site</a><button class="quiet" id="out" type="button">Sign out</button></div>
+  </header>
+  <p class="notice" id="temporary" hidden>Saves here will be lost when the server restarts. Set COURTSIDE_DESK_REPO and COURTSIDE_DESK_TOKEN to keep them (docs/DESK.md).</p>
+  <main id="main"></main>
+</div>
+<div id="said" role="status" hidden></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k === "class" ? "class" : k, v === true ? "" : v);
+  }
+  node.append(...children.flat().filter((c) => c != null && c !== false));
+  return node;
+}
+const btn = (text, onclick, cls = "", more = {}) => el("button", { type: "button", class: cls, onclick, ...more }, text);
+const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
+const signed = (v) => (v > 0 ? `+${v.toFixed(1)}` : v < 0 ? `−${(-v).toFixed(1)}` : "0.0");
+const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
+const day = (d, o = { month: "long", day: "numeric" }) => new Date(`${d.slice(0, 10)}T12:00`).toLocaleDateString("en-US", o);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const short = (name) => (name.endsWith("Trail Blazers") ? "Trail Blazers" : name.split(" ").pop());
+
+let saidTimer;
+function say(text) {
+  $("said").textContent = text; $("said").hidden = false;
+  clearTimeout(saidTimer); saidTimer = setTimeout(() => { $("said").hidden = true; }, 4500);
+}
+async function call(path, body) {
+  let res;
+  for (let tries = 0; ; tries++) {
+    try {
+      res = await fetch(`/api/desk/${path}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+    } catch { throw new Error("Couldn't reach Courtside. Check your connection and try again."); }
+    if (res.status !== 503 || tries > 40) break;
+    await new Promise((r) => setTimeout(r, 2500));      // the site is waking up
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== "login") { showLogin(); throw new Error("You were signed out. Sign in again; nothing on this page was lost."); }
+  if (!res.ok) throw new Error(data.error || "Something went wrong.");
+  return data;
+}
+// run something for a button: it can't be pressed twice, and what went wrong is said
+async function busy(button, work) {
+  button.disabled = true;
+  try { return await work(); } catch (e) { say(e.message); } finally { button.disabled = false; }
+}
+
+// ---------------------------------------------------------------- what's on the desk
+const S = { home: null, rank: null, games: null, ideas: {}, week: null, edit: null, questions: {}, open: null, note: null, dirty: new Set() };
+const TABS = { rankings: ["Rankings", showRankings], games: ["Games", showGames], questions: ["Questions", showQuestions], notes: ["Notes", showNotes], posts: ["Posts", showPosts] };
+const tab = () => (TABS[location.hash.slice(1)] ? location.hash.slice(1) : "rankings");
+window.addEventListener("beforeunload", (e) => { if (S.dirty.size) e.preventDefault(); });
+window.addEventListener("hashchange", () => { show(); window.scrollTo(0, 0); });
+
+function showLogin() { $("login").hidden = false; $("desk").hidden = true; $("pw").focus(); }
+$("login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("login-error").textContent = "";
+  try { await call("login", { password: $("pw").value }); $("pw").value = ""; $("login").hidden = true; if (S.home) { $("desk").hidden = false; show(); } else start(); }
+  catch (err) { $("login-error").textContent = err.message; }
+});
+$("out").addEventListener("click", async () => { await call("logout", { ok: true }).catch(() => {}); S.dirty.clear(); location.reload(); });
+
+async function start() {
+  try { S.home = await call("home"); } catch (e) { if ($("login").hidden) { $("desk").hidden = false; $("main").replaceChildren(el("p", { class: "error" }, e.message)); } return; }
+  $("desk").hidden = false; $("temporary").hidden = S.home.permanent;
+  S.week = S.home.week;
+  for (const [w, x] of Object.entries(S.home.questions)) S.questions[w] = { draft: x.draft || [], live: x.live || null };
+  show();
+}
+function show() {
+  if (!S.home) return;
+  $("nav").replaceChildren(...Object.entries(TABS).map(([id, [name]]) => el("a", { href: `#${id}`, "aria-current": id === tab() ? "page" : null }, name)));
+  TABS[tab()][1]();
+}
+const loading = (text = "Loading…") => $("main").replaceChildren(el("p", { class: "sub", style: "margin-top:30px" }, text));
+const failed = (e) => $("main").replaceChildren(el("p", { class: "error", style: "margin-top:30px" }, e.message));
+const head = (title, sub, ...side) => el("div", { class: "head" }, el("div", {}, el("h1", {}, title), el("p", { class: "sub" }, sub)), el("div", { class: "btns" }, ...side));
+
+// ---------------------------------------------------------------- rankings
+// the same rules as engine/desk.py `order` and `tiers_after`
+function order(teams, moves) {
+  const to = Object.fromEntries(moves.map((m) => [m.team, m.to])), out = teams.filter((t) => !(t in to));
+  Object.keys(to).sort((a, b) => to[a] - to[b]).forEach((t) => out.splice(to[t] - 1, 0, t));
+  return out;
+}
+function tiers(model, tier, moves) {
+  const moved = new Set(moves.map((m) => m.team)), ranked = order(model, moves), out = {};
+  let last = 0;
+  ranked.forEach((t, i) => {
+    let near = tier[t]; const at = model.indexOf(t);
+    if (moved.has(t) && at !== i) {
+      const x = (i < at ? ranked.slice(i + 1) : ranked.slice(0, i).reverse()).find((k) => !moved.has(k));
+      if (x) near = tier[x];
+    }
+    last = out[t] = Math.max(near || 0, last);
+  });
+  return out;
+}
+async function showRankings() {
+  if (!S.rank) {
+    loading();
+    try { S.rank = (await call("rankings")).rankings; } catch (e) { return failed(e); }
+    if (S.rank) S.edit = structuredClone(S.rank.draft);
+    if (tab() !== "rankings") return;
+  }
+  drawRankings();
+}
+function drawRankings() {
+  const r = S.rank;
+  if (!r) return $("main").replaceChildren(head("Rankings", "The first ranking comes out once every team has played 10 games."));
+  const by = Object.fromEntries(r.teams.map((t) => [t.team, t])), model = r.teams.map((t) => t.team), ahead = Object.fromEntries((r.ahead ? r.ahead.teams : []).map((t) => [t.team, t]));
+  const ranked = order(model, S.edit.moves), tier = tiers(model, Object.fromEntries(r.teams.map((t) => [t.team, t.tier])), S.edit.moves);
+  const widest = Math.max(1, ...r.teams.map((t) => Math.max(sum(t.why, 1), sum(t.why, -1))));
+  const changed = () => { S.dirty.add("rankings"); drawRankings(); };
+
+  const rows = ranked.flatMap((id, i) => {
+    const t = by[id], a = ahead[id], move = S.edit.moves.find((m) => m.team === id), d = t.was ? t.was - (i + 1) : 0;
+    const li = el("li", { class: move ? "moved" : "" }, el("div", { class: "row" },
+      el("span", { class: "num" }, String(i + 1)),
+      el("span", { class: `move ${tone(d)}`, title: t.was ? `${nth(t.was)} last week` : "" }, d ? `${d > 0 ? "▲" : "▼"} ${Math.abs(d)}` : "–"),
+      el("button", { type: "button", class: "team", "aria-expanded": String(S.open === id), onclick: () => { S.open = S.open === id ? null : id; drawRankings(); } }, short(t.name),
+        el("small", {}, t.record, move ? el("span", {}, " ", el("span", { class: "tag" }, `Model: ${nth(t.rank)}`)) : S.edit.notes[id] ? el("span", {}, " ", el("span", { class: "tag" }, "Note")) : "")),
+      el("span", { class: "str" }, t.strength.toFixed(1), el("small", { class: tone(t.change) }, t.change == null ? "" : signed(t.change))),
+      bar(t.why, widest),
+      el("span", { class: "next" }, a ? (a.rank === t.rank ? `Still ${nth(a.rank)}` : `${nth(a.rank)} as of today`) : "", a && a.change ? el("span", { class: tone(a.change) }, ` ${signed(a.change)}`) : ""),
+      el("span", { class: "arrows" }, btn("↑", () => shift(id, i, -1), "icon", { disabled: i === 0, "aria-label": `Move the ${short(t.name)} up` }), btn("↓", () => shift(id, i, 1), "icon", { disabled: i === ranked.length - 1, "aria-label": `Move the ${short(t.name)} down` }))));
+    if (S.open === id) li.append(detail(t, a, move, changed));
+    const first = !i || tier[ranked[i - 1]] !== tier[id];
+    return [first ? el("li", { class: "tier" }, `Tier ${tier[id]}${r.tiers ? `: ${r.tiers[tier[id] - 1]}` : ""}`) : null, li];
+  });
+  function shift(id, i, by) {
+    const moves = S.edit.moves, to = i + 1 + by, other = moves.find((m) => m.to === to && m.team !== id), mine = moves.find((m) => m.team === id);
+    if (other) other.to = i + 1;
+    if (mine) mine.to = to; else moves.push({ team: id, to, why: "" });
+    // a move that changes nothing isn't one
+    for (const m of [...moves]) {
+      const rest = moves.filter((x) => x !== m);
+      if (order(model, rest).join() === order(model, moves).join()) moves.splice(moves.indexOf(m), 1);
+    }
+    if (moves.some((m) => m.team === id)) S.open = id;
+    changed();
+  }
+
+  const n = S.edit.moves.length, k = Object.keys(S.edit.notes).length, dirty = S.dirty.has("rankings");
+  const what = [n ? plural(n, "move") : "", k ? plural(k, "team note") : "", S.edit.intro ? "an intro" : ""].filter(Boolean).join(", ") || "No changes to the model's ranking";
+  const same = JSON.stringify(S.edit) === JSON.stringify(r.live);
+  $("main").replaceChildren(
+    head("Rankings", `Week of ${day(r.monday)}. The bars show what moved each team since the week before. Open a team to add a note, or use the arrows to move it.`,
+      n || k || S.edit.intro ? btn("Back to the model's ranking", () => { S.edit = { intro: "", moves: [], notes: {} }; S.open = null; changed(); }) : null),
+    r.explained ? "" : el("p", { class: "notice" }, "What moved each team isn't in the data yet. The nightly job adds it: run Actions > Update data on GitHub to get it now."),
+    el("label", {}, "Intro ", el("small", {}, "Shown above the ranking. Optional."), el("textarea", { maxlength: S.home.limits.intro, value: S.edit.intro, oninput: (e) => { S.edit.intro = e.target.value; touch(); } })),
+    el("p", { class: "legend" }, el("span", {}, el("i", { style: "background:var(--down)" }), "Pulled down"), el("span", {}, el("i", { style: "background:var(--up)" }), "Pushed up"),
+      r.ahead ? el("span", {}, `“As of today” counts games through ${day(r.ahead.through)}`) : ""),
+    el("ol", { class: "rank" }, ...rows.filter(Boolean)),
+    el("div", { class: "dock" }, el("p", { id: "rank-state" }, state()),
+      r.live ? btn("Take down", (e) => busy(e.target, async () => { await call("rankings", { monday: r.monday, take_down: true }); r.live = null; say("Readers see the model's own ranking again."); drawRankings(); })) : null,
+      btn("Save draft", (e) => busy(e.target, () => save(false))), btn(r.live ? "Publish changes" : "Publish", (e) => busy(e.target, () => save(true)), "main", { disabled: same && !dirty || !r.live && !n && !k && !S.edit.intro })));
+  function state() { return `${what}. ${S.dirty.has("rankings") ? "Not saved yet." : same ? "Published." : r.live ? "Saved; readers still see the last version you published." : n || k || S.edit.intro ? "Saved as a draft." : ""}`; }
+  function touch() { S.dirty.add("rankings"); $("rank-state").textContent = "Not saved yet."; document.querySelector(".dock .main").disabled = false; }
+  S.touch = touch;
+  async function save(publish) {
+    const w = await call("rankings", { monday: r.monday, draft: S.edit, publish });
+    S.edit = structuredClone(w.draft); r.live = w.live || null; S.dirty.delete("rankings");
+    say(publish ? "Published. It's on the site now." : "Draft saved."); drawRankings();
+  }
+}
+const sum = (why, sign) => why.reduce((n, x) => n + Math.max(x.points * sign, 0), 0);
+function bar(why, widest) {
+  const said = why.map((x) => `${x.cause} ${signed(x.points)}`).join(", ");
+  const box = el("div", { class: "bar", role: "img", "aria-label": said || "Little changed", title: said || "Little changed" });
+  const at = { up: 50, down: 50 };
+  why.forEach((x, i) => {
+    const side = tone(x.points), w = 48 * Math.abs(x.points) / widest;
+    if (side === "down") at.down -= w;
+    box.append(el("i", { class: `${side}${i ? "" : " big"}`, style: `left:${side === "up" ? at.up : at.down}%;width:${w}%` }));
+    if (side === "up") at.up += w;
+  });
+  // the biggest cause, named on the empty side unless the bar runs both ways
+  if (why.length) { const side = tone(why[0].points); if (!why.some((x) => tone(x.points) !== side)) box.append(el("em", { class: side }, why[0].cause)); }
+  return box;
+}
+const score = (g) => `${g.won ? "Beat" : "Lost to"} ${g.opp} by ${Math.abs(g.margin)}${g.home ? "" : " away"}`;
+function detail(t, a, move, changed) {
+  const causes = (title, x, none) => el("div", {}, el("h3", {}, title), x.why.length ? el("table", {}, ...x.why.map((w) => el("tr", {}, el("td", {}, w.cause), el("td", { class: tone(w.points) }, signed(w.points))))) : el("p", { class: "meta" }, none),
+    x.games.length ? el("p", { class: "meta", style: "margin-top:6px" }, x.games.map(score).join(". ") + ".") : null);
+  return el("div", { class: "open" },
+    el("p", { class: "wide" }, el("span", { class: "meta" }, "The page says: "), t.reason || ""),
+    causes("What moved them this week", t, t.was ? "Nothing changed by more than a quarter point." : "There's no week before this one."),
+    a ? causes("Since Monday", a, "No real change yet.") : el("div"),
+    move ? el("label", { class: "wide" }, `Why you have them ${nth(move.to)} `, el("small", {}, `Readers see this next to “Model: ${nth(t.rank)}”. Needed to publish.`),
+      el("input", { maxlength: S.home.limits.why, value: move.why, oninput: (e) => { move.why = e.target.value; S.touch(); } })) : null,
+    el("label", { class: "wide" }, `Note on the ${short(t.name)} `, el("small", {}, "Shown under the team. Optional."),
+      el("textarea", { maxlength: S.home.limits["team note"], value: S.edit.notes[t.team] || "", oninput: (e) => { if (e.target.value.trim()) S.edit.notes[t.team] = e.target.value; else delete S.edit.notes[t.team]; S.touch(); } })),
+    move ? el("div", { class: "wide" }, btn("Put them back where the model has them", () => { S.edit.moves.splice(S.edit.moves.indexOf(move), 1); changed(); }, "quiet")) : null);
+}
+
+// ---------------------------------------------------------------- games
+async function showGames() {
+  if (!S.games) {
+    loading();
+    try { S.games = (await call("matchups")).games; } catch (e) { return failed(e); }
+    if (tab() !== "games") return;
+  }
+  const days = Map.groupBy ? Map.groupBy(S.games, (g) => g.day) : S.games.reduce((m, g) => m.set(g.day, [...(m.get(g.day) || []), g]), new Map());
+  const top = new Set([...S.games].sort((a, b) => b.interest - a.interest).slice(0, 6).map((g) => g.id));
+  const side = (t) => el("span", {}, t.rank ? el("small", {}, `${t.rank} `) : "", t.name);
+  $("main").replaceChildren(head("Games", "The next seven days, with each team's place in the ranking as of today. The six that matter most to it are shaded."),
+    ...(S.games.length ? [] : [el("p", { class: "sub" }, "No games are scheduled in the next seven days.")]),
+    ...[...days].map(([d, games]) => el("section", { class: "day" }, el("h2", {}, day(d, { weekday: "long", month: "long", day: "numeric" })),
+      ...games.map((g) => el("div", { class: `game${top.has(g.id) ? " big" : ""}` },
+        el("time", { class: "meta" }, new Date(g.start).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) + " ET"),
+        el("div", { class: "sides" }, side(g.away), " at ", side(g.home)),
+        el("div", { class: "meta stakes" }, g.stakes.join(". ")),
+        el("div", { class: "btns" }, btn("Recommend", (e) => busy(e.target, () => recommend(`${short(g.away.name)} vs ${short(g.home.name)} key stats`)), "quiet"),
+          el("a", { href: `/game/${g.id}`, target: "_blank", rel: "noopener", class: "meta", style: "align-self:center" }, "Preview")))))));
+}
+
+// ---------------------------------------------------------------- questions
+const picked = () => (S.questions[S.week] ||= { draft: [], live: null });
+async function recommend(q, week = S.week) {
+  const w = (S.questions[week] ||= { draft: [], live: null });
+  if (w.draft.some((x) => x.q.toLowerCase() === q.toLowerCase())) return say("It's already on the list.");
+  if (w.draft.length >= S.home.max_questions) return say(`The home page fits ${S.home.max_questions}. Take one out first.`);
+  const got = await call(`check?q=${encodeURIComponent(q)}`);
+  if (!got.ok) return say(got.error);
+  w.draft.push({ q, why: "", answer: got.answer });
+  S.dirty.add("questions");
+  say(`Added to the week of ${day(week)}.`);
+  if (tab() === "questions") showQuestions();
+  return true;
+}
+function showQuestions() {
+  const w = picked(), list = w.draft, clean = (x) => (x || []).map(({ q, why }) => ({ q, why }));
+  const same = JSON.stringify(clean(list)) === JSON.stringify(clean(w.live)), dirty = S.dirty.has("questions");
+  const changed = () => { S.dirty.add("questions"); showQuestions(); };
+  const input = el("input", { placeholder: "Will the Spurs win 60 games?", maxlength: S.home.limits.question, "aria-label": "Your own question" });
+  const own = el("form", { class: "add", onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) busy(e.submitter || own.lastChild, async () => { if (!(await recommend(input.value.trim()))) return; }); } }, input, el("button", {}, "Add"));
+  const ideas = el("div", {}, el("p", { class: "meta", style: "margin-top:10px" }, "Finding questions…"));
+  $("main").replaceChildren(
+    head("Questions", "Up to six to recommend on the home page. Each one is checked first, so readers always get an answer.",
+      el("div", { class: "seg", role: "group", "aria-label": "Week" }, ...[[S.home.week, "This week"], [S.home.next, "Next week"]].map(([k, name]) => btn(name, () => { S.week = k; showQuestions(); }, "", { "aria-pressed": String(S.week === k) })))),
+    el("div", { class: "two" },
+      el("section", {}, el("h2", {}, `Week of ${day(S.week)}`),
+        list.length ? el("ol", { class: "list" }, ...list.map((x, i) => el("li", {}, el("div", { class: "line" }, el("div", { class: "q" }, x.q),
+          el("div", { class: "btns" }, btn("↑", () => { list.splice(i - 1, 0, list.splice(i, 1)[0]); changed(); }, "icon", { disabled: !i, "aria-label": "Move up" }), btn("↓", () => { list.splice(i + 1, 0, list.splice(i, 1)[0]); changed(); }, "icon", { disabled: i === list.length - 1, "aria-label": "Move down" }), btn("Remove", () => { list.splice(i, 1); changed(); }, "quiet"))),
+          x.answer ? el("p", { class: "answer" }, x.answer) : null,
+          el("input", { style: "margin-top:8px", maxlength: S.home.limits.why, value: x.why, placeholder: "Why ask it this week? Shown under the question. Optional.", "aria-label": `Why ask “${x.q}”`, oninput: (e) => { x.why = e.target.value; S.dirty.add("questions"); $("q-state").textContent = "Not saved yet."; document.querySelector(".dock .main").disabled = false; } }))))
+          : el("p", { class: "meta", style: "margin-top:10px" }, "Nothing picked yet. Add one from the suggestions, or write your own."), own),
+      el("section", {}, el("h2", {}, "Suggestions"), ideas)),
+    el("div", { class: "dock" }, el("p", { id: "q-state" }, dirty ? "Not saved yet." : !list.length ? "Nothing picked." : same ? (S.week > S.home.week ? `Published. It goes up on ${day(S.week)}.` : "Published.") : "Saved as a draft."),
+      w.live ? btn("Take down", (e) => busy(e.target, async () => { await call("questions", { monday: S.week, take_down: true }); w.live = null; say("Taken off the home page."); showQuestions(); })) : null,
+      btn("Save draft", (e) => busy(e.target, () => save(false))), btn("Publish", (e) => busy(e.target, () => save(true)), "main", { disabled: !list.length || same && !dirty })));
+  async function save(publish) {
+    const week = S.week, got = await call("questions", { monday: week, draft: clean(list), publish });
+    w.live = got.live || null; S.dirty.delete("questions");
+    // the other week may have unsaved picks too
+    for (const [k, x] of Object.entries(S.questions)) if (k !== week && x.draft.some((y) => y.answer) && JSON.stringify(clean(x.draft)) !== JSON.stringify(clean(x.live))) await call("questions", { monday: k, draft: clean(x.draft) });
+    say(publish ? (week > S.home.week ? `Published. It goes up on ${day(week)}.` : "Published. It's on the home page now.") : "Draft saved."); showQuestions();
+  }
+  const week = S.week;
+  const draw = (all) => {
+    const left = all.filter((x) => !list.some((y) => y.q.toLowerCase() === x.q.toLowerCase()));
+    ideas.replaceChildren(left.length ? el("ul", { class: "list" }, ...left.map((x) => el("li", {}, el("div", { class: "line" }, el("div", {}, el("div", { class: "q" }, x.q), el("div", { class: "meta" }, `${x.from}: ${x.why}`)), btn("Add", (e) => busy(e.target, () => recommend(x.q, week)))))))
+      : el("p", { class: "meta", style: "margin-top:10px" }, "No suggestions left for this week. Adding posts brings in more."));
+  };
+  if (S.ideas[week]) draw(S.ideas[week]);
+  else call(`suggestions?week=${week === S.home.next ? "next" : "this"}`).then((d) => { S.ideas[week] = d.suggestions; if (S.week === week) draw(d.suggestions); }).catch((e) => ideas.replaceChildren(el("p", { class: "error" }, e.message)));
+}
+
+// ---------------------------------------------------------------- notes
+const blank = () => ({ title: "", text: "", where: "home", teams: [], starts: "", ends: "" });
+function showNotes() {
+  const n = (S.note ||= blank()), set = (k) => (e) => { n[k] = e.target.value; S.dirty.add("notes"); };
+  const time = (k) => el("input", { type: "datetime-local", value: (n[k] || "").slice(0, 16), oninput: set(k) });
+  const save = (publish) => (e) => busy(e.target, async () => {
+    const got = await call("notes", { ...n, publish: publish, teams: teamList(n.teams) });
+    S.home.notes = [got, ...S.home.notes.filter((x) => x.id !== got.id)];
+    S.note = null; S.dirty.delete("notes");
+    say(got.state === "waiting" ? "Scheduled." : publish ? "Published. It's on the site now." : "Draft saved."); showNotes();
+  });
+  const names = { live: "On the site", waiting: "Scheduled", draft: "Draft", over: "Ended" }, where = { home: "Home page", rankings: "Power rankings" };
+  $("main").replaceChildren(head("Notes", "A few sentences of your own on the site. For a full story, use a file in stories/."),
+    el("div", { class: "two" },
+      el("form", { class: "note", onsubmit: (e) => e.preventDefault() },
+        el("h2", { class: "wide" }, n.id ? "Edit the note" : "New note"),
+        el("label", { class: "wide" }, "Title ", el("small", {}, "Optional"), el("input", { maxlength: S.home.limits.title, value: n.title, oninput: set("title") })),
+        el("label", { class: "wide" }, "Note ", el("small", {}, "**bold**, [links](https://…), - bullets"), el("textarea", { maxlength: S.home.limits.note, value: n.text, oninput: set("text") })),
+        el("label", {}, "Where", el("select", { onchange: set("where") }, ...Object.entries(where).map(([k, v]) => el("option", { value: k, selected: n.where === k }, v)))),
+        el("label", {}, "Teams ", el("small", {}, "Also on their pages"), el("input", { value: Array.isArray(n.teams) ? n.teams.join(", ") : n.teams, placeholder: "SAS, NYK", oninput: set("teams") })),
+        el("label", {}, "Goes up ", el("small", {}, "Eastern. Empty: now"), time("starts")), el("label", {}, "Comes down ", el("small", {}, "Empty: never"), time("ends")),
+        el("div", { class: "btns wide" }, btn("Publish", save(true), "main"), btn(["live", "waiting"].includes(n.state) ? "Take down and save as draft" : "Save draft", save(false)), n.id || S.dirty.has("notes") ? btn("Cancel", () => { S.note = null; S.dirty.delete("notes"); showNotes(); }, "quiet") : null)),
+      el("section", {}, el("h2", {}, "Your notes"), S.home.notes.length ? el("ul", { class: "list" }, ...S.home.notes.map((x) => el("li", {},
+        el("div", { class: "line" }, el("div", {}, el("div", { class: "q" }, x.title || x.text.slice(0, 70)), el("div", { class: "meta" }, el("span", { class: `state ${x.state}` }, names[x.state]), `, ${where[x.where].toLowerCase()}${x.starts ? `, ${x.state === "waiting" ? "goes up" : "from"} ${day(x.starts)}` : ""}`)),
+          el("div", { class: "btns" }, btn("Edit", () => { S.note = structuredClone(x); showNotes(); window.scrollTo(0, 0); }, "quiet"),
+            x.state === "live" || x.state === "waiting" ? btn("Take down", (e) => busy(e.target, async () => { const got = await call("notes", { ...x, publish: false }); Object.assign(x, got); say("Taken down. It's a draft now."); showNotes(); }), "quiet") : null,
+            btn("Delete", (e) => remove(e, "notes", x), "quiet")))))) : el("p", { class: "meta", style: "margin-top:10px" }, "None yet."))));
+}
+const teamList = (t) => (Array.isArray(t) ? t : t.toUpperCase().split(/[\s,]+/).filter(Boolean));
+function remove(e, kind, x) {
+  if (!confirm("Delete it for good?")) return;
+  busy(e.target, async () => { await call("delete", { kind, id: x.id }); S.home[kind] = S.home[kind].filter((y) => y.id !== x.id); S.ideas = {}; show(); });
+}
+
+// ---------------------------------------------------------------- posts
+let pasted = "";
+function showPosts() {
+  const box = el("textarea", { value: pasted, placeholder: "https://x.com/…/status/…\nhttps://www.reddit.com/r/nba/comments/…", oninput: (e) => { pasted = e.target.value; }, "aria-label": "Posts to add" });
+  const missed = el("ul", { class: "list" });
+  $("main").replaceChildren(head("Posts", "Paste links to Reddit or X posts, one a line, or the text of a single post. Each becomes questions the site can answer. Only you see this page."),
+    el("div", { style: "max-width:720px" }, box, el("div", { style: "margin-top:10px" }, btn("Add", (e) => busy(e.target, async () => {
+      const got = await call("posts", { text: pasted });
+      S.home.posts = [...got.added, ...S.home.posts]; S.ideas = {};
+      pasted = got.unread.map((x) => x.url).join("\n");
+      if (got.added.length) say(`${plural(got.added.length, "post")} added.`);
+      showPosts();
+      if (got.unread.length) document.getElementById("missed").replaceChildren(...got.unread.map((x) => el("li", {}, el("div", { class: "meta" }, x.url), el("div", { class: "error" }, x.why))));
+    }), "main")), Object.assign(missed, { id: "missed" })),
+    el("ul", { class: "list" }, ...S.home.posts.map((p) => el("li", {}, el("div", { class: "line" }, el("div", { class: "meta" }, p.url ? el("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, `${p.author || "Post"} on ${p.site}`) : "Pasted text", `, ${day(p.at)}`, p.score ? `, ${p.score.toLocaleString()} points` : ""),
+      el("div", { class: "btns" }, btn("Write a note", () => { S.note = { ...blank(), text: p.url ? `\n\n[${p.author || "Post"} on ${p.site}](${p.url})` : "", teams: p.teams }; S.dirty.add("notes"); location.hash = "notes"; }, "quiet"), btn("Delete", (e) => remove(e, "posts", p), "quiet"))),
+      el("p", { class: "post" }, p.text.length > 420 ? p.text.slice(0, 420) + "…" : p.text),
+      p.questions.length ? el("div", { class: "picks" }, ...p.questions.map((q) => btn(`+ ${q}`, (e) => busy(e.target, () => recommend(q))))) : el("p", { class: "meta" }, "No question the site can answer came out of this one.")))));
+}
+
+start();
+</script>
+</body>
+</html>

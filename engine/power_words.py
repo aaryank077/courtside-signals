@@ -25,6 +25,27 @@ def parts(t, m):
     return pd.DataFrame({g: sum((x[c] for x in (r, q) for c in cols if c in x), pd.Series(0.0, index=t.index)) for g, cols in GROUPS.items()}).set_axis(t["team"])
 
 
+CAUSES = {"record": "Record", "margin": "Scoring margin", "injuries": "Out for the season", "full": "At full strength", "form": "Last 20 games", "past": "Playoff rating",
+          "tested": "Playoff experience", "honors": "Award winners", "stars": "Star play", "defense": "Defense", "shooting": "Shooting", "other": "Everything else"}
+
+
+def causes(t, m, step):
+    """{team: {cause: points}}: every team's strength against this week's average team, split
+    into what it comes from. step: points of strength for one point of score. The causes add
+    up to the whole gap, so the change in each from one week to the next adds up to the move."""
+    x = parts(t, m)
+    more = {"full": ["whole", "missed"], "form": ["form"]}
+    r = (t[M.RESULTS] - t[M.RESULTS].mean()) * m["results"] / m["scale"][0] * m["gap"]
+    q = (t[M.SPREAD] - t[M.SPREAD].mean()) / m["sd"] * m["quality"] / m["scale"][1] * m["gap"]
+    for name, cols in more.items():
+        x[name] = sum(f[c] for f in (r, q) for c in cols if c in f).to_numpy()
+    center = lambda v: v - v.mean()
+    before, after = center(M.score(t, m)), center(M.score(M.without(t), m))
+    x["other"] = before - x.sum(axis=1).to_numpy()
+    x["injuries"] = after - before
+    return {team: {k: round(float(v) * step, 2) for k, v in row.items()} for team, row in x.iterrows()}
+
+
 def _record(rec):
     return f"{'an' if rec.split('-')[0] in ('8', '11', '18') else 'a'} {rec} record"
 

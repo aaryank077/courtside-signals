@@ -61,7 +61,17 @@ def snapshots():
         if got:
             out[name] = got
     out.update(refresh._step("the Leaders tab", server._first_screen) or {})
+    # what moved each team, and the ranking as of last night: only the desk reads it (engine/desk_room.py)
+    got = refresh._step("ranking causes", _causes)
+    if got:
+        out["power_now"] = got
     return out
+
+
+def _causes():
+    from engine import power
+    with sqlite3.connect(DB_PATH, timeout=60) as conn:
+        return power.explain(conn)
 
 
 def answers(built):

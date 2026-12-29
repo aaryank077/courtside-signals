@@ -19,3 +19,4 @@ site.db
 render.yaml
 fly.toml
 home.db
+desk.json

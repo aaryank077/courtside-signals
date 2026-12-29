@@ -94,6 +94,8 @@ server reads ESPN itself each morning, with no GitHub job.
 | `COURTSIDE_MEMORY_MB` | the host's memory limit (512 on Render's free plan). Past half of it, tables kept in memory are dropped (`engine/memory.py`) |
 | `COURTSIDE_WORKERS` | how many new questions are worked out at once. Unset, it's 1 when `COURTSIDE_MEMORY_MB` is set and 8 when it isn't. Each one can need about 200 MB |
 | `COURTSIDE_DB`, `COURTSIDE_SITE_DB` | where the stats, and the visitors' questions, are kept |
+| `COURTSIDE_DESK_PASSWORD` | turns on the editor's desk at `/desk` ([DESK.md](DESK.md)). Unset, there isn't one |
+| `COURTSIDE_DESK_REPO`, `COURTSIDE_DESK_TOKEN` | the private repository the desk saves to, and a token that can write to it. Needed on any host without a disk |
 | `ANTHROPIC_API_KEY` | turns on AI answers. Start without it, and set a spending limit with the provider first |
 
 ## What still needs you

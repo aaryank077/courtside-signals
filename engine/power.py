@@ -353,12 +353,41 @@ def build(conn, today=None):
         return None
     before = {t["team"]: t["rank"] for t in kept[done[-2]]["teams"]} if len(done) > 1 else {}
     latest = kept[done[-1]]
-    return {**latest, "monday": done[-1], "teams": [{**t, "was": before.get(t["team"])} for t in latest["teams"]],
+    return {**latest, "monday": done[-1], "teams": [{**{k: v for k, v in t.items() if k != "causes"}, "was": before.get(t["team"])} for t in latest["teams"]],
             "weeks": [{"monday": m, "tiers": kept[m]["tiers"], "teams": [[t["team"], t["strength"], t["tier"], t["record"], t["reason"]] for t in kept[m]["teams"]]} for m in reversed(done)]}
 
 
-def _weeks(conn, todo, latest):
-    """(monday, body) for each Monday in `todo`: the ranking alone, and for `latest` everything on the page."""
+def explain(conn, today=None):
+    """What moved each team, for the editor's desk (engine/desk_room.py). Two things
+    the page doesn't need: `causes` on every kept week that lacks them (the ranking
+    itself isn't touched), and the ranking as it stands after last night's games,
+    {"through", "teams", "tiers"}, which is returned. None if there's no ranking yet."""
+    if build(conn, today) is None:
+        return None
+    kept = {m: json.loads(b) for m, b in conn.execute("SELECT monday, body FROM power_weeks WHERE version = ?", (M.VERSION,))}
+    bare = [m for m, b in kept.items() if b["teams"] and "causes" not in b["teams"][0]]
+    through = conn.execute("SELECT MAX(game_date) FROM team_games WHERE season = ? AND wl IS NOT NULL", (_label(int(CURRENT_SEASON[:4])),)).fetchone()[0]
+    tomorrow = (pd.Timestamp(through) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    current = kept.get(tomorrow)
+    now = None
+    for m, body in _weeks(conn, [*bare, *([] if current else [tomorrow])], None, keep=False):
+        if m == tomorrow and not current:
+            now = body
+            continue
+        found = {t["team"]: t["causes"] for t in body["teams"]}
+        old = kept[m]
+        old["teams"] = [{**t, "causes": found.get(t["team"], {})} for t in old["teams"]]
+        conn.execute("UPDATE power_weeks SET body = ? WHERE monday = ?", (json.dumps(old, default=lambda o: o.item()), m))
+    conn.commit()
+    now = now or kept.get(tomorrow)
+    return {"through": pd.Timestamp(through).strftime("%Y-%m-%d"), "teams": now["teams"], "tiers": now["tiers"]} if now and now["teams"] else None
+
+
+def _weeks(conn, todo, latest, keep=True):
+    """(monday, body) for each Monday in `todo`: the ranking alone, and for `latest` everything on the page.
+    keep: whether to add them to the record of what each model said (M.log)."""
+    if not todo:
+        return
     y = int(CURRENT_SEASON[:4])
     data = read(conn, FIRST)
     train = A.table(conn, A.FIRST, y - 1)
@@ -403,9 +432,11 @@ def _weeks(conn, todo, latest):
         usual = M.score(early, model)
         strength = lambda score: round(float(min(max(50 + 10 * sure * (score - usual.mean()) / usual.std(), 1), 99)), 1)
         tier = M.tiers(list(t["score"] * sure))
-        M.log(conn, monday, {"current": dict(zip(t["team"], t["score"])), "previous": dict(zip(t["team"], rate(t, w))), "record": dict(zip(t["team"], t["wp"]))})
+        if keep:
+            M.log(conn, monday, {"current": dict(zip(t["team"], t["score"])), "previous": dict(zip(t["team"], rate(t, w))), "record": dict(zip(t["team"], t["wp"]))})
         why = W.reasons(t, model, june, rounds)
-        rows = [{"rank": i + 1, "reason": why[r["team"]], "team": r["team"], "name": names(r["team"]), "strength": strength(r["score"]), "tier": tier[i], "record": f"{r['w']}-{r['l']}"} for i, r in t.iterrows()]
+        causes = W.causes(t, model, 10 * sure / usual.std())
+        rows = [{"rank": i + 1, "reason": why[r["team"]], "causes": causes[r["team"]], "team": r["team"], "name": names(r["team"]), "strength": strength(r["score"]), "tier": tier[i], "record": f"{r['w']}-{r['l']}"} for i, r in t.iterrows()]
         body = {"as_of": day.strftime("%Y-%m-%d"), "teams": rows, "tiers": W.tier_lines(tier)}
         yield monday, body if monday != latest else {**body, **_page(conn, data, t, rows, early, s, teams(data, impact(train), range(FIRST, y), memory=memory), day)}
 

@@ -113,3 +113,12 @@ def popular(conn, n=12):
         if len(out) == n:
             break
     return out
+
+
+def asked(conn, n=12):
+    """The questions visitors really asked most, without SEED."""
+    try:
+        _ensure(conn)
+        return [r[0] for r in conn.execute("SELECT question FROM asked_questions WHERE asks >= ? ORDER BY asks DESC, last_asked DESC LIMIT ?", (MIN_ASKS, n))]
+    except sqlite3.Error:
+        return []

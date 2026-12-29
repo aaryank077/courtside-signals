@@ -1870,9 +1870,9 @@ def without(params):
 
 def power_rankings(params):
     """Our playoff-minded team ranking (engine/power.py). params: optional team."""
-    from engine import projections as P
+    from engine import desk, projections as P
     with _connect() as conn:
-        o = P.this_season(conn, "power")
+        o = desk.apply(P.this_season(conn, "power"))        # with what the editor moved, as the page shows it
         nick = _nicks(conn)
     if not o:
         raise QueryError("It's too early in the season for power rankings, or playoff history isn't loaded.")

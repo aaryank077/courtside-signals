@@ -184,6 +184,9 @@ So each week's ranking is saved next to the earlier model's and the standings', 
 playoffs, which none of them has seen. Teams too close to call share a tier, and each team gets a sentence
 saying what put it there.
 
+**When the editor disagrees.** A team can be moved by hand from the [desk](docs/DESK.md). The page then says so, with
+the model's place and the reason. The weekly record above only ever keeps the model's own order.
+
 The code: `engine/playoff_model.py` (the model), `engine/power.py` (measuring teams, testing and the weekly
 ranking) and `engine/power_words.py` (the sentences and tiers).
 
@@ -193,5 +196,6 @@ ranking) and `engine/power_words.py` (the sentences and tiers).
 - [docs/EVALS.md](docs/EVALS.md): how rules and LLM are measured, with full results
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): loading data, project layout, tests, limits and rate limits
 - [stories/README.md](stories/README.md): writing a story and scheduling when it appears
+- [docs/DESK.md](docs/DESK.md): the editor's desk, for rankings, notes and questions of the week
 - [docs/DEPLOY.md](docs/DEPLOY.md): putting it online, and how the live site updates itself
 - [ARCHITECTURE.md](ARCHITECTURE.md): system design and the headline pipeline
