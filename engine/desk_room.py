@@ -90,7 +90,7 @@ def rankings(conn):
     saved = (STORE.get().get("rankings") or {}).get(latest) or {}
     return {"monday": latest, "before": before, "tiers": kept[latest].get("tiers"), "teams": _step(conn, kept.get(before), kept[latest], before, latest),
             "ahead": ahead, "explained": bool(kept[latest]["teams"][0].get("causes")),
-            "draft": saved.get("draft") or {"intro": "", "moves": [], "notes": {}}, "live": saved.get("live"), "at": saved.get("at")}
+            "draft": saved.get("draft") or {"intro": "", "notes": {}}, "live": saved.get("live"), "at": saved.get("at")}
 
 
 # ---------------------------------------------------------------- the games coming up
@@ -148,14 +148,14 @@ def _span(week):
     return first, max((pd.Timestamp(week) + pd.Timedelta(days=7) - pd.Timestamp(first)).days, 1)
 
 
-def suggestions(conn, week, context=None, signals=None, asked=(), limit=16):
+def suggestions(conn, week, context=None, signals=None, asked=(), limit=16, doc=None):
     """[{q, why, from}] the site can answer: from the ranking's biggest moves, the best
     games of the week, saved posts, today's headlines and what visitors ask. Ones already
     recommended in the last four weeks are left out."""
     from engine import next_questions as N
     from engine.parser import normalize
     from engine.upcoming import ordinal
-    doc, pool = STORE.get(), []
+    doc, pool = STORE.get() if doc is None else doc, []
     r = rankings(conn)
     if r and context:
         week_moves = sorted((t for t in r["teams"] if t["was"]), key=lambda t: -abs(t["change"] or 0))

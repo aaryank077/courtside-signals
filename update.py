@@ -27,6 +27,7 @@ from schema import DB_PATH
 
 TAG = "data"
 ASSET = "courtside.db.gz"
+DESK_ASSET = "desk-bundle.json.gz"
 NOTES = "The stats database the website downloads. Updated by .github/workflows/update-data.yml."
 
 
@@ -72,6 +73,17 @@ def _causes():
     from engine import power
     with sqlite3.connect(DB_PATH, timeout=60) as conn:
         return power.explain(conn)
+
+
+def desk_bundle(out, built):
+    """What the private desk needs to know (engine/desk_bundle.py), or None: the
+    site never waits on it, so a failure here is reported and passed over."""
+    from engine import desk_bundle as B
+
+    def make():
+        with sqlite3.connect(DB_PATH, timeout=60) as conn:
+            return B.write(out, B.build(conn, built))
+    return refresh._step("the desk's bundle", make)
 
 
 def answers(built):
@@ -186,16 +198,18 @@ def main():
     dbsync.pack(DB_PATH, target, built, ready)
     small = dbsync.pack_home(target.with_name(dbsync.HOME_ASSET), built, ready)
     print(f"{target}: {target.stat().st_size / 1e6:.0f} MB; {small.name}: {small.stat().st_size / 1e6:.1f} MB")
+    bundle = desk_bundle(target.with_name(DESK_ASSET), built)
     if "--publish" in args:
         try:
-            upload(target, small)
+            upload(target, small, *([bundle] if bundle else []))
         except FileNotFoundError:
             sys.exit(f"The gh tool isn't installed. Get it from https://cli.github.com, or upload {target} "
                      f"by hand to a release tagged '{TAG}'.")
         except subprocess.CalledProcessError as e:
             sys.exit(f"Upload failed: {e.stderr.strip()}")
-        target.unlink()
-        small.unlink()
+        for f in (target, small, bundle):
+            if f:
+                f.unlink()
         print("Published.")
 
 
